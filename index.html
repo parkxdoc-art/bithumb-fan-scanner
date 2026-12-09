@@ -98,6 +98,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>VWAP 시작 시각(시)</label><input type="number" data-f="vwapHour"></div>
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
       <div><label>24시간 최소 변동폭(%)</label><input type="number" step="0.5" data-f="minRange24"></div>
+      <div><label>손절 여유(봉 저점 아래 ATR ×)</label><input type="number" step="0.1" data-f="stopAtr"></div>
     </div>
     <label class="chk"><input type="checkbox" data-f="useBtc1h"> 비트코인 1시간봉 필터</label>
     <label class="chk"><input type="checkbox" data-f="useBtcD"> 비트코인 일봉 상승일 때만</label>
@@ -136,6 +137,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>슬리피지 편도(%)</label><input type="number" step="0.01" data-f="slipPct"></div>
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
       <div><label>24시간 최소 변동폭(%)</label><input type="number" step="0.5" data-f="minRange24"></div>
+      <div><label>손절 여유(봉 저점 아래 ATR ×)</label><input type="number" step="0.1" data-f="stopAtr"></div>
     </div>
     <label class="chk"><input type="checkbox" data-f="useBtc1h"> 비트코인 1시간봉 필터</label>
     <label class="chk"><input type="checkbox" data-f="useBtcD"> 비트코인 일봉 상승일 때만</label>

@@ -100,7 +100,7 @@ def settings_line(p, coins=None, data_from=None):
         return []
     on = lambda k: "켬" if p.get(k) else "끔"
     return [f"설정: 한 번 {int(p.get('invest') or 0):,}원 · {p.get('tf')}분봉 · 기간 {p.get('days')}일 · 상위 {p.get('topN')}개 · 손익비 {p.get('rr')} · 최대보유 {p.get('maxBars')}봉"
-            f" · 손절 {'봉저점' if p.get('barStop') else 'ATR×' + str(p.get('atrMult'))} · 돌파진입 {on('breakEntry')}"
+            f" · 손절 {'봉저점-ATR×' + str(p.get('stopAtr', 0)) if p.get('barStop') else 'ATR×' + str(p.get('atrMult'))} · 돌파진입 {on('breakEntry')}"
             f" · 저녁제외 {on('skipEvening')} · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}%"
             f" · 신호 돌파 {on('useBreak')}/빗각 {on('useFan')}/VWAP {on('useVwap')} · BTC필터 {on('useBtc1h')}"
             f" · VWAP 시작 후 {p.get('vwapWarm')}시간 쉼 · 24h 변동폭 {p.get('minRange24')}% 이상 · BTC일봉필터 {on('useBtcD')} · 코인일봉필터 {on('useCoinD')}"

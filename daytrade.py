@@ -49,7 +49,7 @@ DEFAULTS = dict(
     partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
     rr2=3.0,          # 나머지 물량 목표(R)
     maxBars2=32,      # 나머지 물량 최대 보유 봉 수
-    stopAtr=0.0,      # 봉 저점 손절에서 ATR×이만큼 더 아래에 손절 (0이면 기존 그대로)
+    stopAtr=0.5,      # 봉 저점 손절에서 ATR×이만큼 더 아래에 손절 (180일: +163,423 → +248,483원, 앞뒤 절반 모두 개선)
     useBtc1h=True, useFan=True, useVwap=True, useBreak=True,  # VWAP지지: 비트코인 일봉 상승장에서는 플러스
     useBtcD=True,      # 비트코인 일봉 종가 > EMA20 일 때만 신호 (180일: 낙폭 -146,510원 → -39,423원)
     useCoinD=False,    # True: 그 코인 일봉 종가 > EMA20 일 때만 신호 (180일: 수익을 줄여서 기본 끔)
@@ -486,13 +486,13 @@ def _pool(p, progress):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("목표 2배", dict(rr=2.0, beAt=0, partPct=0, stopAtr=0)),
-    ("목표 3배", dict(rr=3.0, beAt=0, partPct=0, stopAtr=0, maxBars=32)),
-    ("1배 오르면 본전 손절", dict(rr=1.5, beAt=1.0, partPct=0, stopAtr=0)),
-    ("절반 1.5배 + 나머지 3배", dict(rr=1.5, beAt=0, partPct=50, rr2=3.0, maxBars2=32, stopAtr=0)),
-    ("절반 1.5배 + 나머지 5배", dict(rr=1.5, beAt=0, partPct=50, rr2=5.0, maxBars2=48, stopAtr=0)),
-    ("손절 ATR 0.5 더 아래", dict(rr=1.5, beAt=0, partPct=0, stopAtr=0.5)),
-    ("손절 ATR 0.5 아래 + 절반 3배", dict(rr=1.5, beAt=0, partPct=50, rr2=3.0, maxBars2=32, stopAtr=0.5)),
+    ("손절 여유 0 (예전)", dict(stopAtr=0.0)),
+    ("손절 여유 0.3", dict(stopAtr=0.3)),
+    ("손절 여유 0.7", dict(stopAtr=0.7)),
+    ("손절 여유 1.0", dict(stopAtr=1.0)),
+    ("여유 0.5 + 목표 2배", dict(stopAtr=0.5, rr=2.0)),
+    ("여유 0.5 + 절반 1.5배·나머지 3배", dict(stopAtr=0.5, partPct=50, rr2=3.0, maxBars2=32)),
+    ("여유 0.5 + 1배 오르면 본전", dict(stopAtr=0.5, beAt=1.0)),
 ]
 
 
