@@ -3,6 +3,8 @@
 PC:     python3 app.py  →  브라우저에서 http://localhost:5000
 Render: Start Command = gunicorn -w 1 --threads 4 -b 0.0.0.0:$PORT app:app
 """
+import hashlib
+import json
 import csv
 import io
 import os
@@ -92,7 +94,15 @@ def status(kind):
 def defaults(kind):
     if kind not in KINDS:
         return jsonify(ok=False), 404
-    return jsonify(KINDS[kind][2])
+    d = dict(KINDS[kind][2])
+    d["_ver"] = hashlib.sha1(json.dumps(d, sort_keys=True, default=str).encode()).hexdigest()[:10]
+    return jsonify(d)
+
+
+@app.after_request
+def no_cache(resp):
+    resp.headers["Cache-Control"] = "no-store"     # 폰 브라우저가 옛 화면·옛 기본값을 쓰지 않게
+    return resp
 
 
 def settings_line(p, coins=None, data_from=None):

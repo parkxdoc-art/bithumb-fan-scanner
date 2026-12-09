@@ -333,7 +333,16 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "bt"].forEach(k => fetch("/api/defaults/" + k).then(r => r.json()).then(d => { DEF[k] = d; loadForm(k, d); }).catch(() => {}));
+["swing", "day", "bt"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+  DEF[k] = d;
+  try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
+    if (localStorage.getItem("ver_" + k) !== d._ver) {
+      localStorage.removeItem("form_" + k);
+      localStorage.setItem("ver_" + k, d._ver);
+    }
+  } catch(e) {}
+  loadForm(k, d);
+}).catch(() => {}));
 $$("[data-reset]").forEach(b => b.addEventListener("click", () => {
   const k = b.closest("section").dataset.p;
   try { localStorage.removeItem("form_" + k); } catch(e) {}
