@@ -34,7 +34,7 @@ DEFAULTS = dict(
     emaFast=9, emaSlow=20,
     rsiLen=14, rsiMax=75.0,
     atrLen=14, atrMult=1.0,
-    rr=2.0,           # 손익비 목표
+    rr=1.5,           # 손익비 목표 (백테스트 비교 결과 2.0보다 나음)
     maxBars=16,       # 최대 보유 봉 수 (16 = 4시간)
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     feePct=0.04,      # 수수료(%) 매수·매도 각각
@@ -42,9 +42,9 @@ DEFAULTS = dict(
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
     useBtc1h=True, useFan=True, useVwap=True, useBreak=True,
-    breakEntry=False,  # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
-    barStop=False,     # True: ATR 대신 신호봉 저점 아래에 손절
-    skipEvening=False, # True: 18~24시 신호 제외
+    breakEntry=True,   # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
+    barStop=True,      # True: ATR 대신 신호봉 저점 아래에 손절
+    skipEvening=True,  # True: 18~24시 신호 제외
 )
 
 
