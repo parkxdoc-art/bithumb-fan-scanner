@@ -110,6 +110,10 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>일봉 과열 제외: 일봉 EMA20보다 몇 % 넘게 위면 빼기(0=끔)</label><input type="number" step="0.5" data-f="maxDGap"></div>
       <div><label>4시간 과열 제외: 4시간 평균선보다 몇 % 넘게 위면 빼기(0=끔)</label><input type="number" step="0.5" data-f="maxH4Gap"></div>
       <div><label>거래량 식는 중 제외: 최근 6시간 거래량 비율 최소(0=끔)</label><input type="number" step="0.1" data-f="minVolTrend"></div>
+      <div><label>피보 눌림: 최근 몇 시간 파동으로 볼지(0=끔)</label><input type="number" step="24" data-f="fibLook"></div>
+      <div><label>피보 눌림 구간 시작(예: 0.382)</label><input type="number" step="0.001" data-f="fibMin"></div>
+      <div><label>피보 눌림 구간 끝(예: 0.618)</label><input type="number" step="0.001" data-f="fibMax"></div>
+      <div><label>목표가 = 최근 몇 시간 고점(0=끔, 손절폭 배수 사용)</label><input type="number" step="24" data-f="fibTarget"></div>
     </div>
     <label class="chk"><input type="checkbox" data-f="useBtc1h"> 비트코인 1시간봉 필터</label>
     <label class="chk"><input type="checkbox" data-f="useBtcD"> 비트코인 일봉 상승일 때만</label>
@@ -120,6 +124,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="breakEntry"> 돌파 진입 (신호봉 고가를 넘을 때 매수)</label>
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
     <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <label class="chk"><input type="checkbox" data-f="useSma5D"> 5일 평균선 위 + 상승 중일 때만</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">공통 필터: 가격 &gt; VWAP, EMA9 &gt; EMA20, RSI ≤ 과열 기준</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
@@ -152,6 +157,10 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>일봉 과열 제외: 일봉 EMA20보다 몇 % 넘게 위면 빼기(0=끔)</label><input type="number" step="0.5" data-f="maxDGap"></div>
       <div><label>4시간 과열 제외: 4시간 평균선보다 몇 % 넘게 위면 빼기(0=끔)</label><input type="number" step="0.5" data-f="maxH4Gap"></div>
       <div><label>거래량 식는 중 제외: 최근 6시간 거래량 비율 최소(0=끔)</label><input type="number" step="0.1" data-f="minVolTrend"></div>
+      <div><label>피보 눌림: 최근 몇 시간 파동으로 볼지(0=끔)</label><input type="number" step="24" data-f="fibLook"></div>
+      <div><label>피보 눌림 구간 시작(예: 0.382)</label><input type="number" step="0.001" data-f="fibMin"></div>
+      <div><label>피보 눌림 구간 끝(예: 0.618)</label><input type="number" step="0.001" data-f="fibMax"></div>
+      <div><label>목표가 = 최근 몇 시간 고점(0=끔, 손절폭 배수 사용)</label><input type="number" step="24" data-f="fibTarget"></div>
       <div><label>총 투자금(원, 0=제한 없음)</label><input type="number" step="100000" data-f="capital"></div>
       <div><label>같은 시각에 살 최대 코인 수(0=제한 없음)</label><input type="number" data-f="maxPerBar"></div>
       <div><label>하루 손절 몇 번이면 그날 중단(0=끔)</label><input type="number" data-f="dayStops"></div>
@@ -174,6 +183,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="breakEntry"> 돌파 진입 (신호봉 고가를 넘을 때 매수)</label>
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
     <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <label class="chk"><input type="checkbox" data-f="useSma5D"> 5일 평균선 위 + 상승 중일 때만</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">한 봉에서 손절과 목표가 둘 다 닿으면 손절로 계산해요(보수적). 최대 보유 시간이 지나면 그 봉 종가에 청산해요.</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>

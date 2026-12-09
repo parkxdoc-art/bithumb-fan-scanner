@@ -42,6 +42,11 @@ DEFAULTS = dict(
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     invest=500000,    # 매매 한 번에 넣는 금액(원)
     investBig=500000,   # 좋은 차트일 때 넣는 금액(원). 180일: 100만으로 올리면 낙폭 12만 → 25만 원, 수익 거의 같아서 50만 유지
+    fibLook=0,        # 피보나치 눌림: 최근 몇 봉 안의 상승 파동으로 계산 (0이면 끔)
+    fibMin=0.382,     # 고점에서 이 비율 이상 되돌린 자리부터
+    fibMax=0.618,     # 이 비율까지만 (예: 0.382~0.618 구간에서만 매수)
+    fibTarget=0,      # 목표가를 최근 몇 봉 고점(피보 1.0)으로 (0이면 끔, 손절폭 1.5배 그대로)
+    useSma5D=False,   # True: 5일 평균선(1시간봉 120개) 위에 있고 그 선이 오르는 중일 때만
     maxDGap=0.0,      # 코인 일봉이 EMA20보다 이 % 넘게 위면 제외 (과열, 0이면 끔)
     maxH4Gap=0.0,     # 코인이 4시간 평균선(1시간봉 EMA80)보다 이 % 넘게 위면 제외 (0이면 끔)
     minVolTrend=0.0,  # 최근 6시간 거래량 ÷ 하루 평균(6시간 기준)이 이보다 작으면 제외 (거래량 식는 중, 0이면 끔)
@@ -253,23 +258,48 @@ def _up(look, t):
 
 
 # ───────── 신호 ─────────
-def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None):
+def fib_ret(cs, i, look):
+    """최근 look봉 안 상승 파동(저점 → 고점) 대비 지금 종가가 고점에서 얼마나 되돌렸는지 (0=고점, 1=저점)"""
+    a = max(0, i - look)
+    hi_k = max(range(a, i + 1), key=lambda k: cs[k]["h"])
+    if hi_k == a:
+        return None
+    lo = min(cs[k]["l"] for k in range(a, hi_k + 1))
+    hi = cs[hi_k]["h"]
+    if hi <= lo:
+        return None
+    return (hi - cs[i]["c"]) / (hi - lo)
+
+
+def swing_high(cs, i, look):
+    a = max(0, i - look)
+    return max(cs[k]["h"] for k in range(a, i)) if i > a else None
+
+
+def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, cache=None):
     n = len(cs)
     cl = [x["c"] for x in cs]
     op = [x["o"] for x in cs]
     lo = [x["l"] for x in cs]
     vo = [x["v"] for x in cs]
-    vw = vwap_series(cs, p["vwapHour"])
-    ef, es = ema(cl, p["emaFast"]), ema(cl, p["emaSlow"])
-    e80 = ema(cl, 80 * 60 // p["tf"]) if p["tf"] <= 60 else ema(cl, 20)
-    at = atr_series(cs, p["atrLen"])
-    rs = rsi_series(cl, p["rsiLen"])
-    va = sma(vo, p["rvolLen"])
-    fp = scanner.params({"volMult": p["rvolMin"], "volLen": p["rvolLen"], "maxAge": 400})
-    fs = scanner.fan_series(cs, fp)
-    fev = {}
-    for i, k in fs["events"]:
-        fev.setdefault(i, set()).add(k)
+    key = tuple(p[k] for k in ("vwapHour", "emaFast", "emaSlow", "atrLen", "rsiLen", "rvolLen", "rvolMin", "tf"))
+    if cache is not None and key in cache:
+        vw, ef, es, e80, s5, at, rs, va, fs, fev = cache[key]
+    else:
+        vw = vwap_series(cs, p["vwapHour"])
+        ef, es = ema(cl, p["emaFast"]), ema(cl, p["emaSlow"])
+        e80 = ema(cl, 80 * 60 // p["tf"]) if p["tf"] <= 60 else ema(cl, 20)
+        s5 = sma(cl, max(1, 120 * 60 // p["tf"]))
+        at = atr_series(cs, p["atrLen"])
+        rs = rsi_series(cl, p["rsiLen"])
+        va = sma(vo, p["rvolLen"])
+        fp = scanner.params({"volMult": p["rvolMin"], "volLen": p["rvolLen"], "maxAge": 400})
+        fs = scanner.fan_series(cs, fp)
+        fev = {}
+        for i, k in fs["events"]:
+            fev.setdefault(i, set()).add(k)
+        if cache is not None:
+            cache[key] = (vw, ef, es, e80, s5, at, rs, va, fs, fev)
 
     sig = [None] * n
     blk = gap_block(cs)
@@ -329,6 +359,14 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None):
             v24 = sum(vo[max(0, i - 23):i + 1])
             if v24 and v6 / (v24 / 4) < p["minVolTrend"]:
                 kind = None
+        if kind and p["fibLook"] > 0:
+            r = fib_ret(cs, i, p["fibLook"])
+            if r is None or not (p["fibMin"] <= r <= p["fibMax"]):
+                kind = None
+        if kind and p["useSma5D"]:
+            k5 = 120 * 60 // p["tf"]
+            if i < k5 + 24 or not (cl[i] > s5[i] and s5[i] > s5[i - 24 * 60 // p["tf"]]):
+                kind = None
         if kind and p["minRange24"] > 0:
             look = cs[max(0, i - 1440 // p["tf"]):i + 1]
             rng = (max(x["h"] for x in look) - min(x["l"] for x in look)) / cl[i] * 100
@@ -359,6 +397,7 @@ def stop_price(cs, i, at, p, entry):
 
 
 def simulate(cs, sig, at, p, market, name):
+    fib_t = p.get("fibTarget", 0)
     fee, slip = p["feePct"] / 100, p["slipPct"] / 100
     trades, n, i = [], len(cs), 1
     while i < n - 1:
@@ -376,6 +415,10 @@ def simulate(cs, sig, at, p, market, name):
             i += 1
             continue
         target = entry + risk * p["rr"]
+        if fib_t:
+            sh = swing_high(cs, i, fib_t)
+            if sh and sh > entry + risk * 0.8:      # 최근 고점까지 손절폭 0.8배 이상 남았을 때만 고점을 목표로
+                target = sh
         target2 = entry + risk * p["rr2"]
         part = p["partPct"] / 100 if 0 < p["partPct"] < 100 else 1.0
         raw0 = entry / (1 + slip)
@@ -594,8 +637,15 @@ EXIT_VARIANTS = [
     ("4시간 과열 제외 5%", dict(maxH4Gap=5.0)),
     ("거래량 식는 중 제외 0.7", dict(minVolTrend=0.7)),
     ("거래량 식는 중 제외 0.9", dict(minVolTrend=0.9)),
+    ("피보 눌림 0.382~0.618 (3일 파동)", dict(fibLook=72, fibMin=0.382, fibMax=0.618)),
+    ("피보 눌림 0.382~0.618 (10일 파동)", dict(fibLook=240, fibMin=0.382, fibMax=0.618)),
+    ("피보 눌림 0.5~0.786 (10일 파동)", dict(fibLook=240, fibMin=0.5, fibMax=0.786)),
+    ("피보 얕은 눌림 0~0.382 (10일 파동)", dict(fibLook=240, fibMin=0.0, fibMax=0.382)),
+    ("목표가 = 10일 고점 (피보 1.0)", dict(fibTarget=240)),
+    ("목표가 = 3일 고점 (피보 1.0)", dict(fibTarget=72)),
+    ("5일 평균선 위 + 상승 중", dict(useSma5D=True)),
 ]
-SIGNAL_KEYS = ("minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
+SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
 
 def size_trade(t, gap, p):
@@ -689,7 +739,8 @@ def backtest(body=None, progress=lambda d, t, m: None):
             d_at = htf_lookup(fetch_days(m, p["days"] + 60), timedelta(days=1))
         except Exception:
             d_at = lambda t: None
-        sig, ind = signals(cs, p, btc_ok, d_at, btc_d, btc_h1, btc_chg)
+        cache = {}
+        sig, ind = signals(cs, p, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
         def gap_at(i):
@@ -702,7 +753,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
             pv = {**p, **ov}
             vs = sig
             if any(k in ov for k in SIGNAL_KEYS):
-                vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1, btc_chg)
+                vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
                 for k in range(min(warm, len(vs))):
                     vs[k] = None
             vt = simulate(cs, vs, ind["atr"], pv, m, "")
