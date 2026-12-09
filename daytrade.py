@@ -36,6 +36,7 @@ DEFAULTS = dict(
     atrLen=14, atrMult=1.0,
     rr=2.0,           # 손익비 목표
     maxBars=16,       # 최대 보유 봉 수 (16 = 4시간)
+    minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     feePct=0.04,      # 수수료(%) 매수·매도 각각
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
@@ -73,13 +74,30 @@ def fetch(market, unit, bars):
                 new += 1
         if new == 0 or len(got) >= bars + 1 or len(raw) < 200:
             break
+        # 빗썸은 to를 한국 시간으로 읽음 (UTC로 보내면 9시간씩 빠짐)
         old = min(raw, key=lambda x: x["candle_date_time_kst"])
-        utc = old.get("candle_date_time_utc")
-        if not utc:
-            utc = (datetime.fromisoformat(old["candle_date_time_kst"][:19]) - timedelta(hours=9)).isoformat()
-        to = utc[:19].replace("T", " ")
+        to = old["candle_date_time_kst"][:19].replace("T", " ")
     rows = [_conv(x) for x in sorted(got.values(), key=lambda x: x["candle_date_time_kst"])]
-    return rows[:-1][-bars:]  # 진행 중인 마지막 봉 제외
+    return continuous(rows[:-1], unit)[-bars:]  # 진행 중인 마지막 봉 제외
+
+
+def continuous(rows, unit, max_fill=8):
+    """빈 봉 채우기: 거래가 없어 빠진 봉(최대 max_fill개)은 직전 종가로 채우고,
+    그보다 긴 공백이 있으면 그 뒤 구간만 사용 (공백을 건너뛴 매매가 생기지 않게)"""
+    step = timedelta(minutes=unit)
+    out = []
+    for x in rows:
+        if out:
+            miss = int((x["ts"] - out[-1]["ts"]) / step) - 1
+            if miss > max_fill:
+                out = []
+            else:
+                p = out[-1]["c"]
+                for k in range(miss):
+                    ts = out[-1]["ts"] + step
+                    out.append(dict(o=p, h=p, l=p, c=p, v=0.0, t=ts.isoformat(), ts=ts))
+        out.append(x)
+    return out
 
 
 # ───────── 지표 ─────────
@@ -183,6 +201,8 @@ def signals(cs, p, btc_ok):
               and lo[i] <= vw[i] * (1 + p["vwapTol"] / 100) and cl[i] > vw[i] and cl[i] > op[i]
               and va[i - 1] and vo[i - 1] < va[i - 1]):
             kind = "VWAP지지"
+        if kind and at[i] * p["atrMult"] / cl[i] * 100 < p["minStopPct"]:
+            kind = None
         sig[i] = kind
     return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"])
 
@@ -250,13 +270,17 @@ def summarize(trades):
     )
 
 
+STABLE = {"USDT", "USDC", "DAI", "USDE", "USDS", "USD1", "FDUSD", "TUSD", "PYUSD", "USDP"}
+
+
 def _pool(p, progress):
     progress(0, 0, "코인 목록 불러오는 중")
     mk = scanner.krw_markets()
     names = dict(mk)
     tk = scanner.tickers([m for m, _ in mk])
     val = {m: float(tk.get(m, {}).get("acc_trade_price_24h") or 0) for m, _ in mk}
-    pool = sorted((m for m in val if val[m] >= p["minValue"]), key=lambda m: -val[m])[:p["topN"]]
+    pool = sorted((m for m in val if val[m] >= p["minValue"] and m[4:] not in STABLE),
+                  key=lambda m: -val[m])[:p["topN"]]
     return pool, names, val
 
 
