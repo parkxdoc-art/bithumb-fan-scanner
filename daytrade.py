@@ -628,13 +628,13 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("참고: 일봉 과열 제외 끔 (예전)", dict(maxDGap=0.0)),
-    ("비트코인 강도 끔", dict(minBtcGap=0.0)),
-    ("비트코인 강도 0.5%", dict(minBtcGap=0.5)),
-    ("비트코인 강도 끔 + 일봉 과열 5%", dict(minBtcGap=0.0, maxDGap=5.0)),
-    ("목표가 = 10일 고점", dict(fibTarget=240)),
-    ("거래대금 10억 이상 코인만", dict(minValCap=1e9)),
-    ("비트코인 강도 끔 + 10억 이상 코인만", dict(minBtcGap=0.0, minValCap=1e9)),
+    ("거래량 식음 제외 0.5", dict(minVolTrend=0.5)),
+    ("거래량 식음 제외 0.6", dict(minVolTrend=0.6)),
+    ("거래량 식음 제외 0.4", dict(minVolTrend=0.4)),
+    ("많이 매매형: 비트코인 강도 끔", dict(minBtcGap=0.0)),
+    ("많이 매매형 + 일봉 과열 5%", dict(minBtcGap=0.0, maxDGap=5.0)),
+    ("많이 매매형 + 거래량 식음 0.5", dict(minBtcGap=0.0, minVolTrend=0.5)),
+    ("많이 매매형 + 과열 5% + 거래량 0.5", dict(minBtcGap=0.0, maxDGap=5.0, minVolTrend=0.5)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
