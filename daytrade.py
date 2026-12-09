@@ -47,7 +47,7 @@ DEFAULTS = dict(
     fibMax=0.618,     # 이 비율까지만 (예: 0.382~0.618 구간에서만 매수)
     fibTarget=0,      # 목표가를 최근 몇 봉 고점(피보 1.0)으로 (0이면 끔, 손절폭 1.5배 그대로)
     useSma5D=False,   # True: 5일 평균선(1시간봉 120개) 위에 있고 그 선이 오르는 중일 때만
-    maxDGap=0.0,      # 코인 일봉이 EMA20보다 이 % 넘게 위면 제외 (과열, 0이면 끔)
+    maxDGap=10.0,     # 코인 일봉이 EMA20보다 이 % 넘게 위면 제외 (과열, 0이면 끔). 1년: +505,071 → +575,977원, 낙폭 89,886 → 56,497원, 앞뒤 절반 모두 개선
     maxH4Gap=0.0,     # 코인이 4시간 평균선(1시간봉 EMA80)보다 이 % 넘게 위면 제외 (0이면 끔)
     minVolTrend=0.0,  # 최근 6시간 거래량 ÷ 하루 평균(6시간 기준)이 이보다 작으면 제외 (거래량 식는 중, 0이면 끔)
     maxRsBtc=5.0,     # 24시간 동안 비트코인보다 이 %p 넘게 더 오른 코인은 제외 (0이면 끔). 180일: 끔 +293,246 / 3%p +372,011 / 5%p +416,598원
@@ -628,15 +628,13 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("비트코인 강도 0.5%", dict(minBtcGap=0.5)),
+    ("참고: 일봉 과열 제외 끔 (예전)", dict(maxDGap=0.0)),
     ("비트코인 강도 끔", dict(minBtcGap=0.0)),
-    ("목표가 = 10일 고점 (피보 1.0)", dict(fibTarget=240)),
-    ("목표가 = 3일 고점 (피보 1.0)", dict(fibTarget=72)),
-    ("일봉 과열 제외 10%", dict(maxDGap=10.0)),
-    ("강도 0.5% + 목표 10일 고점", dict(minBtcGap=0.5, fibTarget=240)),
-    ("강도 끔 + 목표 10일 고점", dict(minBtcGap=0.0, fibTarget=240)),
-    ("강도 끔 + 목표 10일 고점 + 일봉 과열 10%", dict(minBtcGap=0.0, fibTarget=240, maxDGap=10.0)),
-    ("참고: 상위 60개 코인만", dict(poolCap=60)),
+    ("비트코인 강도 0.5%", dict(minBtcGap=0.5)),
+    ("비트코인 강도 끔 + 일봉 과열 5%", dict(minBtcGap=0.0, maxDGap=5.0)),
+    ("목표가 = 10일 고점", dict(fibTarget=240)),
+    ("거래대금 10억 이상 코인만", dict(minValCap=1e9)),
+    ("비트코인 강도 끔 + 10억 이상 코인만", dict(minBtcGap=0.0, minValCap=1e9)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
@@ -807,6 +805,8 @@ def backtest(body=None, progress=lambda d, t, m: None):
     for k, ov in vp.items():
         if ov.get("poolCap") and k in var:
             var[k] = [t for t in var[k] if rank.get(t["market"], 0) < ov["poolCap"]]
+        if ov.get("minValCap") and k in var:
+            var[k] = [t for t in var[k] if val.get(t["market"], 0) >= ov["minValCap"]]
     trades = cap_cash(trades, p["capital"], p, val)
     var = {k: cap_cash(v, p["capital"], {**p, **vp.get(k, {})}, val) for k, v in var.items()}
     by_setup = {k: summarize([t for t in trades if t["setup"] == k]) for k in ("돌파", "빗각눌림", "VWAP지지")}
