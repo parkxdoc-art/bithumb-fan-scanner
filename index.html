@@ -98,6 +98,9 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>VWAP 시작 시각(시)</label><input type="number" data-f="vwapHour"></div>
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
       <div><label>24시간 최소 변동폭(%)</label><input type="number" step="0.5" data-f="minRange24"></div>
+      <div><label>매수 시작 시각(시)</label><input type="number" data-f="hourFrom"></div>
+      <div><label>매수 끝 시각(시, 이 시각 전까지)</label><input type="number" data-f="hourTo"></div>
+      <div><label>이 시각에 들고 있는 코인 정리(0=끔)</label><input type="number" data-f="flatHour"></div>
       <div><label>손절 여유(봉 저점 아래 ATR ×)</label><input type="number" step="0.1" data-f="stopAtr"></div>
       <div><label>한 번에 넣는 금액(원)</label><input type="number" step="10000" data-f="invest"></div>
       <div><label>좋은 차트일 때 금액(원)</label><input type="number" step="10000" data-f="investBig"></div>
@@ -112,7 +115,8 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="useVwap"> VWAP지지 신호</label>
     <label class="chk"><input type="checkbox" data-f="breakEntry"> 돌파 진입 (신호봉 고가를 넘을 때 매수)</label>
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
-    <label class="chk"><input type="checkbox" data-f="skipEvening"> 저녁 6시~자정 신호 제외</label>
+    <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">공통 필터: 가격 &gt; VWAP, EMA9 &gt; EMA20, RSI ≤ 과열 기준</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
@@ -147,6 +151,9 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>슬리피지 편도(%)</label><input type="number" step="0.01" data-f="slipPct"></div>
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
       <div><label>24시간 최소 변동폭(%)</label><input type="number" step="0.5" data-f="minRange24"></div>
+      <div><label>매수 시작 시각(시)</label><input type="number" data-f="hourFrom"></div>
+      <div><label>매수 끝 시각(시, 이 시각 전까지)</label><input type="number" data-f="hourTo"></div>
+      <div><label>이 시각에 들고 있는 코인 정리(0=끔)</label><input type="number" data-f="flatHour"></div>
       <div><label>손절 여유(봉 저점 아래 ATR ×)</label><input type="number" step="0.1" data-f="stopAtr"></div>
       <div><label>동시 보유 최대 코인 수(0=제한 없음)</label><input type="number" data-f="maxOpen"></div>
     </div>
@@ -158,7 +165,8 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="useVwap"> VWAP지지 신호</label>
     <label class="chk"><input type="checkbox" data-f="breakEntry"> 돌파 진입 (신호봉 고가를 넘을 때 매수)</label>
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
-    <label class="chk"><input type="checkbox" data-f="skipEvening"> 저녁 6시~자정 신호 제외</label>
+    <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">한 봉에서 손절과 목표가 둘 다 닿으면 손절로 계산해요(보수적). 최대 보유 시간이 지나면 그 봉 종가에 청산해요.</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
@@ -263,6 +271,13 @@ function exitCard(res){
   <table><tr><th>방식</th><th>매매</th><th>이긴 비율</th><th>총 손익</th><th>최대 낙폭</th><th>앞/뒤 절반</th></tr>${v.map(x => `<tr><td>${esc(x.name)}</td><td>${x.trades}</td><td>${(x.winRate || 0).toFixed(0)}%</td><td class="${c(x.totalWon)}">${wonFmt(x.totalWon)}</td><td class="dn">-${Math.round(x.maxDDWon || 0).toLocaleString("ko-KR")}원</td><td><span class="${c(x.firstWon)}">${wonFmt(x.firstWon)}</span><br><span class="${c(x.secondWon)}">${wonFmt(x.secondWon)}</span></td></tr>`).join("")}</table>
   <a class="btn2" href="/api/csv/btexits">청산 비교 CSV 저장</a></div>`;
 }
+function timeCard(res){
+  const H = res.hourTable || [], D = res.dayTable || [];
+  if (!H.length) return "";
+  const c = x => (x ?? 0) >= 0 ? "up" : "dn";
+  const tb = rows => `<table><tr><th></th><th>매매</th><th>10만원당</th><th>비트 평균</th></tr>${rows.map(v => `<tr><td>${esc(v.label)}</td><td>${v.trades}</td><td class="${c(v.per100k)}">${v.per100k == null ? "-" : wonFmt(v.per100k)}</td><td class="${c(v.btcAvg)}">${v.btcAvg == null ? "-" : v.btcAvg.toFixed(3) + "%"}</td></tr>`).join("")}</table>`;
+  return `<div class="card scroll"><b>시간대·요일별</b><div class="note">시간·요일 제한 없이 돌린 결과예요. 시간은 매수 알림이 오는 시각이에요. "비트 평균"은 그 시간 비트코인 1시간봉 평균 등락이에요.</div>${tb(D)}<br>${tb(H)}</div>`;
+}
 let TF = 15;
 function renderBt(res){
   const out = $("[data-out]", sec("bt"));
@@ -270,7 +285,7 @@ function renderBt(res){
   TF = p.tf || 15;
   let body = "";
   if (view.bt === "요약") {
-    body = sumCard("전체 결과", s) + exitCard(res) + Object.entries(res.bySetup).map(([k, v]) => sumCard(k, v)).join("") +
+    body = sumCard("전체 결과", s) + exitCard(res) + timeCard(res) + Object.entries(res.bySetup).map(([k, v]) => sumCard(k, v)).join("") +
       `<div class="card note"><b style="color:var(--ink)">읽는 법</b><br>기본 <b>${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원</b>, 비트코인 1시간봉이 강할 때 <b>${Math.round(p.investBig || 0).toLocaleString("ko-KR")}원</b>씩 샀다고 가정한 결과예요. 총 투자금 ${p.capital ? Math.round(p.capital).toLocaleString("ko-KR") + "원" : "제한 없음"} 안에서만 샀어요.<br>"수수료 빼기 전"이 플러스인데 "총 손익"이 마이너스면, 신호는 괜찮은데 비용에 먹히고 있다는 뜻이에요.<br>매매가 30번보다 적으면 우연일 수 있어요.</div>`;
   } else if (view.bt === "코인별") {
     body = `<div class="card scroll"><table><tr><th>코인</th><th>매매</th><th>이긴 비율</th><th>총 손익</th></tr>${res.byCoin.map(c => `<tr><td>${esc(c.name)}</td><td>${c.trades}</td><td>${c.winRate.toFixed(0)}%</td><td class="${(c.totalWon ?? 0) >= 0 ? "up" : "dn"}">${wonFmt(c.totalWon)}</td></tr>`).join("")}</table></div>`;

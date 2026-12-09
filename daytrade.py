@@ -62,7 +62,11 @@ DEFAULTS = dict(
     useCoinD=False,    # True: 그 코인 일봉 종가 > EMA20 일 때만 신호 (180일: 수익을 줄여서 기본 끔)
     breakEntry=True,   # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
     barStop=True,      # True: ATR 대신 신호봉 저점 아래에 손절
-    skipEvening=True,  # True: 18~24시 신호 제외
+    skipEvening=False, # True: 18~24시 신호 제외 (예전 설정. 지금은 아래 매매 시간으로 정함)
+    hourFrom=6,       # 매수 알림 시각(신호봉 마감) 시작 - 이 시각부터
+    hourTo=23,        # 이 시각 전까지 (6~23 = 아침 6시 ~ 밤 10시 59분)
+    weekendOff=True,  # True: 토·일 매수 안 함
+    flatHour=0,       # 이 시각이 되면 들고 있는 코인을 정리 (0이면 끔, 23이면 밤 11시에 정리)
 )
 
 
@@ -300,6 +304,10 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None):
             kind = None
         if kind and p["skipEvening"] and cs[i]["ts"].hour >= 18:
             kind = None
+        if kind:
+            da = cs[i]["ts"] + timedelta(minutes=p["tf"])     # 신호봉 마감 = 매수 알림 시각
+            if (p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"]):
+                kind = None
         if kind and p["minRange24"] > 0:
             look = cs[max(0, i - 1440 // p["tf"]):i + 1]
             rng = (max(x["h"] for x in look) - min(x["l"] for x in look)) / cl[i] * 100
@@ -355,6 +363,10 @@ def simulate(cs, sig, at, p, market, name):
         j = e
         while j < n and j < limit and rem > 1e-9:
             b = cs[j]
+            if p["flatHour"] and j > e and cs[j]["ts"].hour == p["flatHour"]:
+                legs.append((rem, b["o"], "밤정리"))
+                rem = 0
+                break
             if b["l"] <= cur:
                 legs.append((rem, min(cur, b["o"]), "손절" if cur < entry * 0.9999 else "본전"))
                 rem = 0
@@ -410,6 +422,7 @@ def simulate(cs, sig, at, p, market, name):
 def context(t, cs, ind, d_at, h4_at, btc_d, btc_h1, tf=15):
     """매매 순간의 시장 상태를 기록 (원인 분석용, 매매 판단에는 아직 안 씀)"""
     i = t.pop("si")
+    t["_i"] = i
     when = cs[i]["ts"] + timedelta(minutes=tf)      # 신호봉이 마감된 시각
     c = cs[i]["c"]
 
@@ -495,11 +508,67 @@ def _pool(p, progress):
     return pool, names, val
 
 
+WD = "월화수목금토일"
+
+
+def extra(t, cs, tf, btc_chg):
+    """새 지표 기록 (분석용): 비트코인 대비 상대강도, 볼린저 폭, 20봉 고점까지 거리, 거래량 추세"""
+    i = t.pop("_i")
+    c = cs[i]["c"]
+    when = cs[i]["ts"] + timedelta(minutes=tf)
+    bc = btc_chg(when)
+    t["rsBtc"] = t["chg24h"] - bc if bc is not None else None
+    w = [x["c"] for x in cs[max(0, i - 19):i + 1]]
+    if len(w) == 20:
+        m = sum(w) / 20
+        sd = (sum((x - m) ** 2 for x in w) / 20) ** 0.5
+        t["bbWidth"] = 4 * sd / m * 100
+    hi = max(x["h"] for x in cs[max(0, i - 20):i])
+    t["toHigh20"] = (c - hi) / hi * 100
+    v6 = sum(x["v"] for x in cs[max(0, i - 5):i + 1])
+    v24 = sum(x["v"] for x in cs[max(0, i - 23):i + 1])
+    t["volTrend"] = v6 / (v24 / 4) if v24 else None
+    t["weekday"] = WD[when.weekday()]
+    t["alertHour"] = when.hour
+
+
+def time_tables(ts, btc1h, p, tf):
+    """시간대·요일별: 이 전략 성적(10만 원당) + 비트코인 1시간봉 평균 등락"""
+    def key_time(t):
+        return datetime.fromisoformat(t["signalTime"]) + timedelta(minutes=tf)
+    hrs = {h: dict(n=0, won=0.0, amt=0.0, bn=0, br=0.0, bu=0) for h in range(24)}
+    dys = {d: dict(n=0, won=0.0, amt=0.0, bn=0, br=0.0, bu=0) for d in range(7)}
+    for t in ts:
+        a = key_time(t)
+        for tab, k in ((hrs, a.hour), (dys, a.weekday())):
+            tab[k]["n"] += 1
+            tab[k]["won"] += t["won"]
+            tab[k]["amt"] += t.get("amount", p["invest"])
+    cut = btc1h[-1]["ts"] - timedelta(days=p["days"]) if btc1h else None
+    for x in btc1h:
+        if cut and x["ts"] < cut:
+            continue
+        r = (x["c"] - x["o"]) / x["o"] * 100
+        for tab, k in ((hrs, x["ts"].hour), (dys, x["ts"].weekday())):
+            tab[k]["bn"] += 1
+            tab[k]["br"] += r
+            tab[k]["bu"] += 1 if r > 0 else 0
+
+    def row(label, v):
+        return dict(label=label, trades=v["n"], won=v["won"],
+                    per100k=v["won"] / v["amt"] * 100000 if v["amt"] else None,
+                    btcAvg=v["br"] / v["bn"] if v["bn"] else None,
+                    btcUp=v["bu"] / v["bn"] * 100 if v["bn"] else None)
+    return ([row(f"{h}시", hrs[h]) for h in range(24)], [row(WD[d], dys[d]) for d in range(7)])
+
+
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("참고: 비트코인 강도 조건 없음 (예전)", dict(minBtcGap=0.0)),
-    ("비트코인 1시간 EMA 1.5% 이상", dict(minBtcGap=1.5)),
+    ("분석용: 시간·요일 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False)),
+    ("예전 시간 (매일 3~18시)", dict(hourFrom=0, hourTo=24, weekendOff=False, skipEvening=True)),
+    ("평일 6~23시 + 밤 11시에 정리", dict(flatHour=23)),
 ]
+SIGNAL_KEYS = ("minBtcGap", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
 
 def size_trade(t, gap, p):
@@ -605,7 +674,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
         for vn, ov in EXIT_VARIANTS:
             pv = {**p, **ov}
             vs = sig
-            if any(k in ov for k in ("minBtcGap",)):
+            if any(k in ov for k in SIGNAL_KEYS):
                 vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1)
                 for k in range(min(warm, len(vs))):
                     vs[k] = None
@@ -613,6 +682,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
             for t in vt:
                 size_trade(t, gap_at(t.pop("si")), p)
             var.setdefault(vn, []).extend(vt)
+        flags = {}
+        for k in range(warm, len(cs)):
+            if ind["es"][k]:
+                flags[cs[k]["t"]] = cs[k]["c"] > ind["es"][k]
+        breadth_parts.append(flags)
         if tr:
             try:
                 h4_at = htf_lookup(fetch(m, 240, p["days"] * 6 + 60), timedelta(hours=4))
@@ -620,9 +694,18 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 h4_at = lambda t: None
             for t in tr:
                 context(t, cs, ind, d_at, h4_at, btc_d, btc_h1, tf)
+                extra(t, cs, tf, btc_chg)
         return tr
 
     trades, errors, done, starts, var = [], 0, 0, [], {}
+    breadth_parts = []
+    b_ends = [x["ts"] + timedelta(hours=1) for x in btc1h]
+
+    def btc_chg(t, hours=24):
+        k = bisect_right(b_ends, t) - 1
+        if k < hours:
+            return None
+        return (btc1h[k]["c"] - btc1h[k - hours]["c"]) / btc1h[k - hours]["c"] * 100
     progress(0, len(pool), "과거 데이터로 매매 재현 중")
     with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {ex.submit(one, m): m for m in pool}
@@ -634,6 +717,15 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 errors += 1
             progress(done, len(pool), "과거 데이터로 매매 재현 중")
 
+    up, tot = {}, {}
+    for f in breadth_parts:
+        for k, v in f.items():
+            tot[k] = tot.get(k, 0) + 1
+            up[k] = up.get(k, 0) + (1 if v else 0)
+    for t in trades:
+        k = t["signalTime"]
+        t["breadth"] = up[k] / tot[k] * 100 if tot.get(k, 0) >= 10 else None
+    hour_tab = time_tables(var.get("분석용: 시간·요일 제한 없음", []), btc1h, p, tf)
     raw = list(trades)
     if p["maxOpen"]:
         trades = cap_open(trades, p["maxOpen"], val)
@@ -660,7 +752,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
     man = lambda w: f"{w / 10000:,.0f}만"
     if p["capital"]:
         exit_cmp.append(vrow(f"참고: 돈 제한 없을 때 ({man(p['invest'])}씩)", raw))
-    return dict(exitCompare=exit_cmp, time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
+    return dict(exitCompare=exit_cmp, hourTable=hour_tab[0], dayTable=hour_tab[1], time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
                 dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
                 seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
                 byCoin=by_coin, trades=trades)
