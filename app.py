@@ -16,6 +16,7 @@ import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import daytrade
+import pump
 import scanner
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -25,6 +26,7 @@ KINDS = {
     "swing": (scanner.scan, scanner.params, scanner.DEFAULTS),
     "day": (daytrade.scan, daytrade.params, daytrade.DEFAULTS),
     "bt": (daytrade.backtest, daytrade.params, daytrade.DEFAULTS),
+    "pump": (pump.study, pump.params, pump.DEFAULTS),
 }
 JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None} for k in KINDS}
 LOCK = threading.Lock()
@@ -51,7 +53,7 @@ def _run(kind, body):
         st.update(done=done, total=total, msg=msg)
     try:
         fn, mk, _ = KINDS[kind]
-        st["result"] = fn(mk(body))
+        st["result"] = fn(mk(body), progress=prog) if kind in ("bt", "pump") else fn(mk(body))
         st.update(msg="완료", error=None)
     except Exception as e:
         st.update(msg="오류", error=str(e))
@@ -135,6 +137,18 @@ def _r(v, n=2):
 
 @app.get("/api/csv/<kind>")
 def csv_out(kind):
+    if kind == "pump":
+        res = (JOBS.get("pump") or {}).get("result") or {}
+        p = res.get("params") or {}
+        top = [f"급등 분석: 기간 {p.get('days')}일 · 코인 {res.get('coins')}개 · 급등 = {p.get('pumpHours')}시간 안에 +{p.get('pumpPct')}% (그 전 -{p.get('maxDrop')}% 안 깨짐)"
+               f" · 표본 {res.get('samples')}개 · 평소 급등 확률 {_r(res.get('baseRate'))}% (앞 {_r(res.get('baseA'))}% / 뒤 {_r(res.get('baseB'))}%) · 급등 {res.get('eventCount')}번"]
+        rows = [[t["feature"], t["bin"], t["samples"], t["pumps"], _r(t["rate"]), _r(t["lift"]), _r(t["liftA"]), _r(t["liftB"])]
+                for t in res.get("table", [])]
+        rows.append([])
+        rows.append(["급등 목록(큰 순)", "코인", "시작 시각", "최고 상승%", "그 전 최대 하락%", "걸린 시간"])
+        for e in res.get("events", []):
+            rows.append(["", e["name"], e["time"], _r(e["gain"]), _r(e["dip"]), e["hours"]])
+        return _csv(["특징", "구간", "표본", "급등", "급등확률%", "배수", "앞쪽 배수", "뒤쪽 배수"], rows, "pump_study.csv", top)
     if kind == "btexits":
         res = (JOBS.get("bt") or {}).get("result") or {}
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]),

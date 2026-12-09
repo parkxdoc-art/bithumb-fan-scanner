@@ -11,7 +11,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,
 main{max-width:560px;margin:0 auto;padding:22px 16px 60px}
 h1{font-size:28px;line-height:1.1;margin:0 0 4px;letter-spacing:-.5px}
 .sub{color:var(--sub);font-size:14px;margin:0 0 14px}
-.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
 .seg button{border:0;background:none;padding:11px 4px;border-radius:10px;font-size:15px;font-weight:700;color:var(--sub)}
 .seg button[aria-selected=true]{background:#fff;color:var(--g);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
@@ -58,6 +58,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <button role="tab" data-k="swing" aria-selected="false">스윙</button>
   <button role="tab" data-k="day" aria-selected="true">단타</button>
   <button role="tab" data-k="bt" aria-selected="false">백테스트</button>
+  <button role="tab" data-k="pump" aria-selected="false">급등분석</button>
 </div>
 
 <section data-p="swing" hidden>
@@ -197,6 +198,26 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 </div>
 <div data-out></div>
 </section>
+
+<section data-p="pump" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0">지난 1년 동안 <b>급등하기 직전</b>의 차트가 평소와 무엇이 달랐는지 찾아요. 거래량, 볼린저 폭, 고점까지 거리, 비트코인 상태 등 19가지를 구간별로 나눠서 "이 구간에서는 급등이 평소보다 몇 배 자주 나왔나"를 계산해요. 1~6월과 7~12월 둘 다 높은 구간이 진짜 공통점이에요.</p>
+  <details><summary>분석 조건</summary>
+    <div class="grid">
+      <div><label>기간(일)</label><input type="number" data-f="days"></div>
+      <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
+      <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
+      <div><label>급등 기준(%)</label><input type="number" step="1" data-f="pumpPct"></div>
+      <div><label>몇 시간 안에</label><input type="number" data-f="pumpHours"></div>
+      <div><label>그 전에 먼저 빠지는 한도(%)</label><input type="number" step="0.5" data-f="maxDrop"></div>
+    </div>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
+  </details>
+  <button class="btn" data-go>급등 분석 시작</button>
+  <div class="bar"><i></i></div><div class="msg">대기</div>
+</div>
+<div data-out></div>
+</section>
 </main>
 
 <script>
@@ -209,7 +230,7 @@ const pct = (v, d = 2) => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) +
 const rr = v => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
 const tm = s => s ? String(s).replace("T", " ").slice(5, 16) : "-";
 const sec = k => $(`section[data-p="${k}"]`);
-const view = {swing: "신호", day: "신호", bt: "요약"};
+const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약"};
 const last = {}, timers = {};
 
 function setTab(k){
@@ -323,7 +344,20 @@ function renderBt(res){
    <a class="btn2" href="/api/csv/bt">매매 기록 CSV 저장</a></div>` + body;
 }
 
-const R = {swing: renderSwing, day: renderDay, bt: renderBt};
+function renderPump(res){
+  const out = $("[data-out]", sec("pump"));
+  if (!res) { out.innerHTML = ""; return; }
+  const good = (res.table || []).filter(r => r.liftA != null && r.liftB != null && r.liftA >= 1.3 && r.liftB >= 1.3)
+    .sort((a, b) => Math.min(b.liftA, b.liftB) - Math.min(a.liftA, a.liftB)).slice(0, 15);
+  const bad = (res.table || []).filter(r => r.liftA != null && r.liftB != null && r.liftA <= 0.7 && r.liftB <= 0.7)
+    .sort((a, b) => Math.max(a.liftA, a.liftB) - Math.max(b.liftA, b.liftB)).slice(0, 10);
+  const tb = rows => rows.length ? `<table><tr><th>특징</th><th>구간</th><th>배수</th><th>앞/뒤</th><th>표본</th></tr>${rows.map(r => `<tr><td>${esc(r.feature)}</td><td>${esc(r.bin)}</td><td><b>${r.lift.toFixed(2)}</b></td><td>${r.liftA.toFixed(2)} / ${r.liftB.toFixed(2)}</td><td>${r.samples.toLocaleString("ko-KR")}</td></tr>`).join("")}</table>` : `<p class="note">해당 없음</p>`;
+  out.innerHTML = `<div class="card"><b>요약</b><p class="note">코인 ${res.coins}개 · 표본 ${res.samples.toLocaleString("ko-KR")}개 · 급등 ${res.eventCount}번<br>평소 급등 확률 ${res.baseRate.toFixed(2)}% (앞 ${res.baseA.toFixed(2)}% / 뒤 ${res.baseB.toFixed(2)}%)</p>
+  <a class="btn2" href="/api/csv/pump">급등 분석 CSV 저장</a></div>
+  <div class="card scroll"><b>급등이 자주 나온 구간 (앞·뒤 모두 1.3배 이상)</b>${tb(good)}</div>
+  <div class="card scroll"><b>급등이 거의 없던 구간 (앞·뒤 모두 0.7배 이하)</b>${tb(bad)}</div>`;
+}
+const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
   const b = e.target.closest("[data-v]"); if (!b) return;
   const k = o.closest("section").dataset.p; view[k] = b.dataset.v; R[k](last[k]);
@@ -353,7 +387,7 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "bt"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+["swing", "day", "bt", "pump"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
   DEF[k] = d;
   try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
     if (localStorage.getItem("ver_" + k) !== d._ver) {
