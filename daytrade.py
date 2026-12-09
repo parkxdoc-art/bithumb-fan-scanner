@@ -46,7 +46,7 @@ DEFAULTS = dict(
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
     useBtc1h=True, useFan=True, useVwap=True, useBreak=True,  # VWAP지지: 비트코인 일봉 상승장에서는 플러스
     useBtcD=True,      # 비트코인 일봉 종가 > EMA20 일 때만 신호 (180일: 낙폭 -146,510원 → -39,423원)
-    useCoinD=False,    # True: 그 코인 일봉 종가 > EMA20 일 때만 신호  # VWAP지지: 30일 백테스트에서 손실 원인이라 기본 끔
+    useCoinD=False,    # True: 그 코인 일봉 종가 > EMA20 일 때만 신호 (180일: 수익을 줄여서 기본 끔)
     breakEntry=True,   # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
     barStop=True,      # True: ATR 대신 신호봉 저점 아래에 손절
     skipEvening=True,  # True: 18~24시 신호 제외
