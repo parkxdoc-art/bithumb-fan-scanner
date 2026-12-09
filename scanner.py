@@ -44,7 +44,7 @@ DEFAULTS = dict(
 )
 
 
-ZERO_OK = {"vwapHour", "vwapWarm", "maxOpen"}
+ZERO_OK = {"vwapHour", "vwapWarm", "maxOpen", "maxPerBar", "dayStops"}
 
 
 def params(body=None, defaults=None):

@@ -49,6 +49,8 @@ DEFAULTS = dict(
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
+    maxPerBar=0,      # 같은 시각(같은 봉)에 새로 살 수 있는 최대 코인 수 (0이면 제한 없음)
+    dayStops=0,       # 하루에 손절이 이만큼 나오면 그날은 더 안 삼 (0이면 끔)
     maxOpen=0,        # 동시에 들고 있을 수 있는 최대 코인 수 (0이면 제한 없음). 넣는 돈 = 금액 × 이 숫자
     beAt=0.0,         # 이만큼(R) 오르면 손절선을 매수가로 올림 (0이면 끔)
     partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
@@ -495,10 +497,13 @@ def _pool(p, progress):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("비트코인 1시간 EMA 0.5% 이상일 때만", dict(minBtcGap=0.5)),
-    ("비트코인 1시간 EMA 1.0% 이상일 때만", dict(minBtcGap=1.0)),
-    ("비트코인 1시간 EMA 1.5% 이상일 때만", dict(minBtcGap=1.5)),
-    ("비트코인 1시간 EMA 2.0% 이상일 때만", dict(minBtcGap=2.0)),
+    ("BTC 1.0%", dict(minBtcGap=1.0)),
+    ("BTC 1.5%", dict(minBtcGap=1.5)),
+    ("지금 + 같은 시각 2개까지", dict(maxPerBar=2)),
+    ("BTC 1.0% + 같은 시각 2개까지", dict(minBtcGap=1.0, maxPerBar=2)),
+    ("BTC 1.5% + 같은 시각 2개까지", dict(minBtcGap=1.5, maxPerBar=2)),
+    ("BTC 1.0% + 하루 손절 2번이면 그날 중단", dict(minBtcGap=1.0, dayStops=2)),
+    ("BTC 1.0% + 같은 시각 2개 + 하루 손절 2번", dict(minBtcGap=1.0, maxPerBar=2, dayStops=2)),
 ]
 
 
@@ -522,21 +527,33 @@ def resize(t, amt, p):
 
 
 def cap_cash(trades, capital, p, rank=None):
-    """총 투자금 한도: 진입 순서대로, 남은 돈이 있을 때만 매매. 큰 금액이 안 들어가면 기본 금액으로 줄여서 매매"""
-    if not capital:
-        return list(trades)
+    """총 투자금 한도 + 같은 시각 매수 개수 제한 + 하루 손절 횟수 제한.
+    진입 순서대로, 조건을 다 통과할 때만 매매 (같은 시각이면 거래대금 큰 코인 먼저)"""
     rank = rank or {}
     out, opened = [], []          # (청산 시각, 금액)
+    per_bar, stops = {}, []       # 같은 시각 매수 수, (청산 시각) 손절 기록
     for t in sorted(trades, key=lambda t: (t["entryTime"], -rank.get(t["market"], 0))):
-        opened = [x for x in opened if x[0] > t["entryTime"]]
-        free = capital - sum(a for _, a in opened)
-        want = t.get("amount", p["invest"])
-        if want > free and free >= p["invest"]:
-            t = resize(dict(t), p["invest"], p)
-            want = p["invest"]
-        if want <= free:
-            out.append(t)
-            opened.append((t["exitTime"], want))
+        et = t["entryTime"]
+        if p.get("maxPerBar") and per_bar.get(et, 0) >= p["maxPerBar"]:
+            continue
+        if p.get("dayStops") and sum(1 for x in stops if x < et and x[:10] == et[:10]) >= p["dayStops"]:
+            continue
+        opened = [x for x in opened if x[0] > et]
+        if capital:
+            free = capital - sum(a for _, a in opened)
+            want = t.get("amount", p["invest"])
+            if want > free and free >= p["invest"]:
+                t = resize(dict(t), p["invest"], p)
+                want = p["invest"]
+            if want > free:
+                continue
+        else:
+            want = t.get("amount", p["invest"])
+        out.append(t)
+        opened.append((t["exitTime"], want))
+        per_bar[et] = per_bar.get(et, 0) + 1
+        if t["why"] in ("손절",):
+            stops.append(t["exitTime"])
     return out
 
 
@@ -627,7 +644,8 @@ def backtest(body=None, progress=lambda d, t, m: None):
         trades = cap_open(trades, p["maxOpen"], val)
         var = {k: cap_open(v, p["maxOpen"], val) for k, v in var.items()}
     trades = cap_cash(trades, p["capital"], p, val)
-    var = {k: cap_cash(v, p["capital"], p, val) for k, v in var.items()}
+    vp = dict(EXIT_VARIANTS)
+    var = {k: cap_cash(v, p["capital"], {**p, **vp.get(k, {})}, val) for k, v in var.items()}
     by_setup = {k: summarize([t for t in trades if t["setup"] == k]) for k in ("돌파", "빗각눌림", "VWAP지지")}
     coins = {}
     for t in trades:
