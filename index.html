@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>빗각 눌림 스캐너</title>
+<style>
+:root{--bg:#f4f6f4;--card:#fff;--ink:#16211b;--sub:#5f6b64;--line:#e2e7e3;--g:#2f6b4f;--gl:#eaf4ee;--up:#1f8f5a;--blue:#1d6fb8;--warn:#c0392b;--amber:#b7791f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{max-width:560px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:30px;line-height:1.1;margin:0 0 4px;letter-spacing:-.5px}
+.sub{color:var(--sub);font-size:14px;margin:0 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+.btn{width:100%;border:0;border-radius:14px;background:var(--g);color:#fff;font-size:18px;font-weight:700;padding:16px;cursor:pointer}
+.btn:disabled{opacity:.5}
+.btn2{border:1px solid var(--line);background:#fff;color:var(--ink);font-size:15px;padding:12px;border-radius:12px;width:100%;margin-top:10px;font-weight:600}
+details summary{font-weight:700;cursor:pointer;padding:4px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+label{font-size:13px;color:var(--sub);display:block}
+input[type=number]{width:100%;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;margin-top:4px}
+.chk{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--ink);padding:6px 0}
+.chk input{width:20px;height:20px}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin-top:12px}
+.bar i{display:block;height:100%;width:0;background:var(--g);transition:width .3s}
+#msg{font-size:14px;color:var(--sub);margin-top:10px}
+.btc{display:flex;justify-content:space-between;align-items:center;font-weight:700}
+.pill{font-size:13px;font-weight:700;padding:4px 10px;border-radius:99px;white-space:nowrap}
+.s-돌파{background:#e6f0fa;color:var(--blue)}.s-눌림{background:var(--gl);color:var(--up)}
+.s-근접{background:#fdf3e2;color:var(--amber)}.s-이탈{background:#fbeaea;color:var(--warn)}.s-관망{background:#eef0ef;color:var(--sub)}
+.coin{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.coin b{font-size:17px}.coin small{color:var(--sub)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:14px;margin-top:8px}
+.kv span:nth-child(odd){color:var(--sub)}.kv span:nth-child(even){text-align:right;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:6px 0 12px}
+.tabs button{flex:none;border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 14px;font-size:14px}
+.tabs button[aria-pressed=true]{background:var(--g);color:#fff;border-color:var(--g)}
+.empty{color:var(--sub);text-align:center;padding:20px 0}
+.note{font-size:13px;color:var(--sub)}
+</style>
+</head>
+<body>
+<main>
+<h1>빗각 눌림 스캐너</h1>
+<p class="sub">빗썸 KRW 전체 · BTC 일봉 → 일봉 → 4시간 → 1시간 → 15분 빗각</p>
+
+<div class="card">
+  <details>
+    <summary>검색 조건</summary>
+    <div class="grid">
+      <div><label for="minValue">24h 최소 거래대금(억 원)</label><input type="number" id="minValue" step="1" min="0"></div>
+      <div><label for="volMult">강한 거래량 배수</label><input type="number" id="volMult" step="0.1" min="1"></div>
+      <div><label for="nearPct">근접 거리(%)</label><input type="number" id="nearPct" step="0.1" min="0"></div>
+      <div><label for="recent">최근 신호 범위(15분봉 개수)</label><input type="number" id="recent" step="1" min="1"></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="useBtc"> 비트코인 일봉 필터</label>
+    <label class="chk"><input type="checkbox" id="useD"> 일봉 필터</label>
+    <label class="chk"><input type="checkbox" id="use4h"> 4시간봉 필터</label>
+    <label class="chk"><input type="checkbox" id="use1h"> 1시간봉 필터</label>
+    <p class="note">필터 = 마지막 마감봉 종가가 20 EMA 위. 하나라도 약세면 그 코인은 제외해요.</p>
+  </details>
+  <button class="btn" id="go" style="margin-top:12px">전체 코인 검색 시작</button>
+  <div class="bar"><i id="fill"></i></div>
+  <div id="msg">대기</div>
+</div>
+
+<div id="out"></div>
+</main>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = v => v == null ? "-" : Number(v).toLocaleString("ko-KR", {maximumSignificantDigits: 6});
+const KEYS = ["minValue","volMult","nearPct","recent","useBtc","useD","use4h","use1h"];
+let filter = "신호", last = null, timer = null;
+
+function loadForm(d){
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("fanScanForm") || "{}"); } catch(e) {}
+  KEYS.forEach(k => {
+    const el = $("#" + k), v = k in saved ? saved[k] : d[k];
+    if (el.type === "checkbox") el.checked = !!v;
+    else el.value = k === "minValue" ? (k in saved ? v : d[k] / 1e8) : v;
+  });
+}
+function readForm(){
+  const o = {};
+  KEYS.forEach(k => { const el = $("#" + k); o[k] = el.type === "checkbox" ? el.checked : el.value; });
+  try { localStorage.setItem("fanScanForm", JSON.stringify(o)); } catch(e) {}
+  return {...o, minValue: Number(o.minValue || 0) * 1e8};
+}
+
+function render(res){
+  if (!res) return;
+  last = res;
+  const btc = `<div class="card btc"><span>비트코인 일봉</span><span class="pill s-${res.btcUp ? "눌림" : "이탈"}">${res.btcUp ? "상승" : "약세"}</span></div>`;
+  if (res.blocked) {
+    $("#out").innerHTML = btc + `<div class="card empty">비트코인 일봉이 약세라 매수 신호를 껐어요.<br>필터를 끄면 그래도 검색할 수 있어요.</div>`;
+    return;
+  }
+  const rows = res.rows || [];
+  const cnt = k => rows.filter(r => (r.status || "관망") === k).length;
+  const groups = [["신호", rows.filter(r => r.status === "돌파" || r.status === "눌림").length], ["근접", cnt("근접")], ["이탈", cnt("이탈")], ["전체", rows.length]];
+  const shown = rows.filter(r => filter === "전체" ? true : filter === "신호" ? (r.status === "돌파" || r.status === "눌림") : r.status === filter);
+  $("#out").innerHTML = btc +
+    `<div class="card"><b>${esc(res.time)} 검색 결과</b><div class="note">검사 ${res.scanned}개 · 상위 시간대 통과 ${res.passed}개${res.errors ? ` · 오류 ${res.errors}개` : ""} · ${res.seconds}초</div>
+     <div class="tabs">${groups.map(([k, n]) => `<button data-f="${k}" aria-pressed="${k === filter}">${k} ${n}</button>`).join("")}</div>
+     <a href="/api/csv"><button class="btn2">결과 CSV 저장</button></a></div>` +
+    (shown.length ? shown.map(card).join("") : `<div class="card empty">해당하는 코인이 없어요.</div>`);
+}
+function card(r){
+  const s = r.status || "관망";
+  return `<div class="card"><div class="coin"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(r.signalTime.replace("T", " ").slice(5, 16)) : "마지막 마감봉 " + esc(String(r.time).replace("T", " ").slice(5, 16))}</small></div><span class="pill s-${s}">${s}</span></div>
+  <div class="kv"><span>종가</span><span>${num(r.close)}</span>
+  <span>빗각</span><span>${num(r.fan)}${r.dist != null ? ` (${r.dist >= 0 ? "+" : ""}${r.dist.toFixed(2)}%)` : ""}</span>
+  <span>하락 추세선</span><span>${num(r.res)}</span>
+  <span>거래량</span><span>${r.volRatio ? r.volRatio.toFixed(1) + "배" : "-"}</span>
+  <span>빗각 이탈</span><span>${r.breaks}회${r.dead ? " · 추세 종료" : ""}</span>
+  <span>24h 거래대금</span><span>${(r.value24h / 1e8).toFixed(0)}억</span></div></div>`;
+}
+
+$("#out").addEventListener("click", e => {
+  const b = e.target.closest("[data-f]");
+  if (b) { filter = b.dataset.f; render(last); }
+});
+
+async function poll(){
+  try {
+    const s = await (await fetch("/api/status")).json();
+    $("#fill").style.width = s.total ? (s.done / s.total * 100) + "%" : (s.running ? "5%" : "0");
+    $("#msg").textContent = s.error ? "오류: " + s.error : s.running ? `${s.msg} ${s.total ? s.done + " / " + s.total : ""}` : s.msg;
+    $("#go").disabled = s.running;
+    if (!s.running) { clearInterval(timer); timer = null; render(s.result); }
+  } catch(e) { $("#msg").textContent = "서버에 연결하지 못했어요."; }
+}
+$("#go").addEventListener("click", async () => {
+  $("#go").disabled = true;
+  const r = await fetch("/api/scan", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(readForm())});
+  if (!r.ok) $("#msg").textContent = (await r.json()).msg || "시작하지 못했어요.";
+  if (!timer) timer = setInterval(poll, 1500);
+  poll();
+});
+
+fetch("/api/defaults").then(r => r.json()).then(loadForm);
+poll();
+}
+</script>
+</body>
+</html>
