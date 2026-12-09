@@ -44,7 +44,9 @@ DEFAULTS = dict(
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
-    useBtc1h=True, useFan=True, useVwap=False, useBreak=True,  # VWAP지지: 30일 백테스트에서 손실 원인이라 기본 끔
+    useBtc1h=True, useFan=True, useVwap=False, useBreak=True,
+    useBtcD=False,     # True: 비트코인 일봉 종가 > EMA20 일 때만 신호 (시장이 오를 때만 눌림 매수)
+    useCoinD=False,    # True: 그 코인 일봉 종가 > EMA20 일 때만 신호  # VWAP지지: 30일 백테스트에서 손실 원인이라 기본 끔
     breakEntry=True,   # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
     barStop=True,      # True: ATR 대신 신호봉 저점 아래에 손절
     skipEvening=True,  # True: 18~24시 신호 제외
@@ -201,12 +203,36 @@ def htf_lookup(cs, step, n=20):
 
 
 def fetch_days(market, count=200):
-    raw = _get("/candles/days", {"market": market, "count": count})
-    return [_conv(x) for x in sorted(raw, key=lambda x: x["candle_date_time_kst"])]
+    """일봉을 count개까지 과거로 이어서 불러옴 (오래된 것부터). 진행 중인 오늘 봉은
+    htf_lookup에서 '마감 시각' 기준으로 자연히 제외됨."""
+    got, to = {}, None
+    for _ in range(count // 200 + 3):
+        q = {"market": market, "count": 200}
+        if to:
+            q["to"] = to
+        raw = _get("/candles/days", q)
+        if not raw:
+            break
+        new = 0
+        for x in raw:
+            k = x["candle_date_time_kst"]
+            if k not in got:
+                got[k] = x
+                new += 1
+        if new == 0 or len(got) >= count or len(raw) < 200:
+            break
+        old = min(raw, key=lambda x: x["candle_date_time_kst"])
+        to = old["candle_date_time_kst"][:19].replace("T", " ")
+    return [_conv(x) for x in sorted(got.values(), key=lambda x: x["candle_date_time_kst"])][-count:]
+
+
+def _up(look, t):
+    v = look(t) if look else None
+    return bool(v and v[0])
 
 
 # ───────── 신호 ─────────
-def signals(cs, p, btc_ok):
+def signals(cs, p, btc_ok, coin_d=None, btc_d=None):
     n = len(cs)
     cl = [x["c"] for x in cs]
     op = [x["o"] for x in cs]
@@ -236,7 +262,12 @@ def signals(cs, p, btc_ok):
             continue
         if not (cl[i] > vw[i] and ef[i] > es[i] and rs[i] <= p["rsiMax"]):
             continue
-        if p["useBtc1h"] and not btc_ok(cs[i]["ts"] + timedelta(minutes=p["tf"])):
+        done_at = cs[i]["ts"] + timedelta(minutes=p["tf"])
+        if p["useBtc1h"] and not btc_ok(done_at):
+            continue
+        if p["useBtcD"] and not _up(btc_d, done_at):
+            continue
+        if p["useCoinD"] and not _up(coin_d, done_at):
             continue
         ks = fev.get(i, set())
         kind = None
@@ -423,7 +454,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
     btc_ok = btc_filter(btc1h, 20) if p["useBtc1h"] else (lambda t: True)
     btc_h1 = htf_lookup(btc1h, timedelta(hours=1))
     try:
-        btc_d = htf_lookup(fetch_days("KRW-BTC"), timedelta(days=1))
+        btc_d = htf_lookup(fetch_days("KRW-BTC", p["days"] + 60), timedelta(days=1))
     except Exception:
         btc_d = lambda t: None
 
@@ -433,15 +464,15 @@ def backtest(body=None, progress=lambda d, t, m: None):
             starts.append(cs[min(warm, len(cs) - 1)]["t"])
         if len(cs) < warm + 50:
             return []
-        sig, ind = signals(cs, p, btc_ok)
+        try:
+            d_at = htf_lookup(fetch_days(m, p["days"] + 60), timedelta(days=1))
+        except Exception:
+            d_at = lambda t: None
+        sig, ind = signals(cs, p, btc_ok, d_at, btc_d)
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
         tr = simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
         if tr:
-            try:
-                d_at = htf_lookup(fetch_days(m), timedelta(days=1))
-            except Exception:
-                d_at = lambda t: None
             try:
                 h4_at = htf_lookup(fetch(m, 240, p["days"] * 6 + 60), timedelta(hours=4))
             except Exception:
@@ -482,6 +513,10 @@ def scan(body=None, progress=lambda d, t, m: None):
     pool, names, val = _pool(p, progress)
     btc = fetch("KRW-BTC", 60, 80)
     btc_ok = btc_filter(btc, 20)
+    try:
+        btc_d = htf_lookup(fetch_days("KRW-BTC", 60), timedelta(days=1))
+    except Exception:
+        btc_d = lambda t: None
     now_ok = btc_ok(btc[-1]["ts"] + timedelta(hours=1)) if btc else False
     if not p["useBtc1h"]:
         btc_ok = lambda t: True
@@ -490,7 +525,8 @@ def scan(body=None, progress=lambda d, t, m: None):
         cs = fetch(m, p["tf"] if p["tf"] in (15, 30, 60, 240) else 15, 199)
         if len(cs) < 60:
             return None
-        sig, ind = signals(cs, p, btc_ok)
+        coin_d = htf_lookup(fetch_days(m, 60), timedelta(days=1)) if p["useCoinD"] else None
+        sig, ind = signals(cs, p, btc_ok, coin_d, btc_d)
         last = len(cs) - 1
         hit = [i for i in range(max(0, last - p["recent"] + 1), last + 1) if sig[i]]
         c, vw, at = cs[last]["c"], ind["vwap"][last], ind["atr"][last]
@@ -521,5 +557,6 @@ def scan(body=None, progress=lambda d, t, m: None):
             progress(done, len(pool), "코인 검사 중")
     order = {"돌파": 0, "빗각눌림": 1, "VWAP지지": 2}
     rows.sort(key=lambda r: (order.get(r["status"], 9), -(r["value24h"] or 0)))
-    return dict(time=scanner.now_kst(), btc1hUp=now_ok, params=p, scanned=len(pool),
+    btcd = btc_d(datetime.now(scanner.KST).replace(tzinfo=None)) if btc_d else None
+    return dict(time=scanner.now_kst(), btc1hUp=now_ok, btcDUp=bool(btcd and btcd[0]), params=p, scanned=len(pool),
                 errors=errors, seconds=round(time.time() - t0), rows=rows)
