@@ -23,9 +23,9 @@ import scanner
 from scanner import _get, ema, sma
 
 DEFAULTS = dict(
-    topN=30,          # 거래대금 상위 몇 개 코인
+    topN=60,          # 거래대금 상위 몇 개 코인
     minValue=3e9,     # 24시간 최소 거래대금(원)
-    days=14,          # 백테스트 기간(일)
+    days=30,          # 백테스트 기간(일)
     vwapHour=0,       # VWAP 하루 시작 시각(한국 시간)
     rvolLen=20,       # 거래량 평균 기간(봉)
     rvolMin=2.0,      # 거래량 폭발 기준(평균 대비 배수)

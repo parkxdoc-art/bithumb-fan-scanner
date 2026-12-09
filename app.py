@@ -73,9 +73,21 @@ def defaults(kind):
     return jsonify(KINDS[kind][2])
 
 
-def _csv(header, rows, name):
+def settings_line(p):
+    if not p:
+        return []
+    on = lambda k: "켬" if p.get(k) else "끔"
+    return [f"설정: 기간 {p.get('days')}일 · 상위 {p.get('topN')}개 · 손익비 {p.get('rr')} · 최대보유 {p.get('maxBars')}봉"
+            f" · 손절 {'봉저점' if p.get('barStop') else 'ATR×' + str(p.get('atrMult'))} · 돌파진입 {on('breakEntry')}"
+            f" · 저녁제외 {on('skipEvening')} · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}%"
+            f" · 신호 돌파 {on('useBreak')}/빗각 {on('useFan')}/VWAP {on('useVwap')} · BTC필터 {on('useBtc1h')}"]
+
+
+def _csv(header, rows, name, top=None):
     buf = io.StringIO()
     w = csv.writer(buf)
+    if top:
+        w.writerow(top)
     w.writerow(header)
     w.writerows(rows)
     return Response("﻿" + buf.getvalue(), mimetype="text/csv",
@@ -106,7 +118,7 @@ def csv_out(kind):
                      "결과", "보유봉", "수익률%", "R"],
                     [[t["name"], t["setup"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"],
                       t["stop"], t["target"], t["exit"], t["why"], t["bars"], _r(t["pct"], 3), _r(t["r"])]
-                     for t in res.get("trades", [])], "backtest_trades.csv")
+                     for t in res.get("trades", [])], "backtest_trades.csv", settings_line(res.get("params")))
     return jsonify(ok=False), 404
 
 

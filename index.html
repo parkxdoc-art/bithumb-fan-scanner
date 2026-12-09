@@ -74,6 +74,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="use4h"> 4시간봉 필터</label>
     <label class="chk"><input type="checkbox" data-f="use1h"> 1시간봉 필터</label>
     <p class="note">필터 = 마지막 마감봉 종가가 20 EMA 위</p>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
   <button class="btn" data-go>스윙 검색 시작</button>
   <div class="bar"><i></i></div><div class="msg">대기</div>
@@ -103,6 +104,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> 저녁 6시~자정 신호 제외</label>
     <p class="note">공통 필터: 가격 &gt; VWAP, EMA9 &gt; EMA20, RSI ≤ 과열 기준</p>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
   <button class="btn" data-go>단타 검색 시작</button>
   <div class="bar"><i></i></div><div class="msg">대기</div>
@@ -133,6 +135,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> 저녁 6시~자정 신호 제외</label>
     <p class="note">한 봉에서 손절과 목표가 둘 다 닿으면 손절로 계산해요(보수적). 최대 보유 시간이 지나면 그 봉 종가에 청산해요.</p>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
   <button class="btn" data-go>백테스트 시작</button>
   <div class="bar"><i></i></div><div class="msg">대기</div>
@@ -240,7 +243,7 @@ function renderBt(res){
       (res.trades.length > 150 ? `<div class="note" style="text-align:center">최근 150건만 보여요. 전체는 CSV로 받으세요.</div>` : "")
       : `<div class="card empty">매매가 없었어요.</div>`;
   }
-  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note">최근 ${p.days}일 · 거래대금 상위 ${res.coins}개 · 손절 ATR×${p.atrMult} · 목표 ${p.rr}R · 수수료 편도 ${p.feePct}% · ${res.seconds}초</div>
+  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note">최근 <b>${p.days}일</b> · 거래대금 상위 <b>${p.topN}개</b> · 목표 <b>${p.rr}R</b> · 최대 보유 <b>${p.maxBars}봉</b> · 손절 ${p.barStop ? "봉 저점" : "ATR×" + p.atrMult} · 돌파 진입 ${p.breakEntry ? "켬" : "끔"} · 저녁 제외 ${p.skipEvening ? "켬" : "끔"} · 수수료 편도 ${p.feePct}% · ${res.seconds}초</div>
    ${tabs("bt", [["요약"], ["코인별", res.byCoin.length], ["매매 기록", res.trades.length]])}
    <a class="btn2" href="/api/csv/bt">매매 기록 CSV 저장</a></div>` + body;
 }
@@ -274,7 +277,15 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
   if (!timers[k]) timers[k] = setInterval(() => poll(k), 2000);
 }));
 
-["swing", "day", "bt"].forEach(k => fetch("/api/defaults/" + k).then(r => r.json()).then(d => loadForm(k, d)).catch(() => {}));
+const DEF = {};
+["swing", "day", "bt"].forEach(k => fetch("/api/defaults/" + k).then(r => r.json()).then(d => { DEF[k] = d; loadForm(k, d); }).catch(() => {}));
+$$("[data-reset]").forEach(b => b.addEventListener("click", () => {
+  const k = b.closest("section").dataset.p;
+  try { localStorage.removeItem("form_" + k); } catch(e) {}
+  if (DEF[k]) loadForm(k, DEF[k]);
+  b.textContent = "기본값으로 되돌렸어요";
+  setTimeout(() => b.textContent = "기본값으로 되돌리기", 1500);
+}));
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
 setTab(start);
