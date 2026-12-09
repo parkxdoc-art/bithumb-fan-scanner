@@ -41,7 +41,8 @@ DEFAULTS = dict(
     maxBars=16,       # 최대 보유 봉 수 (16 = 4시간)
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     invest=500000,    # 매매 한 번에 넣는 금액(원)
-    investBig=1000000,  # 좋은 차트일 때 넣는 금액(원)
+    investBig=500000,   # 좋은 차트일 때 넣는 금액(원). 180일: 100만으로 올리면 낙폭 12만 → 25만 원, 수익 거의 같아서 50만 유지
+    minBtcGap=0.0,    # 비트코인 1시간봉이 EMA20보다 이 %만큼 위일 때만 신호 (0이면 끔)
     bigBtcGap=1.5,    # 좋은 차트 기준: 비트코인 1시간봉 종가가 EMA20보다 이 %만큼 위 (0이면 끔)
     capital=3000000,  # 총 투자금(원). 들고 있는 돈 합이 이걸 넘으면 새 매매 안 함 (0이면 제한 없음)
     feePct=0.04,      # 수수료(%) 매수·매도 각각
@@ -242,7 +243,7 @@ def _up(look, t):
 
 
 # ───────── 신호 ─────────
-def signals(cs, p, btc_ok, coin_d=None, btc_d=None):
+def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None):
     n = len(cs)
     cl = [x["c"] for x in cs]
     op = [x["o"] for x in cs]
@@ -277,6 +278,10 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None):
             continue
         if p["useBtcD"] and not _up(btc_d, done_at):
             continue
+        if p["minBtcGap"] > 0 and btc_gap is not None:
+            g = btc_gap(done_at)
+            if g is None or g[1] < p["minBtcGap"]:
+                continue
         if p["useCoinD"] and not _up(coin_d, done_at):
             continue
         ks = fev.get(i, set())
@@ -490,8 +495,10 @@ def _pool(p, progress):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("손절 여유 0.5", dict(stopAtr=0.5)),
-    ("손절 여유 0.6", dict(stopAtr=0.6)),
+    ("비트코인 1시간 EMA 0.5% 이상일 때만", dict(minBtcGap=0.5)),
+    ("비트코인 1시간 EMA 1.0% 이상일 때만", dict(minBtcGap=1.0)),
+    ("비트코인 1시간 EMA 1.5% 이상일 때만", dict(minBtcGap=1.5)),
+    ("비트코인 1시간 EMA 2.0% 이상일 때만", dict(minBtcGap=2.0)),
 ]
 
 
@@ -574,7 +581,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
             d_at = htf_lookup(fetch_days(m, p["days"] + 60), timedelta(days=1))
         except Exception:
             d_at = lambda t: None
-        sig, ind = signals(cs, p, btc_ok, d_at, btc_d)
+        sig, ind = signals(cs, p, btc_ok, d_at, btc_d, btc_h1)
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
         def gap_at(i):
@@ -584,7 +591,13 @@ def backtest(body=None, progress=lambda d, t, m: None):
         for t in tr:
             size_trade(t, gap_at(t["si"]), p)
         for vn, ov in EXIT_VARIANTS:
-            vt = simulate(cs, sig, ind["atr"], {**p, **ov}, m, "")
+            pv = {**p, **ov}
+            vs = sig
+            if any(k in ov for k in ("minBtcGap",)):
+                vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1)
+                for k in range(min(warm, len(vs))):
+                    vs[k] = None
+            vt = simulate(cs, vs, ind["atr"], pv, m, "")
             for t in vt:
                 size_trade(t, gap_at(t.pop("si")), p)
             var.setdefault(vn, []).extend(vt)
@@ -631,14 +644,9 @@ def backtest(body=None, progress=lambda d, t, m: None):
                     firstWon=sum(t["won"] for t in ts if t["entryTime"] < mid),
                     secondWon=sum(t["won"] for t in ts if t["entryTime"] >= mid))
     exit_cmp = [vrow("지금 설정", trades)] + [vrow(vn, var.get(vn, [])) for vn, _ in EXIT_VARIANTS]
-    flat = [resize(dict(t), p["invest"], p) for t in raw]
     man = lambda w: f"{w / 10000:,.0f}만"
-    exit_cmp += [
-        vrow(f"돈 제한 없음 · 항상 {man(p['invest'])}", flat),
-        vrow(f"총 {man(p['capital'])} 한도 · 항상 {man(p['invest'])}", cap_cash(flat, p["capital"], p, val)),
-        vrow(f"총 {man(p['capital'])} 한도 · 좋은 차트 {man(p['investBig'])}",
-             cap_cash([dict(t) for t in raw], p["capital"], p, val)),
-    ]
+    if p["capital"]:
+        exit_cmp.append(vrow(f"참고: 돈 제한 없을 때 ({man(p['invest'])}씩)", raw))
     return dict(exitCompare=exit_cmp, time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
                 dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
                 seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
@@ -656,6 +664,7 @@ def scan(body=None, progress=lambda d, t, m: None):
         btc_d = htf_lookup(fetch_days("KRW-BTC", 60), timedelta(days=1))
     except Exception:
         btc_d = lambda t: None
+    btc_h1 = htf_lookup(btc, timedelta(hours=1))
     now_ok = btc_ok(btc[-1]["ts"] + timedelta(hours=1)) if btc else False
     btc_gap_now = None
     if len(btc) > 21:
@@ -671,7 +680,7 @@ def scan(body=None, progress=lambda d, t, m: None):
         if len(cs) < 60:
             return None
         coin_d = htf_lookup(fetch_days(m, 60), timedelta(days=1)) if p["useCoinD"] else None
-        sig, ind = signals(cs, p, btc_ok, coin_d, btc_d)
+        sig, ind = signals(cs, p, btc_ok, coin_d, btc_d, btc_h1)
         last = len(cs) - 1
         hit = [i for i in range(max(0, last - p["recent"] + 1), last + 1) if sig[i]]
         c, vw, at = cs[last]["c"], ind["vwap"][last], ind["atr"][last]
