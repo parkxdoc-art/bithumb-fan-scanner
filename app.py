@@ -7,6 +7,9 @@ import csv
 import io
 import os
 import threading
+import time
+
+import requests
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
@@ -25,8 +28,22 @@ JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": N
 LOCK = threading.Lock()
 
 
+def _keepalive(st):
+    """검색이 도는 동안 4분마다 자기 주소를 호출해서 무료 서버가 잠들지 않게 함"""
+    url = os.environ.get("RENDER_EXTERNAL_URL")
+    if not url:
+        return
+    while st["running"]:
+        time.sleep(240)
+        try:
+            requests.get(url.rstrip("/") + "/api/ping", timeout=10)
+        except Exception:
+            pass
+
+
 def _run(kind, body):
     st = JOBS[kind]
+    threading.Thread(target=_keepalive, args=(st,), daemon=True).start()
 
     def prog(done, total, msg):
         st.update(done=done, total=total, msg=msg)
@@ -38,6 +55,11 @@ def _run(kind, body):
         st.update(msg="오류", error=str(e))
     finally:
         st["running"] = False
+
+
+@app.get("/api/ping")
+def ping():
+    return jsonify(ok=True)
 
 
 @app.get("/")
@@ -101,7 +123,12 @@ def _r(v, n=2):
 
 @app.get("/api/csv/<kind>")
 def csv_out(kind):
-    res = (JOBS.get(kind) or {}).get("result") or {}
+    job = JOBS.get(kind) or {}
+    res = job.get("result") or {}
+    if not res:
+        why = ("아직 검색 중이에요. 끝난 뒤 다시 저장해주세요." if job.get("running") else
+               "저장된 결과가 없어요. 서버가 잠들었거나 다시 배포돼서 결과가 지워졌을 수 있어요. 다시 실행해주세요.")
+        return _csv([why], [], f"{kind}_empty.csv")
     if kind == "swing":
         return _csv(["검색시각", "신호", "신호봉", "코인", "심볼", "종가", "빗각", "빗각거리%", "하락추세선",
                      "거래량배수", "빗각이탈횟수", "24h거래대금"],
