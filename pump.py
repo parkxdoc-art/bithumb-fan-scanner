@@ -266,3 +266,90 @@ def study(body=None, progress=lambda d, t, m: None):
                 baseRate=r_all * 100, baseA=r_a * 100, baseB=r_b * 100, dumpRate=d_all * 100,
                 combos=combos,
                 events=events[:300], eventCount=len(events), table=table)
+
+
+# ───────── 급등주 검색 (실시간, 단타 검색과 따로) ─────────
+LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2)
+
+# 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
+LIVE_RULES = [
+    ("거래대금 2배↑", lambda f: f["24h거래대금/7일평균"] is not None and f["24h거래대금/7일평균"] >= 2),
+    ("RSI 60↑", lambda f: f["RSI"] is not None and f["RSI"] >= 60),
+    ("정배열(EMA20>EMA50 1%↑)", lambda f: f["EMA20-50거리%"] is not None and f["EMA20-50거리%"] >= 1),
+    ("7일 +15~30%", lambda f: f["7일등락%"] is not None and 15 <= f["7일등락%"] < 30),
+    ("저점 높이기 2↑", lambda f: f["저점높이기(최근12봉)"] >= 2),
+]
+
+
+def live_params(body=None):
+    p = dict(LIVE_DEFAULTS)
+    for k, v in (body or {}).items():
+        if k in p:
+            try:
+                p[k] = float(v) if isinstance(p[k], float) else int(float(v))
+            except (TypeError, ValueError):
+                pass
+    p["topN"] = max(5, min(int(p["topN"]), 120))
+    return p
+
+
+def live(body=None, progress=lambda d, t, m: None):
+    p = live_params(body)
+    pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
+    progress(0, len(pool), "비트코인 1시간봉 불러오는 중")
+    btc = dt.fetch("KRW-BTC", 60, 260)
+    bcl = [x["c"] for x in btc]
+    be = ema(bcl, 20)
+    bends = [x["ts"] + timedelta(hours=1) for x in btc]
+
+    def btc_at(t):
+        k = bisect_right(bends, t) - 1
+        if k < 24 or not be[k]:
+            return None
+        return ((bcl[k] / be[k] - 1) * 100, (bcl[k] / bcl[k - 24] - 1) * 100)
+
+    def one(m):
+        cs = dt.fetch(m, 60, 560)
+        if len(cs) < 200:
+            return None
+        cl = [x["c"] for x in cs]
+        vo = [x["v"] for x in cs]
+        e20, e50, e480 = ema(cl, 20), ema(cl, 50), ema(cl, 480)
+        va = sma(vo, 20)
+        rs = dt.rsi_series(cl, 14)
+        i = len(cs) - 1                       # 마감된 마지막 1시간봉
+        f = features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at)
+        if not f:
+            return None
+        hits = [name for name, fn in LIVE_RULES if fn(f)]
+        core = "거래대금 2배↑" in hits and "RSI 60↑" in hits
+        warn = []
+        if f["7일등락%"] is not None and f["7일등락%"] >= 30:
+            warn.append("7일 +30%↑ 이미 많이 오름")
+        if f["일봉EMA20거리%"] is not None and f["일봉EMA20거리%"] >= 15:
+            warn.append("일봉 과열")
+        if f["24h등락%"] >= 10:
+            warn.append("24시간 +10%↑ 추격 주의")
+        return dict(market=m, symbol=m[4:], name=names.get(m, m), time=cs[i]["t"], close=cl[i],
+                    score=len(hits), core=core, hits=hits, warn=warn,
+                    volRatio=f["24h거래대금/7일평균"], rsi=f["RSI"], trend=f["EMA20-50거리%"],
+                    chg24=f["24h등락%"], chg7d=f["7일등락%"], dGap=f["일봉EMA20거리%"],
+                    toHigh20=f["20봉고점거리%"], value24h=val.get(m, 0))
+
+    rows, done = [], 0
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futs = {ex.submit(one, m): m for m in pool}
+        for fu in as_completed(futs):
+            done += 1
+            progress(done, len(pool), f"{names.get(futs[fu], futs[fu])} 확인 중")
+            try:
+                r = fu.result()
+            except Exception:
+                r = None
+            if r:
+                rows.append(r)
+    rows.sort(key=lambda r: (-r["core"], -r["score"], -(r["volRatio"] or 0)))
+    b = btc_at(btc[-1]["ts"] + timedelta(hours=1)) if btc else None
+    return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool),
+                rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
+                rules=[n for n, _ in LIVE_RULES])

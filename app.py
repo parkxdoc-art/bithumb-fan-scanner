@@ -27,6 +27,7 @@ KINDS = {
     "day": (daytrade.scan, daytrade.params, daytrade.DEFAULTS),
     "bt": (daytrade.backtest, daytrade.params, daytrade.DEFAULTS),
     "pump": (pump.study, pump.params, pump.DEFAULTS),
+    "pumpscan": (pump.live, pump.live_params, pump.LIVE_DEFAULTS),
 }
 JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None} for k in KINDS}
 LOCK = threading.Lock()
@@ -53,7 +54,7 @@ def _run(kind, body):
         st.update(done=done, total=total, msg=msg)
     try:
         fn, mk, _ = KINDS[kind]
-        st["result"] = fn(mk(body), progress=prog) if kind in ("bt", "pump") else fn(mk(body))
+        st["result"] = fn(mk(body), progress=prog) if kind in ("bt", "pump", "pumpscan") else fn(mk(body))
         st.update(msg="완료", error=None)
     except Exception as e:
         st.update(msg="오류", error=str(e))
