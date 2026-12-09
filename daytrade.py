@@ -183,6 +183,26 @@ def btc_filter(btc, n):
     return ok
 
 
+def htf_lookup(cs, step, n=20):
+    """상위 봉(cs, 봉 길이 step)이 '마감된 시각' 기준으로 그때의 추세 정보를 돌려주는 함수.
+    반환: t -> (종가 > EMA20 여부, 종가가 EMA20보다 몇 % 위/아래인지) 또는 None"""
+    cl = [x["c"] for x in cs]
+    e = ema(cl, n)
+    ends = [x["ts"] + step for x in cs]
+
+    def at(t):
+        k = bisect_right(ends, t) - 1
+        if k < n:
+            return None
+        return cl[k] > e[k], (cl[k] - e[k]) / e[k] * 100
+    return at
+
+
+def fetch_days(market, count=200):
+    raw = _get("/candles/days", {"market": market, "count": count})
+    return [_conv(x) for x in sorted(raw, key=lambda x: x["candle_date_time_kst"])]
+
+
 # ───────── 신호 ─────────
 def signals(cs, p, btc_ok):
     n = len(cs)
@@ -231,7 +251,7 @@ def signals(cs, p, btc_ok):
         if kind and p["skipEvening"] and cs[i]["ts"].hour >= 18:
             kind = None
         sig[i] = kind
-    return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"])
+    return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"], brks=fs["brks"], ef=ef, es=es)
 
 
 # ───────── 백테스트 ─────────
@@ -293,9 +313,38 @@ def simulate(cs, sig, at, p, market, name):
         trades.append(dict(market=market, name=name, setup=sig[i], signalTime=cs[i]["t"],
                            entryTime=cs[e]["t"], exitTime=cs[j]["t"], entry=entry, stop=stop,
                            target=target, exit=out, why=why, bars=j - e + 1,
-                           pct=net * 100, r=net * entry / risk if risk else 0.0))
+                           pct=net * 100, r=net * entry / risk if risk else 0.0, si=i))
         i = j + 1
     return trades
+
+
+def context(t, cs, ind, d_at, h4_at, btc_d, btc_h1):
+    """매매 순간의 시장 상태를 기록 (원인 분석용, 매매 판단에는 아직 안 씀)"""
+    i = t.pop("si")
+    when = cs[i]["ts"] + timedelta(minutes=15)      # 신호봉이 마감된 시각
+    c = cs[i]["c"]
+
+    def put(key, v):
+        t[key + "Up"] = None if v is None else v[0]
+        t[key + "Gap"] = None if v is None else v[1]
+    put("btcD", btc_d(when))
+    put("btcH1", btc_h1(when))
+    put("coinD", d_at(when))
+    put("coinH4", h4_at(when))
+    va = ind["va"][i]
+    t["rvol"] = cs[i]["v"] / va if va else None
+    t["rsi"] = ind["rsi"][i]
+    t["vwapGap"] = (c - ind["vwap"][i]) / ind["vwap"][i] * 100 if ind["vwap"][i] else None
+    t["emaGap"] = (ind["ef"][i] - ind["es"][i]) / ind["es"][i] * 100 if ind["es"][i] else None
+    t["atrPct"] = ind["atr"][i] / c * 100 if ind["atr"][i] else None
+    t["stopPct"] = (t["entry"] - t["stop"]) / t["entry"] * 100
+    t["fanBreaks"] = ind["brks"][i]
+    t["fanGap"] = (c - ind["fan"][i]) / ind["fan"][i] * 100 if ind["fan"][i] else None
+    look = cs[max(0, i - 96):i + 1]                 # 최근 24시간
+    t["chg24h"] = (c - look[0]["c"]) / look[0]["c"] * 100
+    t["range24h"] = (max(x["h"] for x in look) - min(x["l"] for x in look)) / c * 100
+    t["hour"] = cs[i]["ts"].hour
+    return t
 
 
 def summarize(trades):
@@ -344,8 +393,13 @@ def backtest(body=None, progress=lambda d, t, m: None):
     bars = p["days"] * 96
     warm = 120
     progress(0, len(pool), "비트코인 1시간봉 불러오는 중")
-    btc_ok = (btc_filter(fetch("KRW-BTC", 60, p["days"] * 24 + 60), 20) if p["useBtc1h"]
-              else (lambda t: True))
+    btc1h = fetch("KRW-BTC", 60, p["days"] * 24 + 60)
+    btc_ok = btc_filter(btc1h, 20) if p["useBtc1h"] else (lambda t: True)
+    btc_h1 = htf_lookup(btc1h, timedelta(hours=1))
+    try:
+        btc_d = htf_lookup(fetch_days("KRW-BTC"), timedelta(days=1))
+    except Exception:
+        btc_d = lambda t: None
 
     def one(m):
         cs = fetch(m, 15, bars + warm)
@@ -356,7 +410,19 @@ def backtest(body=None, progress=lambda d, t, m: None):
         sig, ind = signals(cs, p, btc_ok)
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
-        return simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
+        tr = simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
+        if tr:
+            try:
+                d_at = htf_lookup(fetch_days(m), timedelta(days=1))
+            except Exception:
+                d_at = lambda t: None
+            try:
+                h4_at = htf_lookup(fetch(m, 240, p["days"] * 6 + 60), timedelta(hours=4))
+            except Exception:
+                h4_at = lambda t: None
+            for t in tr:
+                context(t, cs, ind, d_at, h4_at, btc_d, btc_h1)
+        return tr
 
     trades, errors, done, starts = [], 0, 0, []
     progress(0, len(pool), "과거 데이터로 매매 재현 중")

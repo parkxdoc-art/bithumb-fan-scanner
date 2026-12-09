@@ -143,10 +143,19 @@ def csv_out(kind):
                       r["close"], r["vwap"], _r(r["vwapDist"]), _r(r["rvol"]), _r(r["rsi"], 1), r["atr"],
                       r["stop"], r["target"]] for r in res.get("rows", [])], "day_scan.csv")
     if kind == "bt":
+        yn = lambda v: "" if v is None else ("상승" if v else "하락")
         return _csv(["코인", "신호", "신호봉", "진입시각", "청산시각", "진입가", "손절가", "목표가", "청산가",
-                     "결과", "보유봉", "수익률%", "R"],
+                     "결과", "보유봉", "수익률%", "R",
+                     "BTC일봉", "BTC일봉EMA거리%", "BTC1시간", "BTC1시간EMA거리%", "코인일봉", "코인일봉EMA거리%",
+                     "코인4시간", "코인4시간EMA거리%", "거래량배수", "RSI", "VWAP거리%", "EMA9-20거리%",
+                     "ATR%", "손절폭%", "빗각이탈횟수", "빗각거리%", "24h등락%", "24h변동폭%", "신호시각(시)"],
                     [[t["name"], t["setup"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"],
-                      t["stop"], t["target"], t["exit"], t["why"], t["bars"], _r(t["pct"], 3), _r(t["r"])]
+                      t["stop"], t["target"], t["exit"], t["why"], t["bars"], _r(t["pct"], 3), _r(t["r"]),
+                      yn(t.get("btcDUp")), _r(t.get("btcDGap")), yn(t.get("btcH1Up")), _r(t.get("btcH1Gap")),
+                      yn(t.get("coinDUp")), _r(t.get("coinDGap")), yn(t.get("coinH4Up")), _r(t.get("coinH4Gap")),
+                      _r(t.get("rvol")), _r(t.get("rsi"), 1), _r(t.get("vwapGap")), _r(t.get("emaGap"), 3),
+                      _r(t.get("atrPct"), 3), _r(t.get("stopPct")), t.get("fanBreaks", ""), _r(t.get("fanGap")),
+                      _r(t.get("chg24h")), _r(t.get("range24h")), t.get("hour", "")]
                      for t in res.get("trades", [])], "backtest_trades.csv",
                     settings_line(res.get("params"), res.get("coins"), res.get("dataFrom")))
     return jsonify(ok=False), 404
