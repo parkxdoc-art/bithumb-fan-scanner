@@ -61,6 +61,8 @@ DEFAULTS = dict(
     maxPerBar=0,      # 같은 시각(같은 봉)에 새로 살 수 있는 최대 코인 수 (0이면 제한 없음)
     dayStops=0,       # 하루에 손절이 이만큼 나오면 그날은 더 안 삼 (0이면 끔)
     maxOpen=0,        # 동시에 들고 있을 수 있는 최대 코인 수 (0이면 제한 없음). 넣는 돈 = 금액 × 이 숫자
+    limitEntry=False, # True: 지정가 매수. 돌파가 나온 뒤 그 가격(신호봉 고가)으로 다시 내려와야 체결, 매수 슬리피지 없음
+    limitWait=3,      # 지정가 주문을 몇 봉 동안 걸어둘지
     beAt=0.0,         # 이만큼(R) 오르면 손절선을 매수가로 올림 (0이면 끔)
     partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
     rr2=3.0,          # 나머지 물량 목표(R)
@@ -385,7 +387,13 @@ def entry_fill(cs, i, p):
     trig = cs[i]["h"]
     for e in range(i + 1, min(i + 1 + p["triggerBars"], len(cs))):
         if cs[e]["h"] > trig:
-            return e, max(trig, cs[e]["o"])
+            if not p.get("limitEntry"):
+                return e, max(trig, cs[e]["o"])
+            # 지정가: 돌파를 본 뒤 신호봉 고가에 매수 주문 → 다음 봉부터 그 아래로 내려와야(관통) 체결
+            for k in range(e + 1, min(e + 1 + p.get("limitWait", 3), len(cs))):
+                if cs[k]["l"] < trig:
+                    return k, min(trig, cs[k]["o"])
+            return None, None
     return None, None
 
 
@@ -408,7 +416,8 @@ def simulate(cs, sig, at, p, market, name):
         if e is None:                # 돌파 진입: 정해진 봉 안에 신호봉 고가를 못 넘으면 매매 안 함
             i += 1
             continue
-        entry *= (1 + slip)
+        if not p.get("limitEntry"):
+            entry *= (1 + slip)
         stop = stop_price(cs, i, at, p, entry)
         risk = entry - stop
         if risk <= 0 or risk / entry * 100 < p["minStopPct"]:
@@ -421,7 +430,7 @@ def simulate(cs, sig, at, p, market, name):
                 target = sh
         target2 = entry + risk * p["rr2"]
         part = p["partPct"] / 100 if 0 < p["partPct"] < 100 else 1.0
-        raw0 = entry / (1 + slip)
+        raw0 = entry if p.get("limitEntry") else entry / (1 + slip)
         cur, legs, rem, hit1 = stop, [], 1.0, False
         limit = e + p["maxBars"]
         j = e
@@ -463,7 +472,10 @@ def simulate(cs, sig, at, p, market, name):
         kinds = [k for _, _, k in legs]
         why = kinds[0] if len(kinds) == 1 else "익절+" + kinds[-1].replace("익절2", "2차익절")
         px = sum(f * x for f, x, _ in legs)
-        out = px * (1 - slip)
+        if p.get("limitEntry"):          # 지정가 매도(목표가)는 슬리피지 없음, 손절·시간정리는 시장가
+            out = sum(f * x * (1 if k.startswith("익절") else 1 - slip) for f, x, k in legs)
+        else:
+            out = px * (1 - slip)
         hold = cs[e:j + 1]
         aft = cs[j + 1:j + 1 + 24]                  # 청산 후 24봉
         mfe = (max(b["h"] for b in hold) - raw0) / risk
@@ -629,11 +641,12 @@ def time_tables(ts, btc1h, p, tf):
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
     ("참고: 거래량 식음 제외 끔 (예전)", dict(minVolTrend=0.0)),
-    ("안정형 + 슬리피지 0.15% (실전 가정)", dict(slipPct=0.15)),
+    ("안정형 + 슬리피지 0.15% (시장가 실전 가정)", dict(slipPct=0.15)),
+    ("안정형 + 지정가 매수", dict(limitEntry=True)),
     ("많이 매매형 (강도 끔 + 과열 5% + 거래량 0.5)", dict(minBtcGap=0.0, maxDGap=5.0)),
     ("많이 매매형 + 슬리피지 0.15%", dict(minBtcGap=0.0, maxDGap=5.0, slipPct=0.15)),
+    ("많이 매매형 + 지정가 매수", dict(minBtcGap=0.0, maxDGap=5.0, limitEntry=True)),
     ("많이 매매형 + 과열 10%", dict(minBtcGap=0.0)),
-    ("많이 매매형 + 거래량 0.6", dict(minBtcGap=0.0, maxDGap=5.0, minVolTrend=0.6)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 

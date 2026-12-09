@@ -125,6 +125,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
     <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
     <label class="chk"><input type="checkbox" data-f="useSma5D"> 5일 평균선 위 + 상승 중일 때만</label>
+    <label class="chk"><input type="checkbox" data-f="limitEntry"> 지정가 매수 (돌파 후 다시 내려올 때만 체결)</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">공통 필터: 가격 &gt; VWAP, EMA9 &gt; EMA20, RSI ≤ 과열 기준</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
@@ -184,6 +185,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
     <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
     <label class="chk"><input type="checkbox" data-f="useSma5D"> 5일 평균선 위 + 상승 중일 때만</label>
+    <label class="chk"><input type="checkbox" data-f="limitEntry"> 지정가 매수 (돌파 후 다시 내려올 때만 체결)</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">한 봉에서 손절과 목표가 둘 다 닿으면 손절로 계산해요(보수적). 최대 보유 시간이 지나면 그 봉 종가에 청산해요.</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
