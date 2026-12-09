@@ -564,7 +564,7 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0)),
+    ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0, skipEvening=False)),
     ("예전 시간 (매일 3~18시)", dict(hourFrom=0, hourTo=24, weekendOff=False, skipEvening=True)),
     ("저녁 포함 (평일 6~23시 전부)", dict(skipEvening=False)),
     ("저녁 제외 (평일 6~18시)", dict(skipEvening=True)),
