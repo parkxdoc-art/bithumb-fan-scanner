@@ -46,6 +46,21 @@ EDGES = {
 }
 
 
+# 급등 추종 후보 조합 (거래대금 급증 + 상승 힘)
+COMBOS = [
+    ("거래대금 2배↑", lambda f: f["24h거래대금/7일평균"] >= 2),
+    ("거래대금 2배↑ + RSI 60↑", lambda f: f["24h거래대금/7일평균"] >= 2 and f["RSI"] >= 60),
+    ("거래대금 2배↑ + 신고가(20봉)", lambda f: f["24h거래대금/7일평균"] >= 2 and f["20봉고점거리%"] >= 0),
+    ("거래대금 2배↑ + EMA20-50 1%↑", lambda f: f["24h거래대금/7일평균"] >= 2 and f["EMA20-50거리%"] >= 1),
+    ("거래대금 2배↑ + RSI 60↑ + 저점높이기 2↑", lambda f: f["24h거래대금/7일평균"] >= 2 and f["RSI"] >= 60 and f["저점높이기(최근12봉)"] >= 2),
+    ("거래대금 2배↑ + 거래량추세 1.8↑", lambda f: f["24h거래대금/7일평균"] >= 2 and f["거래량추세(6h/하루평균)"] >= 1.8),
+    ("거래대금 2배↑ + 신고가 + RSI 60↑", lambda f: f["24h거래대금/7일평균"] >= 2 and f["20봉고점거리%"] >= 0 and f["RSI"] >= 60),
+    ("7일 +15%↑ + 거래대금 1.3배↑", lambda f: f["7일등락%"] >= 15 and f["24h거래대금/7일평균"] >= 1.3),
+    ("RSI 65↑ + 저점높이기 3↑", lambda f: f["RSI"] >= 65 and f["저점높이기(최근12봉)"] >= 3),
+    ("볼린저 수축(하위 20%) + 거래량추세 1.8↑", lambda f: f["볼린저폭 순위(최근5일중)"] < 0.2 and f["거래량추세(6h/하루평균)"] >= 1.8),
+]
+
+
 def params(body=None):
     p = dict(DEFAULTS)
     for k, v in (body or {}).items():
@@ -142,7 +157,8 @@ def study(body=None, progress=lambda d, t, m: None):
 
     # 통계: feature -> bin -> [표본(앞,뒤), 급등(앞,뒤)]
     stats = {k: {} for k in EDGES}
-    base = [0, 0, 0, 0]          # 표본 앞, 표본 뒤, 급등 앞, 급등 뒤
+    base = [0, 0, 0, 0, 0, 0]    # 표본 앞/뒤, 급등 앞/뒤, 급락 앞/뒤
+    combo = {}
     events = []
 
     def one(m):
@@ -167,6 +183,10 @@ def study(body=None, progress=lambda d, t, m: None):
             gain = (fut[hi_k]["h"] / c - 1) * 100
             dip = (min(x["l"] for x in fut[:hi_k + 1]) / c - 1) * 100
             pump = gain >= p["pumpPct"] and dip > -p["maxDrop"]
+            lo_k = min(range(len(fut)), key=lambda k: fut[k]["l"])
+            fall = (fut[lo_k]["l"] / c - 1) * 100
+            pre_up = (max(x["h"] for x in fut[:lo_k + 1]) / c - 1) * 100
+            dump = fall <= -p["pumpPct"] and pre_up < p["maxDrop"]
             if pump and i - last_ev > H:
                 evs.append(dict(market=m, name=names.get(m, m), time=cs[i]["t"], gain=gain, dip=dip,
                                 hours=hi_k + 1))
@@ -175,7 +195,7 @@ def study(body=None, progress=lambda d, t, m: None):
                 continue
             f = features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at)
             if f:
-                out.append((cs[i]["ts"] >= mid, pump, f))
+                out.append((cs[i]["ts"] >= mid, pump, dump, f))
         return out, evs
 
     done = 0
@@ -189,35 +209,60 @@ def study(body=None, progress=lambda d, t, m: None):
             except Exception:
                 continue
             events.extend(evs)
-            for late, pump, f in rows:
+            for late, pump, dump, f in rows:
                 h = 1 if late else 0
                 base[h] += 1
                 base[2 + h] += 1 if pump else 0
+                base[4 + h] += 1 if dump else 0
                 for k, edges in EDGES.items():
                     x = f.get(k)
                     if x is None:
                         continue
                     b = _bin(edges, x)
-                    s = stats[k].setdefault(b, [0, 0, 0, 0])
+                    s = stats[k].setdefault(b, [0, 0, 0, 0, 0, 0])
                     s[h] += 1
                     s[2 + h] += 1 if pump else 0
+                    s[4 + h] += 1 if dump else 0
+                for name, fn in COMBOS:
+                    try:
+                        ok = fn(f)
+                    except TypeError:
+                        ok = False
+                    if ok:
+                        s = combo.setdefault(name, [0, 0, 0, 0, 0, 0])
+                        s[h] += 1
+                        s[2 + h] += 1 if pump else 0
+                        s[4 + h] += 1 if dump else 0
 
     rate = lambda n, k: k / n if n else 0
-    r_all = rate(base[0] + base[1], base[2] + base[3])
+    n_all = base[0] + base[1]
+    r_all, d_all = rate(n_all, base[2] + base[3]), rate(n_all, base[4] + base[5])
     r_a, r_b = rate(base[0], base[2]), rate(base[1], base[3])
+    d_a, d_b = rate(base[0], base[4]), rate(base[1], base[5])
+
+    def row(s):
+        n, e, d = s[0] + s[1], s[2] + s[3], s[4] + s[5]
+        pr, dr = rate(n, e), rate(n, d)
+        # 방향 점수: (급등확률 - 급락확률) 을 평소와 비교. 0보다 크면 오를 쪽으로 기운 자리
+        edge = (pr - dr) - (r_all - d_all)
+        ea = (rate(s[0], s[2]) - rate(s[0], s[4])) - (r_a - d_a) if s[0] >= 50 else None
+        eb = (rate(s[1], s[3]) - rate(s[1], s[5])) - (r_b - d_b) if s[1] >= 50 else None
+        return dict(samples=n, pumps=e, dumps=d, rate=pr * 100, dumpRate=dr * 100,
+                    lift=pr / r_all if r_all else None,
+                    liftA=rate(s[0], s[2]) / r_a if r_a and s[0] >= 50 else None,
+                    liftB=rate(s[1], s[3]) / r_b if r_b and s[1] >= 50 else None,
+                    edge=edge * 100, edgeA=ea * 100 if ea is not None else None,
+                    edgeB=eb * 100 if eb is not None else None)
     table = []
     for k, edges in EDGES.items():
         for b in sorted(stats[k]):
             s = stats[k][b]
-            n, e = s[0] + s[1], s[2] + s[3]
-            if n < 100:
+            if s[0] + s[1] < 100:
                 continue
-            la = rate(s[0], s[2]) / r_a if r_a and s[0] >= 50 else None
-            lb = rate(s[1], s[3]) / r_b if r_b and s[1] >= 50 else None
-            table.append(dict(feature=k, bin=_label(edges, b), samples=n, pumps=e,
-                              rate=rate(n, e) * 100, lift=rate(n, e) / r_all if r_all else None,
-                              liftA=la, liftB=lb))
+            table.append(dict(feature=k, bin=_label(edges, b), **row(s)))
+    combos = [dict(feature="조합", bin=name, **row(combo[name])) for name, _ in COMBOS if name in combo]
     events.sort(key=lambda x: -x["gain"])
     return dict(params=p, coins=len(pool), samples=base[0] + base[1], pumpSamples=base[2] + base[3],
-                baseRate=r_all * 100, baseA=r_a * 100, baseB=r_b * 100,
+                baseRate=r_all * 100, baseA=r_a * 100, baseB=r_b * 100, dumpRate=d_all * 100,
+                combos=combos,
                 events=events[:300], eventCount=len(events), table=table)

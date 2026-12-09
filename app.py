@@ -141,14 +141,16 @@ def csv_out(kind):
         res = (JOBS.get("pump") or {}).get("result") or {}
         p = res.get("params") or {}
         top = [f"급등 분석: 기간 {p.get('days')}일 · 코인 {res.get('coins')}개 · 급등 = {p.get('pumpHours')}시간 안에 +{p.get('pumpPct')}% (그 전 -{p.get('maxDrop')}% 안 깨짐)"
-               f" · 표본 {res.get('samples')}개 · 평소 급등 확률 {_r(res.get('baseRate'))}% (앞 {_r(res.get('baseA'))}% / 뒤 {_r(res.get('baseB'))}%) · 급등 {res.get('eventCount')}번"]
-        rows = [[t["feature"], t["bin"], t["samples"], t["pumps"], _r(t["rate"]), _r(t["lift"]), _r(t["liftA"]), _r(t["liftB"])]
-                for t in res.get("table", [])]
+               f" · 표본 {res.get('samples')}개 · 평소 급등 확률 {_r(res.get('baseRate'))}% (앞 {_r(res.get('baseA'))}% / 뒤 {_r(res.get('baseB'))}%) · 평소 급락 확률 {_r(res.get('dumpRate'))}% · 급등 {res.get('eventCount')}번"]
+        rows = [[t["feature"], t["bin"], t["samples"], t["pumps"], _r(t["rate"]), _r(t["lift"]), _r(t["liftA"]), _r(t["liftB"]),
+                 t.get("dumps", ""), _r(t.get("dumpRate")), _r(t.get("edge")), _r(t.get("edgeA")), _r(t.get("edgeB"))]
+                for t in res.get("combos", []) + res.get("table", [])]
         rows.append([])
         rows.append(["급등 목록(큰 순)", "코인", "시작 시각", "최고 상승%", "그 전 최대 하락%", "걸린 시간"])
         for e in res.get("events", []):
             rows.append(["", e["name"], e["time"], _r(e["gain"]), _r(e["dip"]), e["hours"]])
-        return _csv(["특징", "구간", "표본", "급등", "급등확률%", "배수", "앞쪽 배수", "뒤쪽 배수"], rows, "pump_study.csv", top)
+        return _csv(["특징", "구간", "표본", "급등", "급등확률%", "배수", "앞쪽 배수", "뒤쪽 배수",
+                     "급락", "급락확률%", "방향점수(%p)", "앞쪽 방향점수", "뒤쪽 방향점수"], rows, "pump_study.csv", top)
     if kind == "btexits":
         res = (JOBS.get("bt") or {}).get("result") or {}
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]),
