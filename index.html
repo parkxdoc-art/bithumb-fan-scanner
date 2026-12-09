@@ -269,7 +269,7 @@ function renderDay(res){
    (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
    <div class="kv"><span>종가</span><span>${num(r.close)}</span><span>VWAP</span><span>${num(r.vwap)} (${pct(r.vwapDist)})</span><span>거래량</span><span>${r.rvol ? r.rvol.toFixed(1) + "배" : "-"}</span><span>RSI</span><span>${r.rsi != null ? r.rsi.toFixed(0) : "-"}</span>
    ${r.amount ? `<span>매수 금액</span><span><b>${Math.round(r.amount).toLocaleString("ko-KR")}원</b></span>` : ""}<span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span></div>
-   <p class="note" style="margin:6px 0 0">${r.breakEntry && r.status ? `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)` : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
+   <p class="note" style="margin:6px 0 0">${r.breakEntry && r.status ? (r.limitEntry ? `지정가 매수: 신호봉 고가 <b>${num(r.entry)}</b>를 한 번 뚫은 걸 확인한 뒤, 그 가격에 지정가를 걸어요 (${res.params.limitWait}시간 안에 안 사지면 취소). 손절은 꼭 체결되게 걸어요.` : `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)`) : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
 }
 
 // ── 백테스트 ──

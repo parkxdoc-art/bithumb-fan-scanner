@@ -61,7 +61,7 @@ DEFAULTS = dict(
     maxPerBar=0,      # 같은 시각(같은 봉)에 새로 살 수 있는 최대 코인 수 (0이면 제한 없음)
     dayStops=0,       # 하루에 손절이 이만큼 나오면 그날은 더 안 삼 (0이면 끔)
     maxOpen=0,        # 동시에 들고 있을 수 있는 최대 코인 수 (0이면 제한 없음). 넣는 돈 = 금액 × 이 숫자
-    limitEntry=False, # True: 지정가 매수. 돌파가 나온 뒤 그 가격(신호봉 고가)으로 다시 내려와야 체결, 매수 슬리피지 없음
+    limitEntry=True,  # True: 지정가 매수 (하니엉아 실제 방식). 1년: 63번 +452,031원, 낙폭 34,961원. 돌파가 나온 뒤 그 가격(신호봉 고가)으로 다시 내려와야 체결, 매수 슬리피지 없음
     limitWait=3,      # 지정가 주문을 몇 봉 동안 걸어둘지
     beAt=0.0,         # 이만큼(R) 오르면 손절선을 매수가로 올림 (0이면 끔)
     partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
@@ -640,13 +640,9 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("참고: 거래량 식음 제외 끔 (예전)", dict(minVolTrend=0.0)),
-    ("안정형 + 슬리피지 0.15% (시장가 실전 가정)", dict(slipPct=0.15)),
-    ("안정형 + 지정가 매수", dict(limitEntry=True)),
-    ("많이 매매형 (강도 끔 + 과열 5% + 거래량 0.5)", dict(minBtcGap=0.0, maxDGap=5.0)),
-    ("많이 매매형 + 슬리피지 0.15%", dict(minBtcGap=0.0, maxDGap=5.0, slipPct=0.15)),
-    ("많이 매매형 + 지정가 매수", dict(minBtcGap=0.0, maxDGap=5.0, limitEntry=True)),
-    ("많이 매매형 + 과열 10%", dict(minBtcGap=0.0)),
+    ("참고: 시장가로 돌파 순간 매수", dict(limitEntry=False)),
+    ("참고: 손절 슬리피지 0.15%", dict(slipPct=0.15)),
+    ("참고: 많이 매매형 (강도 끔 + 과열 5%)", dict(minBtcGap=0.0, maxDGap=5.0)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
@@ -893,7 +889,7 @@ def scan(body=None, progress=lambda d, t, m: None):
                     signalTime=cs[si]["t"] if hit else None, time=cs[last]["t"], close=c,
                     vwap=vw, vwapDist=(c - vw) / vw * 100 if vw else None,
                     rvol=(cs[last]["v"] / ind["va"][last]) if ind["va"][last] else None,
-                    rsi=ind["rsi"][last], atr=at, entry=entry, breakEntry=p["breakEntry"],
+                    rsi=ind["rsi"][last], atr=at, entry=entry, breakEntry=p["breakEntry"], limitEntry=p["limitEntry"],
                     stop=stop if ok else None, target=entry + risk * p["rr"] if ok else None,
                     value24h=val.get(m, 0), amount=amount_now if hit else None)
 
