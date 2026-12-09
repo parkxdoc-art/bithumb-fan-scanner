@@ -348,6 +348,13 @@ def simulate(cs, sig, at, p, market, name):
             j -= 1
             px, why = cs[j]["c"], "시간청산"
         out = px * (1 - slip)
+        raw0 = entry / (1 + slip)
+        hold = cs[e:j + 1]
+        aft = cs[j + 1:j + 1 + 24]                  # 청산 후 24봉
+        mfe = (max(b["h"] for b in hold) - raw0) / risk
+        mae = (min(b["l"] for b in hold) - raw0) / risk
+        aft_hi = (max(b["h"] for b in aft) - raw0) / risk if aft else None
+        aft_lo = (min(b["l"] for b in aft) - raw0) / risk if aft else None
         net = (out * (1 - fee) - entry * (1 + fee)) / (entry * (1 + fee))
         raw_entry = entry / (1 + slip)
         gross_r = (px - raw_entry) / risk if risk else 0.0       # 수수료·슬리피지 빼기 전
@@ -355,7 +362,8 @@ def simulate(cs, sig, at, p, market, name):
                            entryTime=cs[e]["t"], exitTime=cs[j]["t"], entry=entry, stop=stop,
                            target=target, exit=out, why=why, bars=j - e + 1,
                            pct=net * 100, r=net * entry / risk if risk else 0.0, grossR=gross_r,
-                           won=p["invest"] * net, grossWon=p["invest"] * (px - raw_entry) / raw_entry, si=i))
+                           won=p["invest"] * net, grossWon=p["invest"] * (px - raw_entry) / raw_entry, si=i,
+                           mfe=mfe, mae=mae, aftHi=aft_hi, aftLo=aft_lo))
         i = j + 1
     return trades
 
