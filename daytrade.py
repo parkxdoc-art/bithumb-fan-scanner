@@ -45,6 +45,11 @@ DEFAULTS = dict(
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
+    beAt=0.0,         # 이만큼(R) 오르면 손절선을 매수가로 올림 (0이면 끔)
+    partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
+    rr2=3.0,          # 나머지 물량 목표(R)
+    maxBars2=32,      # 나머지 물량 최대 보유 봉 수
+    stopAtr=0.0,      # 봉 저점 손절에서 ATR×이만큼 더 아래에 손절 (0이면 기존 그대로)
     useBtc1h=True, useFan=True, useVwap=True, useBreak=True,  # VWAP지지: 비트코인 일봉 상승장에서는 플러스
     useBtcD=True,      # 비트코인 일봉 종가 > EMA20 일 때만 신호 (180일: 낙폭 -146,510원 → -39,423원)
     useCoinD=False,    # True: 그 코인 일봉 종가 > EMA20 일 때만 신호 (180일: 수익을 줄여서 기본 끔)
@@ -309,7 +314,7 @@ def entry_fill(cs, i, p):
 def stop_price(cs, i, at, p, entry):
     """기본: 진입가 - ATR×배수. 봉 저점 손절: 신호봉 저점 바로 아래(0.05%)."""
     if p["barStop"]:
-        return cs[i]["l"] * (1 - 0.0005)
+        return cs[i]["l"] * (1 - 0.0005) - at[i] * p["stopAtr"]
     return entry - at[i] * p["atrMult"]
 
 
@@ -331,24 +336,47 @@ def simulate(cs, sig, at, p, market, name):
             i += 1
             continue
         target = entry + risk * p["rr"]
-        px = why = None
+        target2 = entry + risk * p["rr2"]
+        part = p["partPct"] / 100 if 0 < p["partPct"] < 100 else 1.0
+        raw0 = entry / (1 + slip)
+        cur, legs, rem, hit1 = stop, [], 1.0, False
+        limit = e + p["maxBars"]
         j = e
-        while j < n and j < e + p["maxBars"]:
+        while j < n and j < limit and rem > 1e-9:
             b = cs[j]
-            if b["l"] <= stop:
-                px, why = min(stop, b["o"]), "손절"
+            if b["l"] <= cur:
+                legs.append((rem, min(cur, b["o"]), "손절" if cur < entry * 0.9999 else "본전"))
+                rem = 0
                 break
-            if b["h"] >= target:
-                px, why = max(target, b["o"]), "익절"
+            if not hit1 and b["h"] >= target:
+                hit1 = True
+                legs.append((part, max(target, b["o"]), "익절"))
+                rem -= part
+                if rem <= 1e-9:
+                    break
+                if rem > 1e-9:
+                    cur = max(cur, entry)
+                    limit = e + max(p["maxBars"], p["maxBars2"])
+                    if b["h"] >= target2:
+                        legs.append((rem, max(target2, b["o"]), "익절2"))
+                        rem = 0
+                        break
+            elif hit1 and b["h"] >= target2:
+                legs.append((rem, max(target2, b["o"]), "익절2"))
+                rem = 0
                 break
+            if p["beAt"] > 0 and b["h"] >= raw0 + risk * p["beAt"]:
+                cur = max(cur, entry)              # 다음 봉부터 본전 손절
             j += 1
-        if px is None:
+        if rem > 1e-9:
             if j >= n:
                 break               # 데이터 끝: 결과 미확정 매매는 제외
             j -= 1
-            px, why = cs[j]["c"], "시간청산"
+            legs.append((rem, cs[j]["c"], "시간청산"))
+        kinds = [k for _, _, k in legs]
+        why = kinds[0] if len(kinds) == 1 else "익절+" + kinds[-1].replace("익절2", "2차익절")
+        px = sum(f * x for f, x, _ in legs)
         out = px * (1 - slip)
-        raw0 = entry / (1 + slip)
         hold = cs[e:j + 1]
         aft = cs[j + 1:j + 1 + 24]                  # 청산 후 24봉
         mfe = (max(b["h"] for b in hold) - raw0) / risk
@@ -356,7 +384,7 @@ def simulate(cs, sig, at, p, market, name):
         aft_hi = (max(b["h"] for b in aft) - raw0) / risk if aft else None
         aft_lo = (min(b["l"] for b in aft) - raw0) / risk if aft else None
         net = (out * (1 - fee) - entry * (1 + fee)) / (entry * (1 + fee))
-        raw_entry = entry / (1 + slip)
+        raw_entry = raw0
         gross_r = (px - raw_entry) / risk if risk else 0.0       # 수수료·슬리피지 빼기 전
         trades.append(dict(market=market, name=name, setup=sig[i], signalTime=cs[i]["t"],
                            entryTime=cs[e]["t"], exitTime=cs[j]["t"], entry=entry, stop=stop,
@@ -438,6 +466,7 @@ def summarize(trades):
         avgLossWon=-loss_won / max(1, sum(1 for w in ws if w <= 0)),
         avgBars=sum(t["bars"] for t in trades) / n,
         exits={k: sum(1 for t in trades if t["why"] == k) for k in ("익절", "손절", "시간청산")},
+        exitsAll={k: sum(1 for t in trades if t["why"] == k) for k in sorted({t["why"] for t in trades})},
     )
 
 
@@ -453,6 +482,18 @@ def _pool(p, progress):
     pool = sorted((m for m in val if val[m] >= p["minValue"] and m[4:] not in STABLE),
                   key=lambda m: -val[m])[:p["topN"]]
     return pool, names, val
+
+
+# 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
+EXIT_VARIANTS = [
+    ("목표 2배", dict(rr=2.0, beAt=0, partPct=0, stopAtr=0)),
+    ("목표 3배", dict(rr=3.0, beAt=0, partPct=0, stopAtr=0, maxBars=32)),
+    ("1배 오르면 본전 손절", dict(rr=1.5, beAt=1.0, partPct=0, stopAtr=0)),
+    ("절반 1.5배 + 나머지 3배", dict(rr=1.5, beAt=0, partPct=50, rr2=3.0, maxBars2=32, stopAtr=0)),
+    ("절반 1.5배 + 나머지 5배", dict(rr=1.5, beAt=0, partPct=50, rr2=5.0, maxBars2=48, stopAtr=0)),
+    ("손절 ATR 0.5 더 아래", dict(rr=1.5, beAt=0, partPct=0, stopAtr=0.5)),
+    ("손절 ATR 0.5 아래 + 절반 3배", dict(rr=1.5, beAt=0, partPct=50, rr2=3.0, maxBars2=32, stopAtr=0.5)),
+]
 
 
 def backtest(body=None, progress=lambda d, t, m: None):
@@ -486,6 +527,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
         tr = simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
+        for vn, ov in EXIT_VARIANTS:
+            vt = simulate(cs, sig, ind["atr"], {**p, **ov}, m, "")
+            for t in vt:
+                t.pop("si", None)
+            var.setdefault(vn, []).extend(vt)
         if tr:
             try:
                 h4_at = htf_lookup(fetch(m, 240, p["days"] * 6 + 60), timedelta(hours=4))
@@ -495,7 +541,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 context(t, cs, ind, d_at, h4_at, btc_d, btc_h1, tf)
         return tr
 
-    trades, errors, done, starts = [], 0, 0, []
+    trades, errors, done, starts, var = [], 0, 0, [], {}
     progress(0, len(pool), "과거 데이터로 매매 재현 중")
     with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {ex.submit(one, m): m for m in pool}
@@ -514,7 +560,16 @@ def backtest(body=None, progress=lambda d, t, m: None):
     by_coin = sorted(({"market": m, "name": v[0]["name"], **summarize(v)} for m, v in coins.items()),
                      key=lambda c: -c.get("totalWon", 0))
     trades.sort(key=lambda t: t["entryTime"], reverse=True)
-    return dict(time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
+    mid = sorted(t["entryTime"] for t in trades)[len(trades) // 2] if trades else ""
+
+    def vrow(vn, ts):
+        sm = summarize(ts)
+        return dict(name=vn, trades=sm.get("trades", 0), winRate=sm.get("winRate", 0),
+                    totalWon=sm.get("totalWon", 0), maxDDWon=sm.get("maxDDWon", 0), pfWon=sm.get("pfWon"),
+                    firstWon=sum(t["won"] for t in ts if t["entryTime"] < mid),
+                    secondWon=sum(t["won"] for t in ts if t["entryTime"] >= mid))
+    exit_cmp = [vrow("지금 설정", trades)] + [vrow(vn, var.get(vn, [])) for vn, _ in EXIT_VARIANTS]
+    return dict(exitCompare=exit_cmp, time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
                 dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
                 seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
                 byCoin=by_coin, trades=trades)

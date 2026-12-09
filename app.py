@@ -124,6 +124,13 @@ def _r(v, n=2):
 
 @app.get("/api/csv/<kind>")
 def csv_out(kind):
+    if kind == "btexits":
+        res = (JOBS.get("bt") or {}).get("result") or {}
+        rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]),
+                 _r(v["pfWon"]), round(v["firstWon"]), round(v["secondWon"])] for v in res.get("exitCompare", [])]
+        top = settings_line(res.get("params"), res.get("coins"), res.get("dataFrom"))
+        return _csv(["청산 방식", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
+                     "앞쪽 절반(원)", "뒤쪽 절반(원)"], rows, "exit_compare.csv", top)
     job = JOBS.get(kind) or {}
     res = job.get("result") or {}
     if not res:

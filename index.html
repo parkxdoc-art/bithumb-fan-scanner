@@ -241,6 +241,14 @@ function sumCard(title, s){
    ${statBox(wonFmt(tw), "총 손익", tw >= 0 ? "up" : "dn")}${statBox(wonFmt(s.grossWon), "수수료 빼기 전", (s.grossWon ?? 0) >= 0 ? "up" : "dn")}${statBox("-" + Math.round(s.maxDDWon ?? 0).toLocaleString("ko-KR") + "원", "가장 크게 잃은 구간", "dn")}
    </div><div class="note" style="margin-top:8px">이긴 매매 평균 ${wonFmt(s.avgWinWon)} · 진 매매 평균 ${wonFmt(s.avgLossWon)}<br>수수료·슬리피지로 나간 돈 <b class="dn">${Math.round(s.costWon ?? 0).toLocaleString("ko-KR")}원</b> · 평균 손절폭 ${(s.avgStop || 0).toFixed(2)}%<br>익절 ${s.exits["익절"]} · 손절 ${s.exits["손절"]} · 시간 끝나 정리 ${s.exits["시간청산"]} · 평균 보유 ${(s.avgBars * (TF || 15) / 60).toFixed(1)}시간</div></div>`;
 }
+function exitCard(res){
+  const v = res.exitCompare || [];
+  if (!v.length) return "";
+  const c = x => (x ?? 0) >= 0 ? "up" : "dn";
+  return `<div class="card scroll"><b>청산 방식 비교</b><div class="note">같은 신호로 파는 방법만 바꿔서 계산했어요.</div>
+  <table><tr><th>방식</th><th>매매</th><th>이긴 비율</th><th>총 손익</th><th>최대 낙폭</th><th>앞/뒤 절반</th></tr>${v.map(x => `<tr><td>${esc(x.name)}</td><td>${x.trades}</td><td>${(x.winRate || 0).toFixed(0)}%</td><td class="${c(x.totalWon)}">${wonFmt(x.totalWon)}</td><td class="dn">-${Math.round(x.maxDDWon || 0).toLocaleString("ko-KR")}원</td><td><span class="${c(x.firstWon)}">${wonFmt(x.firstWon)}</span><br><span class="${c(x.secondWon)}">${wonFmt(x.secondWon)}</span></td></tr>`).join("")}</table>
+  <a class="btn2" href="/api/csv/btexits">청산 비교 CSV 저장</a></div>`;
+}
 let TF = 15;
 function renderBt(res){
   const out = $("[data-out]", sec("bt"));
@@ -248,7 +256,7 @@ function renderBt(res){
   TF = p.tf || 15;
   let body = "";
   if (view.bt === "요약") {
-    body = sumCard("전체 결과", s) + Object.entries(res.bySetup).map(([k, v]) => sumCard(k, v)).join("") +
+    body = sumCard("전체 결과", s) + exitCard(res) + Object.entries(res.bySetup).map(([k, v]) => sumCard(k, v)).join("") +
       `<div class="card note"><b style="color:var(--ink)">읽는 법</b><br>매번 <b>${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원</b>씩 샀다고 가정한 결과예요.<br>"수수료 빼기 전"이 플러스인데 "총 손익"이 마이너스면, 신호는 괜찮은데 비용에 먹히고 있다는 뜻이에요.<br>매매가 30번보다 적으면 우연일 수 있어요.</div>`;
   } else if (view.bt === "코인별") {
     body = `<div class="card scroll"><table><tr><th>코인</th><th>매매</th><th>이긴 비율</th><th>총 손익</th></tr>${res.byCoin.map(c => `<tr><td>${esc(c.name)}</td><td>${c.trades}</td><td>${c.winRate.toFixed(0)}%</td><td class="${(c.totalWon ?? 0) >= 0 ? "up" : "dn"}">${wonFmt(c.totalWon)}</td></tr>`).join("")}</table></div>`;
