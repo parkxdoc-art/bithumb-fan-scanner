@@ -15,6 +15,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
+from datetime import datetime, timedelta, timezone
+
+KST = timezone(timedelta(hours=9))
+
+
+def now_kst():
+    return datetime.now(KST).strftime("%Y-%m-%d %H:%M")
 
 BASE = "https://api.bithumb.com/v1"
 _session = requests.Session()
@@ -37,8 +44,11 @@ DEFAULTS = dict(
 )
 
 
-def params(body=None):
-    p = dict(DEFAULTS)
+ZERO_OK = {"vwapHour"}
+
+
+def params(body=None, defaults=None):
+    p = dict(defaults or DEFAULTS)
     for k, v in (body or {}).items():
         if k not in p or v is None or v == "":
             continue
@@ -46,7 +56,7 @@ def params(body=None):
             if isinstance(p[k], bool):
                 p[k] = v if isinstance(v, bool) else str(v).lower() in ("1", "true", "on", "yes")
             elif isinstance(p[k], int):
-                p[k] = max(1, int(float(v)))
+                p[k] = max(0 if k in ZERO_OK else 1, int(float(v)))
             else:
                 p[k] = max(0.0, float(v))
         except (TypeError, ValueError):
@@ -136,7 +146,8 @@ def _line(x1, y1, x2, y2, x):
     return y1 + (y2 - y1) * (x - x1) / (x2 - x1)
 
 
-def analyze_15m(cs, p):
+def fan_series(cs, p):
+    """봉마다 빗각·하락추세선 값과 신호(눌림/돌파/이탈)를 계산. 백테스트에서도 그대로 사용."""
     n = len(cs)
     L, R = p["pvL"], p["pvR"]
     lo = [x["l"] for x in cs]
@@ -152,6 +163,7 @@ def analyze_15m(cs, p):
     fan = [None] * n
     res = [None] * n
     events = []
+    brks = [0] * n
     last_pull = last_brk = -10 ** 9
 
     for i in range(n):
@@ -199,8 +211,18 @@ def analyze_15m(cs, p):
             last_brk = i
         if cross_dn and strong:
             events.append((i, "이탈"))
+        brks[i] = brk
 
-    last = n - 1
+    return dict(fan=fan, res=res, events=events, brks=brks, va=va)
+
+
+def analyze_15m(cs, p):
+    s = fan_series(cs, p)
+    fan, res, events, va = s["fan"], s["res"], s["events"], s["va"]
+    cl = [x["c"] for x in cs]
+    vo = [x["v"] for x in cs]
+    brk = s["brks"][-1]
+    last = len(cs) - 1
     f = fan[last]
     recent = [(i, k) for i, k in events if i > last - p["recent"]]
     status = recent[-1][1] if recent else None
@@ -234,7 +256,7 @@ def scan(p=None, progress=lambda done, total, msg: None):
 
     progress(0, 0, "비트코인 일봉 확인 중")
     btc_up = trend_up(candles("KRW-BTC", "D"), p["emaLen"])
-    base = dict(time=time.strftime("%Y-%m-%d %H:%M"), btcUp=btc_up, markets=len(mk), params=p)
+    base = dict(time=now_kst(), btcUp=btc_up, markets=len(mk), params=p)
     if p["useBtc"] and not btc_up:
         return dict(base, blocked=True, scanned=0, passed=0, rows=[], errors=0,
                     seconds=round(time.time() - started))

@@ -1,4 +1,4 @@
-"""빗각 눌림 스캐너 웹 앱 (폰에서 쓰는 화면)
+"""빗썸 스캐너 웹 앱 (폰 화면) — 스윙 / 단타 / 백테스트
 
 PC:     python3 app.py  →  브라우저에서 http://localhost:5000
 Render: Start Command = gunicorn -w 1 --threads 4 -b 0.0.0.0:$PORT app:app
@@ -10,24 +10,34 @@ import threading
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
+import daytrade
 import scanner
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=None)
-STATE = {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None}
+
+KINDS = {
+    "swing": (scanner.scan, scanner.params, scanner.DEFAULTS),
+    "day": (daytrade.scan, daytrade.params, daytrade.DEFAULTS),
+    "bt": (daytrade.backtest, daytrade.params, daytrade.DEFAULTS),
+}
+JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None} for k in KINDS}
 LOCK = threading.Lock()
 
 
-def _run(p):
+def _run(kind, body):
+    st = JOBS[kind]
+
     def prog(done, total, msg):
-        STATE.update(done=done, total=total, msg=msg)
+        st.update(done=done, total=total, msg=msg)
     try:
-        STATE["result"] = scanner.scan(p, prog)
-        STATE.update(msg="완료", error=None)
+        fn, mk, _ = KINDS[kind]
+        st["result"] = fn(mk(body))
+        st.update(msg="완료", error=None)
     except Exception as e:
-        STATE.update(msg="오류", error=str(e))
+        st.update(msg="오류", error=str(e))
     finally:
-        STATE["running"] = False
+        st["running"] = False
 
 
 @app.get("/")
@@ -35,41 +45,69 @@ def index():
     return send_from_directory(HERE, "index.html")
 
 
-@app.post("/api/scan")
-def start():
+@app.post("/api/run/<kind>")
+def run(kind):
+    if kind not in KINDS:
+        return jsonify(ok=False, msg="알 수 없는 작업"), 404
     with LOCK:
-        if STATE["running"]:
-            return jsonify(ok=False, msg="이미 검색 중이에요"), 409
-        STATE.update(running=True, done=0, total=0, msg="시작", error=None)
-    p = scanner.params(request.get_json(silent=True) or {})
-    threading.Thread(target=_run, args=(p,), daemon=True).start()
+        if any(j["running"] for j in JOBS.values()):
+            return jsonify(ok=False, msg="다른 검색이 진행 중이에요. 끝난 뒤 다시 눌러주세요."), 409
+        JOBS[kind].update(running=True, done=0, total=0, msg="시작", error=None)
+    body = request.get_json(silent=True) or {}
+    threading.Thread(target=_run, args=(kind, body), daemon=True).start()
     return jsonify(ok=True)
 
 
-@app.get("/api/status")
-def status():
-    return jsonify(STATE)
+@app.get("/api/status/<kind>")
+def status(kind):
+    if kind not in KINDS:
+        return jsonify(ok=False), 404
+    j = JOBS[kind]
+    return jsonify({**j, "result": None if j["running"] else j["result"]})
 
 
-@app.get("/api/defaults")
-def defaults():
-    return jsonify(scanner.DEFAULTS)
+@app.get("/api/defaults/<kind>")
+def defaults(kind):
+    if kind not in KINDS:
+        return jsonify(ok=False), 404
+    return jsonify(KINDS[kind][2])
 
 
-@app.get("/api/csv")
-def csv_out():
-    res = STATE["result"] or {}
+def _csv(header, rows, name):
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["검색시각", "신호", "신호봉", "코인", "심볼", "종가", "빗각", "빗각거리%", "하락추세선",
-                "거래량배수", "빗각이탈횟수", "24h거래대금"])
-    for r in res.get("rows", []):
-        w.writerow([res.get("time"), r["status"] or "관망", r["signalTime"] or "", r["name"], r["symbol"],
-                    r["close"], r["fan"] or "", round(r["dist"], 2) if r["dist"] is not None else "",
-                    r["res"] or "", round(r["volRatio"], 2) if r["volRatio"] else "", r["breaks"],
-                    round(r["value24h"])])
+    w.writerow(header)
+    w.writerows(rows)
     return Response("﻿" + buf.getvalue(), mimetype="text/csv",
-                    headers={"Content-Disposition": "attachment; filename=fan_scan.csv"})
+                    headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+def _r(v, n=2):
+    return "" if v is None else round(v, n)
+
+
+@app.get("/api/csv/<kind>")
+def csv_out(kind):
+    res = (JOBS.get(kind) or {}).get("result") or {}
+    if kind == "swing":
+        return _csv(["검색시각", "신호", "신호봉", "코인", "심볼", "종가", "빗각", "빗각거리%", "하락추세선",
+                     "거래량배수", "빗각이탈횟수", "24h거래대금"],
+                    [[res.get("time"), r["status"] or "관망", r["signalTime"] or "", r["name"], r["symbol"],
+                      r["close"], r["fan"] or "", _r(r["dist"]), r["res"] or "", _r(r["volRatio"]),
+                      r["breaks"], round(r["value24h"])] for r in res.get("rows", [])], "swing_scan.csv")
+    if kind == "day":
+        return _csv(["검색시각", "신호", "신호봉", "코인", "심볼", "종가", "VWAP", "VWAP거리%", "거래량배수",
+                     "RSI", "ATR", "손절가", "목표가"],
+                    [[res.get("time"), r["status"] or "관망", r["signalTime"] or "", r["name"], r["symbol"],
+                      r["close"], r["vwap"], _r(r["vwapDist"]), _r(r["rvol"]), _r(r["rsi"], 1), r["atr"],
+                      r["stop"], r["target"]] for r in res.get("rows", [])], "day_scan.csv")
+    if kind == "bt":
+        return _csv(["코인", "신호", "신호봉", "진입시각", "청산시각", "진입가", "손절가", "목표가", "청산가",
+                     "결과", "보유봉", "수익률%", "R"],
+                    [[t["name"], t["setup"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"],
+                      t["stop"], t["target"], t["exit"], t["why"], t["bars"], _r(t["pct"], 3), _r(t["r"])]
+                     for t in res.get("trades", [])], "backtest_trades.csv")
+    return jsonify(ok=False), 404
 
 
 if __name__ == "__main__":

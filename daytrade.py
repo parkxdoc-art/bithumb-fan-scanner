@@ -1,0 +1,348 @@
+"""단타 스캐너 + 백테스트 (15분봉)
+
+필터 (모두 통과해야 신호):
+  - 비트코인 1시간봉 종가 > EMA20 (끌 수 있음)
+  - 가격 > VWAP, EMA9 > EMA20, RSI <= 과열 기준
+신호:
+  돌파      - 빗각 위에서 1-2-3 하락추세선을 강한 거래량으로 돌파
+  빗각눌림  - 상승 빗각 리테스트 지지 (거래량 줄어든 눌림 후 양봉)
+  VWAP지지  - 최근 거래량 폭발 양봉 이후, VWAP까지 눌렸다가 위에서 양봉 마감 (눌림 봉 거래량 적음)
+매매 가정 (백테스트):
+  - 신호봉 다음 봉 시가에 매수 (미래 데이터 사용 안 함)
+  - 손절 = 진입가 - ATR × 배수, 목표 = 진입가 + 손절폭 × 손익비
+  - 한 봉에서 손절과 목표가 모두 닿으면 손절로 처리 (보수적)
+  - 정해진 봉 수 안에 결판이 안 나면 그 봉 종가에 청산
+  - 수수료(매수·매도 각각)와 슬리피지 반영
+"""
+import time
+from bisect import bisect_right
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta
+
+import scanner
+from scanner import _get, ema, sma
+
+DEFAULTS = dict(
+    topN=30,          # 거래대금 상위 몇 개 코인
+    minValue=3e9,     # 24시간 최소 거래대금(원)
+    days=14,          # 백테스트 기간(일)
+    vwapHour=0,       # VWAP 하루 시작 시각(한국 시간)
+    rvolLen=20,       # 거래량 평균 기간(봉)
+    rvolMin=2.0,      # 거래량 폭발 기준(평균 대비 배수)
+    impulseLook=12,   # VWAP지지: 몇 봉 안에 거래량 폭발 양봉이 있어야 하는지
+    vwapTol=0.3,      # VWAP 터치 허용 오차(%)
+    emaFast=9, emaSlow=20,
+    rsiLen=14, rsiMax=75.0,
+    atrLen=14, atrMult=1.0,
+    rr=2.0,           # 손익비 목표
+    maxBars=16,       # 최대 보유 봉 수 (16 = 4시간)
+    feePct=0.04,      # 수수료(%) 매수·매도 각각
+    slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
+    recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
+    useBtc1h=True, useFan=True, useVwap=True, useBreak=True,
+)
+
+
+def params(body=None):
+    return scanner.params(body, DEFAULTS)
+
+
+# ───────── 데이터 ─────────
+def _conv(x):
+    t = x["candle_date_time_kst"]
+    return dict(o=float(x["opening_price"]), h=float(x["high_price"]), l=float(x["low_price"]),
+                c=float(x["trade_price"]), v=float(x["candle_acc_trade_volume"]),
+                t=t, ts=datetime.fromisoformat(t[:19]))
+
+
+def fetch(market, unit, bars):
+    """분봉을 bars개까지 과거로 이어서 불러옴 (마감된 봉만, 오래된 것부터)"""
+    got, to = {}, None
+    for _ in range(bars // 200 + 3):
+        q = {"market": market, "count": 200}
+        if to:
+            q["to"] = to
+        raw = _get(f"/candles/minutes/{unit}", q)
+        if not raw:
+            break
+        new = 0
+        for x in raw:
+            k = x["candle_date_time_kst"]
+            if k not in got:
+                got[k] = x
+                new += 1
+        if new == 0 or len(got) >= bars + 1 or len(raw) < 200:
+            break
+        old = min(raw, key=lambda x: x["candle_date_time_kst"])
+        utc = old.get("candle_date_time_utc")
+        if not utc:
+            utc = (datetime.fromisoformat(old["candle_date_time_kst"][:19]) - timedelta(hours=9)).isoformat()
+        to = utc[:19].replace("T", " ")
+    rows = [_conv(x) for x in sorted(got.values(), key=lambda x: x["candle_date_time_kst"])]
+    return rows[:-1][-bars:]  # 진행 중인 마지막 봉 제외
+
+
+# ───────── 지표 ─────────
+def vwap_series(cs, hour):
+    out, pv, vv, day = [], 0.0, 0.0, None
+    for x in cs:
+        d = (x["ts"] - timedelta(hours=hour)).date()
+        if d != day:
+            day, pv, vv = d, 0.0, 0.0
+        pv += (x["h"] + x["l"] + x["c"]) / 3 * x["v"]
+        vv += x["v"]
+        out.append(pv / vv if vv else x["c"])
+    return out
+
+
+def atr_series(cs, n):
+    out, a, prev = [None] * len(cs), None, None
+    trs = []
+    for i, x in enumerate(cs):
+        tr = x["h"] - x["l"] if prev is None else max(x["h"] - x["l"], abs(x["h"] - prev), abs(x["l"] - prev))
+        trs.append(tr)
+        prev = x["c"]
+        if i == n - 1:
+            a = sum(trs) / n
+        elif i >= n:
+            a = (a * (n - 1) + tr) / n
+        out[i] = a
+    return out
+
+
+def rsi_series(cl, n):
+    out = [None] * len(cl)
+    g = l = 0.0
+    for i in range(1, len(cl)):
+        d = cl[i] - cl[i - 1]
+        up, dn = max(d, 0.0), max(-d, 0.0)
+        if i <= n:
+            g += up
+            l += dn
+            if i == n:
+                g, l = g / n, l / n
+            else:
+                continue
+        else:
+            g = (g * (n - 1) + up) / n
+            l = (l * (n - 1) + dn) / n
+        out[i] = 100.0 if l == 0 else 100 - 100 / (1 + g / l)
+    return out
+
+
+def btc_filter(btc, n):
+    """1시간봉이 '마감된 시각' 기준으로, 그때 종가 > EMA 였는지 돌려주는 함수"""
+    cl = [x["c"] for x in btc]
+    e = ema(cl, n)
+    ends = [x["ts"] + timedelta(hours=1) for x in btc]
+    ups = [i >= n and cl[i] > e[i] for i in range(len(btc))]
+
+    def ok(t):
+        k = bisect_right(ends, t) - 1
+        return k >= 0 and ups[k]
+    return ok
+
+
+# ───────── 신호 ─────────
+def signals(cs, p, btc_ok):
+    n = len(cs)
+    cl = [x["c"] for x in cs]
+    op = [x["o"] for x in cs]
+    lo = [x["l"] for x in cs]
+    vo = [x["v"] for x in cs]
+    vw = vwap_series(cs, p["vwapHour"])
+    ef, es = ema(cl, p["emaFast"]), ema(cl, p["emaSlow"])
+    at = atr_series(cs, p["atrLen"])
+    rs = rsi_series(cl, p["rsiLen"])
+    va = sma(vo, p["rvolLen"])
+    fp = scanner.params({"volMult": p["rvolMin"], "volLen": p["rvolLen"], "maxAge": 400})
+    fs = scanner.fan_series(cs, fp)
+    fev = {}
+    for i, k in fs["events"]:
+        fev.setdefault(i, set()).add(k)
+
+    sig = [None] * n
+    last_imp = -10 ** 9
+    warm = max(p["emaSlow"], p["atrLen"], p["rsiLen"], p["rvolLen"]) + 1
+    for i in range(1, n):
+        if va[i] and vo[i] >= va[i] * p["rvolMin"] and cl[i] > op[i]:
+            last_imp = i
+        if i < warm or at[i] is None or rs[i] is None or va[i] is None:
+            continue
+        if not (cl[i] > vw[i] and ef[i] > es[i] and rs[i] <= p["rsiMax"]):
+            continue
+        if p["useBtc1h"] and not btc_ok(cs[i]["ts"] + timedelta(minutes=15)):
+            continue
+        ks = fev.get(i, set())
+        kind = None
+        if p["useBreak"] and "돌파" in ks:
+            kind = "돌파"
+        elif p["useFan"] and "눌림" in ks:
+            kind = "빗각눌림"
+        elif (p["useVwap"] and 0 < i - last_imp <= p["impulseLook"]
+              and lo[i] <= vw[i] * (1 + p["vwapTol"] / 100) and cl[i] > vw[i] and cl[i] > op[i]
+              and va[i - 1] and vo[i - 1] < va[i - 1]):
+            kind = "VWAP지지"
+        sig[i] = kind
+    return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"])
+
+
+# ───────── 백테스트 ─────────
+def simulate(cs, sig, at, p, market, name):
+    fee, slip = p["feePct"] / 100, p["slipPct"] / 100
+    trades, n, i = [], len(cs), 1
+    while i < n - 1:
+        if not sig[i] or not at[i]:
+            i += 1
+            continue
+        e = i + 1
+        entry = cs[e]["o"] * (1 + slip)
+        risk = at[i] * p["atrMult"]
+        stop, target = entry - risk, entry + risk * p["rr"]
+        px = why = None
+        j = e
+        while j < n and j < e + p["maxBars"]:
+            b = cs[j]
+            if b["l"] <= stop:
+                px, why = min(stop, b["o"]), "손절"
+                break
+            if b["h"] >= target:
+                px, why = max(target, b["o"]), "익절"
+                break
+            j += 1
+        if px is None:
+            if j >= n:
+                break               # 데이터 끝: 결과 미확정 매매는 제외
+            j -= 1
+            px, why = cs[j]["c"], "시간청산"
+        out = px * (1 - slip)
+        net = (out * (1 - fee) - entry * (1 + fee)) / (entry * (1 + fee))
+        trades.append(dict(market=market, name=name, setup=sig[i], signalTime=cs[i]["t"],
+                           entryTime=cs[e]["t"], exitTime=cs[j]["t"], entry=entry, stop=stop,
+                           target=target, exit=out, why=why, bars=j - e + 1,
+                           pct=net * 100, r=net * entry / risk if risk else 0.0))
+        i = j + 1
+    return trades
+
+
+def summarize(trades):
+    n = len(trades)
+    if not n:
+        return dict(trades=0)
+    rs = [t["r"] for t in trades]
+    wins = [r for r in rs if r > 0]
+    loss = [r for r in rs if r <= 0]
+    eq = peak = dd = 0.0
+    for t in sorted(trades, key=lambda t: t["exitTime"]):
+        eq += t["r"]
+        peak = max(peak, eq)
+        dd = max(dd, peak - eq)
+    return dict(
+        trades=n,
+        winRate=len(wins) / n * 100,
+        avgR=sum(rs) / n,
+        totalR=sum(rs),
+        avgPct=sum(t["pct"] for t in trades) / n,
+        pf=(sum(wins) / -sum(loss)) if loss and sum(loss) < 0 else None,
+        maxDD=dd,
+        avgBars=sum(t["bars"] for t in trades) / n,
+        exits={k: sum(1 for t in trades if t["why"] == k) for k in ("익절", "손절", "시간청산")},
+    )
+
+
+def _pool(p, progress):
+    progress(0, 0, "코인 목록 불러오는 중")
+    mk = scanner.krw_markets()
+    names = dict(mk)
+    tk = scanner.tickers([m for m, _ in mk])
+    val = {m: float(tk.get(m, {}).get("acc_trade_price_24h") or 0) for m, _ in mk}
+    pool = sorted((m for m in val if val[m] >= p["minValue"]), key=lambda m: -val[m])[:p["topN"]]
+    return pool, names, val
+
+
+def backtest(body=None, progress=lambda d, t, m: None):
+    p = params(body)
+    t0 = time.time()
+    pool, names, val = _pool(p, progress)
+    bars = p["days"] * 96
+    warm = 120
+    progress(0, len(pool), "비트코인 1시간봉 불러오는 중")
+    btc_ok = (btc_filter(fetch("KRW-BTC", 60, p["days"] * 24 + 60), 20) if p["useBtc1h"]
+              else (lambda t: True))
+
+    def one(m):
+        cs = fetch(m, 15, bars + warm)
+        if len(cs) < warm + 50:
+            return []
+        sig, ind = signals(cs, p, btc_ok)
+        for k in range(min(warm, len(sig))):
+            sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
+        return simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
+
+    trades, errors, done = [], 0, 0
+    progress(0, len(pool), "과거 데이터로 매매 재현 중")
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futs = {ex.submit(one, m): m for m in pool}
+        for fu in as_completed(futs):
+            done += 1
+            try:
+                trades += fu.result()
+            except Exception:
+                errors += 1
+            progress(done, len(pool), "과거 데이터로 매매 재현 중")
+
+    by_setup = {k: summarize([t for t in trades if t["setup"] == k]) for k in ("돌파", "빗각눌림", "VWAP지지")}
+    coins = {}
+    for t in trades:
+        coins.setdefault(t["market"], []).append(t)
+    by_coin = sorted(({"market": m, "name": v[0]["name"], **summarize(v)} for m, v in coins.items()),
+                     key=lambda c: -c["totalR"])
+    trades.sort(key=lambda t: t["entryTime"], reverse=True)
+    return dict(time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
+                seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
+                byCoin=by_coin, trades=trades)
+
+
+# ───────── 실시간 단타 스캔 ─────────
+def scan(body=None, progress=lambda d, t, m: None):
+    p = params(body)
+    t0 = time.time()
+    pool, names, val = _pool(p, progress)
+    btc = fetch("KRW-BTC", 60, 80)
+    btc_ok = btc_filter(btc, 20)
+    now_ok = btc_ok(btc[-1]["ts"] + timedelta(hours=1)) if btc else False
+    if not p["useBtc1h"]:
+        btc_ok = lambda t: True
+
+    def one(m):
+        cs = fetch(m, 15, 199)
+        if len(cs) < 60:
+            return None
+        sig, ind = signals(cs, p, btc_ok)
+        last = len(cs) - 1
+        hit = [i for i in range(max(0, last - p["recent"] + 1), last + 1) if sig[i]]
+        c, vw, at = cs[last]["c"], ind["vwap"][last], ind["atr"][last]
+        risk = (at or 0) * p["atrMult"]
+        return dict(market=m, symbol=m[4:], name=names.get(m, m), status=sig[hit[-1]] if hit else None,
+                    signalTime=cs[hit[-1]]["t"] if hit else None, time=cs[last]["t"], close=c,
+                    vwap=vw, vwapDist=(c - vw) / vw * 100 if vw else None,
+                    rvol=(cs[last]["v"] / ind["va"][last]) if ind["va"][last] else None,
+                    rsi=ind["rsi"][last], atr=at, stop=c - risk if risk else None,
+                    target=c + risk * p["rr"] if risk else None, value24h=val.get(m, 0))
+
+    rows, errors, done = [], 0, 0
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futs = [ex.submit(one, m) for m in pool]
+        for fu in as_completed(futs):
+            done += 1
+            try:
+                r = fu.result()
+                if r:
+                    rows.append(r)
+            except Exception:
+                errors += 1
+            progress(done, len(pool), "코인 검사 중")
+    order = {"돌파": 0, "빗각눌림": 1, "VWAP지지": 2}
+    rows.sort(key=lambda r: (order.get(r["status"], 9), -(r["value24h"] or 0)))
+    return dict(time=scanner.now_kst(), btc1hUp=now_ok, params=p, scanned=len(pool),
+                errors=errors, seconds=round(time.time() - t0), rows=rows)
