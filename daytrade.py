@@ -27,6 +27,7 @@ DEFAULTS = dict(
     minValue=1e9,     # 24시간 최소 거래대금(원)
     days=30,          # 백테스트 기간(일)
     vwapHour=0,       # VWAP 하루 시작 시각(한국 시간)
+    vwapWarm=2,       # VWAP 시작 후 몇 시간은 신호 쉬기 (봉이 적어 VWAP이 의미 없음)
     rvolLen=20,       # 거래량 평균 기간(봉)
     rvolMin=2.0,      # 거래량 폭발 기준(평균 대비 배수)
     impulseLook=12,   # VWAP지지: 몇 봉 안에 거래량 폭발 양봉이 있어야 하는지
@@ -41,7 +42,7 @@ DEFAULTS = dict(
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
-    useBtc1h=True, useFan=True, useVwap=True, useBreak=True,
+    useBtc1h=True, useFan=True, useVwap=False, useBreak=True,  # VWAP지지: 30일 백테스트에서 손실 원인이라 기본 끔
     breakEntry=True,   # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
     barStop=True,      # True: ATR 대신 신호봉 저점 아래에 손절
     skipEvening=True,  # True: 18~24시 신호 제외
@@ -208,6 +209,8 @@ def signals(cs, p, btc_ok):
         if va[i] and vo[i] >= va[i] * p["rvolMin"] and cl[i] > op[i] and not blk[i]:
             last_imp = i
         if i < warm or blk[i] or at[i] is None or rs[i] is None or va[i] is None:
+            continue
+        if (cs[i]["ts"].hour - p["vwapHour"]) % 24 < p["vwapWarm"]:
             continue
         if not (cl[i] > vw[i] and ef[i] > es[i] and rs[i] <= p["rsiMax"]):
             continue
