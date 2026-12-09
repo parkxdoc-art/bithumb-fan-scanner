@@ -42,6 +42,7 @@ DEFAULTS = dict(
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     invest=500000,    # 매매 한 번에 넣는 금액(원)
     investBig=500000,   # 좋은 차트일 때 넣는 금액(원). 180일: 100만으로 올리면 낙폭 12만 → 25만 원, 수익 거의 같아서 50만 유지
+    maxRsBtc=3.0,     # 24시간 동안 비트코인보다 이 %p 넘게 더 오른 코인은 제외 (0이면 끔). 180일: 3.3%p 넘는 매매 47번 -144,014원
     minBtcGap=1.0,    # 비트코인 1시간봉이 EMA20보다 이 %만큼 위일 때만 신호 (180일 300만 한도: 이긴 비율 54→67%, 뒤쪽 절반 -57,865 → +80,675원)
     bigBtcGap=1.5,    # 좋은 차트 기준: 비트코인 1시간봉 종가가 EMA20보다 이 %만큼 위 (0이면 끔)
     capital=3000000,  # 총 투자금(원). 들고 있는 돈 합이 이걸 넘으면 새 매매 안 함 (0이면 제한 없음)
@@ -249,7 +250,7 @@ def _up(look, t):
 
 
 # ───────── 신호 ─────────
-def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None):
+def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None):
     n = len(cs)
     cl = [x["c"] for x in cs]
     op = [x["o"] for x in cs]
@@ -284,6 +285,11 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None):
             continue
         if p["useBtcD"] and not _up(btc_d, done_at):
             continue
+        if p["maxRsBtc"] > 0 and btc_chg is not None:
+            k0 = max(0, i - 1440 // p["tf"])
+            bc = btc_chg(done_at)
+            if bc is not None and (cl[i] - cl[k0]) / cl[k0] * 100 - bc > p["maxRsBtc"]:
+                continue                       # 비트코인보다 이미 너무 많이 오른 코인(늦은 추격) 제외
         if p["minBtcGap"] > 0 and btc_gap is not None:
             g = btc_gap(done_at)
             if g is None or g[1] < p["minBtcGap"]:
@@ -564,13 +570,16 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0, skipEvening=False)),
-    ("예전 시간 (매일 3~18시)", dict(hourFrom=0, hourTo=24, weekendOff=False, skipEvening=True)),
+    ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0,
+                                     skipEvening=False, maxRsBtc=0.0)),
+    ("추격 제외 끔 (예전)", dict(maxRsBtc=0.0)),
+    ("추격 제외 2%p", dict(maxRsBtc=2.0)),
+    ("추격 제외 5%p", dict(maxRsBtc=5.0)),
     ("저녁 포함 (평일 6~23시 전부)", dict(skipEvening=False)),
     ("저녁 제외 (평일 6~18시)", dict(skipEvening=True)),
     ("저녁 포함 + 밤 11시에 정리", dict(skipEvening=False, flatHour=23)),
 ]
-SIGNAL_KEYS = ("minBtcGap", "hourFrom", "hourTo", "weekendOff", "skipEvening")
+SIGNAL_KEYS = ("minBtcGap", "maxRsBtc", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
 
 def size_trade(t, gap, p):
@@ -664,7 +673,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
             d_at = htf_lookup(fetch_days(m, p["days"] + 60), timedelta(days=1))
         except Exception:
             d_at = lambda t: None
-        sig, ind = signals(cs, p, btc_ok, d_at, btc_d, btc_h1)
+        sig, ind = signals(cs, p, btc_ok, d_at, btc_d, btc_h1, btc_chg)
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
         def gap_at(i):
@@ -677,7 +686,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
             pv = {**p, **ov}
             vs = sig
             if any(k in ov for k in SIGNAL_KEYS):
-                vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1)
+                vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1, btc_chg)
                 for k in range(min(warm, len(vs))):
                     vs[k] = None
             vt = simulate(cs, vs, ind["atr"], pv, m, "")
@@ -772,6 +781,13 @@ def scan(body=None, progress=lambda d, t, m: None):
     except Exception:
         btc_d = lambda t: None
     btc_h1 = htf_lookup(btc, timedelta(hours=1))
+    b_ends = [x["ts"] + timedelta(hours=1) for x in btc]
+
+    def btc_chg(t, hours=24):
+        k = bisect_right(b_ends, t) - 1
+        if k < hours:
+            return None
+        return (btc[k]["c"] - btc[k - hours]["c"]) / btc[k - hours]["c"] * 100
     now_ok = btc_ok(btc[-1]["ts"] + timedelta(hours=1)) if btc else False
     btc_gap_now = None
     if len(btc) > 21:
@@ -787,7 +803,7 @@ def scan(body=None, progress=lambda d, t, m: None):
         if len(cs) < 60:
             return None
         coin_d = htf_lookup(fetch_days(m, 60), timedelta(days=1)) if p["useCoinD"] else None
-        sig, ind = signals(cs, p, btc_ok, coin_d, btc_d, btc_h1)
+        sig, ind = signals(cs, p, btc_ok, coin_d, btc_d, btc_h1, btc_chg)
         last = len(cs) - 1
         hit = [i for i in range(max(0, last - p["recent"] + 1), last + 1) if sig[i]]
         c, vw, at = cs[last]["c"], ind["vwap"][last], ind["atr"][last]
