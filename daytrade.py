@@ -42,7 +42,7 @@ DEFAULTS = dict(
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     invest=500000,    # 매매 한 번에 넣는 금액(원)
     investBig=500000,   # 좋은 차트일 때 넣는 금액(원). 180일: 100만으로 올리면 낙폭 12만 → 25만 원, 수익 거의 같아서 50만 유지
-    minBtcGap=0.0,    # 비트코인 1시간봉이 EMA20보다 이 %만큼 위일 때만 신호 (0이면 끔)
+    minBtcGap=1.0,    # 비트코인 1시간봉이 EMA20보다 이 %만큼 위일 때만 신호 (180일 300만 한도: 이긴 비율 54→67%, 뒤쪽 절반 -57,865 → +80,675원)
     bigBtcGap=1.5,    # 좋은 차트 기준: 비트코인 1시간봉 종가가 EMA20보다 이 %만큼 위 (0이면 끔)
     capital=3000000,  # 총 투자금(원). 들고 있는 돈 합이 이걸 넘으면 새 매매 안 함 (0이면 제한 없음)
     feePct=0.04,      # 수수료(%) 매수·매도 각각
@@ -497,13 +497,8 @@ def _pool(p, progress):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("BTC 1.0%", dict(minBtcGap=1.0)),
-    ("BTC 1.5%", dict(minBtcGap=1.5)),
-    ("지금 + 같은 시각 2개까지", dict(maxPerBar=2)),
-    ("BTC 1.0% + 같은 시각 2개까지", dict(minBtcGap=1.0, maxPerBar=2)),
-    ("BTC 1.5% + 같은 시각 2개까지", dict(minBtcGap=1.5, maxPerBar=2)),
-    ("BTC 1.0% + 하루 손절 2번이면 그날 중단", dict(minBtcGap=1.0, dayStops=2)),
-    ("BTC 1.0% + 같은 시각 2개 + 하루 손절 2번", dict(minBtcGap=1.0, maxPerBar=2, dayStops=2)),
+    ("참고: 비트코인 강도 조건 없음 (예전)", dict(minBtcGap=0.0)),
+    ("비트코인 1시간 EMA 1.5% 이상", dict(minBtcGap=1.5)),
 ]
 
 
