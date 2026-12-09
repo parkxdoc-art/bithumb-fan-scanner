@@ -47,6 +47,8 @@ DEFAULTS = dict(
     fibMax=0.618,     # 이 비율까지만 (예: 0.382~0.618 구간에서만 매수)
     fibTarget=0,      # 목표가를 최근 몇 봉 고점(피보 1.0)으로 (0이면 끔, 손절폭 1.5배 그대로)
     useSma5D=False,   # True: 5일 평균선(1시간봉 120개) 위에 있고 그 선이 오르는 중일 때만
+    minVolRatio=0.0,  # 눌림 신호: 그 코인 24h 거래대금 ÷ 7일 평균이 이 배수 이상일 때만 (0이면 끔)
+    altVolRatio=0.0,  # 비트코인 강도 조건을 못 넘어도, 그 코인 거래대금이 이 배수 이상이면 통과 (0이면 끔)
     useMomo=False,    # 급등 추종 신호: 거래대금 급증 + 상승 힘 (30% 급등 분석에서 찾은 조합)
     momoVol=2.0,      # 24시간 거래대금 ÷ 7일 평균 이 배수 이상
     momoRsi=60.0,     # RSI 이 이상
@@ -349,10 +351,16 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
             bc = btc_chg(done_at)
             if bc is not None and (cl[i] - cl[k0]) / cl[k0] * 100 - bc > p["maxRsBtc"]:
                 continue                       # 비트코인보다 이미 너무 많이 오른 코인(늦은 추격) 제외
+        vr = None
+        if (p["minVolRatio"] > 0 or p["altVolRatio"] > 0) and i >= 168 and pv[i + 1] > pv[i - 167]:
+            vr = (pv[i + 1] - pv[i - 23]) / ((pv[i + 1] - pv[i - 167]) / 7)
+        if p["minVolRatio"] > 0 and (vr is None or vr < p["minVolRatio"]):
+            continue
         if p["minBtcGap"] > 0 and btc_gap is not None:
             g = btc_gap(done_at)
             if g is None or g[1] < p["minBtcGap"]:
-                continue
+                if not (p["altVolRatio"] > 0 and vr is not None and vr >= p["altVolRatio"]):
+                    continue
         if p["useCoinD"] and not _up(coin_d, done_at):
             continue
         ks = fev.get(i, set())
@@ -684,14 +692,14 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("급등추종만 (추적 8%)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False)),
-    ("급등추종만 (추적 5%)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoTrail=5.0)),
-    ("급등추종만 (추적 12%)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoTrail=12.0)),
-    ("급등추종만 (거래대금 3배↑)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoVol=3.0)),
-    ("급등추종만 (RSI 조건 없이)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoRsi=0.0)),
-    ("지금 설정 + 급등추종 (추적 8%)", dict(useMomo=True)),
+    ("비트 강도 1% 또는 코인 거래대금 2배↑", dict(altVolRatio=2.0)),
+    ("비트 강도 1% 또는 코인 거래대금 1.5배↑", dict(altVolRatio=1.5)),
+    ("비트 강도 대신 코인 거래대금 2배↑", dict(minBtcGap=0.0, minVolRatio=2.0)),
+    ("비트 강도 대신 코인 거래대금 1.5배↑", dict(minBtcGap=0.0, minVolRatio=1.5)),
+    ("지금 설정 + 코인 거래대금 1.3배↑ (더 엄격)", dict(minVolRatio=1.3)),
+    ("참고: 비트 강도 끔", dict(minBtcGap=0.0)),
 ]
-SIGNAL_KEYS = ("useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
+SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
 
 def size_trade(t, gap, p):
