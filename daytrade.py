@@ -23,10 +23,10 @@ import scanner
 from scanner import _get, ema, sma
 
 DEFAULTS = dict(
-    tf=15,            # 신호 봉 단위(분): 15, 30, 60, 240
+    tf=60,            # 신호 봉 단위(분): 15, 30, 60, 240 (180일 비교에서 60이 가장 나음)
     topN=60,          # 거래대금 상위 몇 개 코인
     minValue=1e9,     # 24시간 최소 거래대금(원)
-    days=30,          # 백테스트 기간(일)
+    days=180,         # 백테스트 기간(일)
     vwapHour=0,       # VWAP 하루 시작 시각(한국 시간)
     vwapWarm=2,       # VWAP 시작 후 몇 시간은 신호 쉬기 (봉이 적어 VWAP이 의미 없음)
     rvolLen=20,       # 거래량 평균 기간(봉)
@@ -44,8 +44,8 @@ DEFAULTS = dict(
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
-    useBtc1h=True, useFan=True, useVwap=False, useBreak=True,
-    useBtcD=False,     # True: 비트코인 일봉 종가 > EMA20 일 때만 신호 (시장이 오를 때만 눌림 매수)
+    useBtc1h=True, useFan=True, useVwap=True, useBreak=True,  # VWAP지지: 비트코인 일봉 상승장에서는 플러스
+    useBtcD=True,      # 비트코인 일봉 종가 > EMA20 일 때만 신호 (180일: 낙폭 -146,510원 → -39,423원)
     useCoinD=False,    # True: 그 코인 일봉 종가 > EMA20 일 때만 신호  # VWAP지지: 30일 백테스트에서 손실 원인이라 기본 끔
     breakEntry=True,   # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
     barStop=True,      # True: ATR 대신 신호봉 저점 아래에 손절
