@@ -1,4 +1,4 @@
-"""단타 스캐너 + 백테스트 (15분봉)
+"""단타 스캐너 + 백테스트 (기본 15분봉, 30분·1시간·4시간봉도 선택 가능)
 
 필터 (모두 통과해야 신호):
   - 비트코인 1시간봉 종가 > EMA20 (끌 수 있음)
@@ -23,6 +23,7 @@ import scanner
 from scanner import _get, ema, sma
 
 DEFAULTS = dict(
+    tf=15,            # 신호 봉 단위(분): 15, 30, 60, 240
     topN=60,          # 거래대금 상위 몇 개 코인
     minValue=1e9,     # 24시간 최소 거래대금(원)
     days=30,          # 백테스트 기간(일)
@@ -234,7 +235,7 @@ def signals(cs, p, btc_ok):
             continue
         if not (cl[i] > vw[i] and ef[i] > es[i] and rs[i] <= p["rsiMax"]):
             continue
-        if p["useBtc1h"] and not btc_ok(cs[i]["ts"] + timedelta(minutes=15)):
+        if p["useBtc1h"] and not btc_ok(cs[i]["ts"] + timedelta(minutes=p["tf"])):
             continue
         ks = fev.get(i, set())
         kind = None
@@ -310,18 +311,20 @@ def simulate(cs, sig, at, p, market, name):
             px, why = cs[j]["c"], "시간청산"
         out = px * (1 - slip)
         net = (out * (1 - fee) - entry * (1 + fee)) / (entry * (1 + fee))
+        raw_entry = entry / (1 + slip)
+        gross_r = (px - raw_entry) / risk if risk else 0.0       # 수수료·슬리피지 빼기 전
         trades.append(dict(market=market, name=name, setup=sig[i], signalTime=cs[i]["t"],
                            entryTime=cs[e]["t"], exitTime=cs[j]["t"], entry=entry, stop=stop,
                            target=target, exit=out, why=why, bars=j - e + 1,
-                           pct=net * 100, r=net * entry / risk if risk else 0.0, si=i))
+                           pct=net * 100, r=net * entry / risk if risk else 0.0, grossR=gross_r, si=i))
         i = j + 1
     return trades
 
 
-def context(t, cs, ind, d_at, h4_at, btc_d, btc_h1):
+def context(t, cs, ind, d_at, h4_at, btc_d, btc_h1, tf=15):
     """매매 순간의 시장 상태를 기록 (원인 분석용, 매매 판단에는 아직 안 씀)"""
     i = t.pop("si")
-    when = cs[i]["ts"] + timedelta(minutes=15)      # 신호봉이 마감된 시각
+    when = cs[i]["ts"] + timedelta(minutes=tf)      # 신호봉이 마감된 시각
     c = cs[i]["c"]
 
     def put(key, v):
@@ -340,7 +343,7 @@ def context(t, cs, ind, d_at, h4_at, btc_d, btc_h1):
     t["stopPct"] = (t["entry"] - t["stop"]) / t["entry"] * 100
     t["fanBreaks"] = ind["brks"][i]
     t["fanGap"] = (c - ind["fan"][i]) / ind["fan"][i] * 100 if ind["fan"][i] else None
-    look = cs[max(0, i - 96):i + 1]                 # 최근 24시간
+    look = cs[max(0, i - 1440 // tf):i + 1]         # 최근 24시간
     t["chg24h"] = (c - look[0]["c"]) / look[0]["c"] * 100
     t["range24h"] = (max(x["h"] for x in look) - min(x["l"] for x in look)) / c * 100
     t["hour"] = cs[i]["ts"].hour
@@ -364,6 +367,9 @@ def summarize(trades):
         winRate=len(wins) / n * 100,
         avgR=sum(rs) / n,
         totalR=sum(rs),
+        grossR=sum(t.get("grossR", t["r"]) for t in trades),
+        costR=sum(t.get("grossR", t["r"]) for t in trades) - sum(rs),
+        avgStop=sum((t["entry"] - t["stop"]) / t["entry"] * 100 for t in trades) / n,
         avgPct=sum(t["pct"] for t in trades) / n,
         pf=(sum(wins) / -sum(loss)) if loss and sum(loss) < 0 else None,
         maxDD=dd,
@@ -390,7 +396,9 @@ def backtest(body=None, progress=lambda d, t, m: None):
     p = params(body)
     t0 = time.time()
     pool, names, val = _pool(p, progress)
-    bars = p["days"] * 96
+    tf = p["tf"] if p["tf"] in (15, 30, 60, 240) else 15
+    p["tf"] = tf
+    bars = p["days"] * 1440 // tf
     warm = 120
     progress(0, len(pool), "비트코인 1시간봉 불러오는 중")
     btc1h = fetch("KRW-BTC", 60, p["days"] * 24 + 60)
@@ -402,7 +410,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
         btc_d = lambda t: None
 
     def one(m):
-        cs = fetch(m, 15, bars + warm)
+        cs = fetch(m, tf, bars + warm)
         if cs:
             starts.append(cs[min(warm, len(cs) - 1)]["t"])
         if len(cs) < warm + 50:
@@ -421,7 +429,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
             except Exception:
                 h4_at = lambda t: None
             for t in tr:
-                context(t, cs, ind, d_at, h4_at, btc_d, btc_h1)
+                context(t, cs, ind, d_at, h4_at, btc_d, btc_h1, tf)
         return tr
 
     trades, errors, done, starts = [], 0, 0, []
@@ -461,7 +469,7 @@ def scan(body=None, progress=lambda d, t, m: None):
         btc_ok = lambda t: True
 
     def one(m):
-        cs = fetch(m, 15, 199)
+        cs = fetch(m, p["tf"] if p["tf"] in (15, 30, 60, 240) else 15, 199)
         if len(cs) < 60:
             return None
         sig, ind = signals(cs, p, btc_ok)

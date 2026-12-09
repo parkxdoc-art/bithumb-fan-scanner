@@ -99,7 +99,7 @@ def settings_line(p, coins=None, data_from=None):
     if not p:
         return []
     on = lambda k: "켬" if p.get(k) else "끔"
-    return [f"설정: 기간 {p.get('days')}일 · 상위 {p.get('topN')}개 · 손익비 {p.get('rr')} · 최대보유 {p.get('maxBars')}봉"
+    return [f"설정: {p.get('tf')}분봉 · 기간 {p.get('days')}일 · 상위 {p.get('topN')}개 · 손익비 {p.get('rr')} · 최대보유 {p.get('maxBars')}봉"
             f" · 손절 {'봉저점' if p.get('barStop') else 'ATR×' + str(p.get('atrMult'))} · 돌파진입 {on('breakEntry')}"
             f" · 저녁제외 {on('skipEvening')} · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}%"
             f" · 신호 돌파 {on('useBreak')}/빗각 {on('useFan')}/VWAP {on('useVwap')} · BTC필터 {on('useBtc1h')}"
@@ -145,12 +145,12 @@ def csv_out(kind):
     if kind == "bt":
         yn = lambda v: "" if v is None else ("상승" if v else "하락")
         return _csv(["코인", "신호", "신호봉", "진입시각", "청산시각", "진입가", "손절가", "목표가", "청산가",
-                     "결과", "보유봉", "수익률%", "R",
+                     "결과", "보유봉", "수익률%", "R", "비용전R",
                      "BTC일봉", "BTC일봉EMA거리%", "BTC1시간", "BTC1시간EMA거리%", "코인일봉", "코인일봉EMA거리%",
                      "코인4시간", "코인4시간EMA거리%", "거래량배수", "RSI", "VWAP거리%", "EMA9-20거리%",
                      "ATR%", "손절폭%", "빗각이탈횟수", "빗각거리%", "24h등락%", "24h변동폭%", "신호시각(시)"],
                     [[t["name"], t["setup"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"],
-                      t["stop"], t["target"], t["exit"], t["why"], t["bars"], _r(t["pct"], 3), _r(t["r"]),
+                      t["stop"], t["target"], t["exit"], t["why"], t["bars"], _r(t["pct"], 3), _r(t["r"]), _r(t.get("grossR")),
                       yn(t.get("btcDUp")), _r(t.get("btcDGap")), yn(t.get("btcH1Up")), _r(t.get("btcH1Gap")),
                       yn(t.get("coinDUp")), _r(t.get("coinDGap")), yn(t.get("coinH4Up")), _r(t.get("coinH4Gap")),
                       _r(t.get("rvol")), _r(t.get("rsi"), 1), _r(t.get("vwapGap")), _r(t.get("emaGap"), 3),

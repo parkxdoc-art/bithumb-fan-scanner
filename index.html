@@ -86,6 +86,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <div class="card">
   <details><summary>검색 조건</summary>
     <div class="grid">
+      <div><label>봉 단위(분: 15·30·60·240)</label><input type="number" data-f="tf"></div>
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
       <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
       <div><label>거래량 폭발 배수</label><input type="number" step="0.1" data-f="rvolMin"></div>
@@ -93,7 +94,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>손절 = ATR ×</label><input type="number" step="0.1" data-f="atrMult"></div>
       <div><label>목표 손익비</label><input type="number" step="0.1" data-f="rr"></div>
       <div><label>최소 손절폭(%)</label><input type="number" step="0.1" data-f="minStopPct"></div>
-      <div><label>최근 신호 범위(15분봉)</label><input type="number" data-f="recent"></div>
+      <div><label>최근 신호 범위(봉 개수)</label><input type="number" data-f="recent"></div>
       <div><label>VWAP 시작 시각(시)</label><input type="number" data-f="vwapHour"></div>
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
     </div>
@@ -118,13 +119,14 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <p class="note" style="margin-top:0">단타 탭과 같은 규칙으로, 과거 15분봉에서 신호가 났을 때 <b>다음 봉 시가에 샀다면</b> 어땠을지 계산해요. 수수료 편도 0.04%와 슬리피지를 넣어 계산해요. 스테이블코인(테더 등)은 빼고, 손절폭이 너무 좁은 신호는 무시해요.</p>
   <details><summary>백테스트 조건</summary>
     <div class="grid">
+      <div><label>봉 단위(분: 15·30·60·240)</label><input type="number" data-f="tf"></div>
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
       <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
       <div><label>손절 = ATR ×</label><input type="number" step="0.1" data-f="atrMult"></div>
       <div><label>목표 손익비</label><input type="number" step="0.1" data-f="rr"></div>
       <div><label>최소 손절폭(%)</label><input type="number" step="0.1" data-f="minStopPct"></div>
-      <div><label>최대 보유(15분봉 개수)</label><input type="number" data-f="maxBars"></div>
+      <div><label>최대 보유(봉 개수)</label><input type="number" data-f="maxBars"></div>
       <div><label>거래량 폭발 배수</label><input type="number" step="0.1" data-f="rvolMin"></div>
       <div><label>수수료 편도(%)</label><input type="number" step="0.01" data-f="feePct"></div>
       <div><label>슬리피지 편도(%)</label><input type="number" step="0.01" data-f="slipPct"></div>
@@ -228,11 +230,13 @@ function sumCard(title, s){
   return `<div class="card"><b>${esc(title)}</b><div class="stats">
    ${statBox(s.trades + "회", "매매 수")}${statBox(s.winRate.toFixed(0) + "%", "승률")}${statBox(rr(s.avgR), "평균 손익", s.avgR >= 0 ? "up" : "dn")}
    ${statBox(rr(s.totalR), "누적 손익", s.totalR >= 0 ? "up" : "dn")}${statBox(s.pf == null ? "-" : s.pf.toFixed(2), "수익 팩터", s.pf >= 1 ? "up" : "dn")}${statBox("-" + s.maxDD.toFixed(1) + "R", "최대 낙폭", "dn")}
-   </div><div class="note" style="margin-top:8px">익절 ${s.exits["익절"]} · 손절 ${s.exits["손절"]} · 시간청산 ${s.exits["시간청산"]} · 평균 보유 ${(s.avgBars * 15 / 60).toFixed(1)}시간 · 건당 평균 ${pct(s.avgPct, 3)}</div></div>`;
+   </div><div class="note" style="margin-top:8px">익절 ${s.exits["익절"]} · 손절 ${s.exits["손절"]} · 시간청산 ${s.exits["시간청산"]} · 평균 보유 ${(s.avgBars * (TF || 15) / 60).toFixed(1)}시간 · 건당 평균 ${pct(s.avgPct, 3)}<br>비용 빼기 전 <b>${rr(s.grossR)}</b> · 수수료·슬리피지 <b class="dn">-${(s.costR || 0).toFixed(1)}R</b> · 평균 손절폭 ${(s.avgStop || 0).toFixed(2)}%</div></div>`;
 }
+let TF = 15;
 function renderBt(res){
   const out = $("[data-out]", sec("bt"));
   const s = res.summary || {}, p = res.params;
+  TF = p.tf || 15;
   let body = "";
   if (view.bt === "요약") {
     body = sumCard("전체 결과", s) + Object.entries(res.bySetup).map(([k, v]) => sumCard(k, v)).join("") +
@@ -246,7 +250,7 @@ function renderBt(res){
       (res.trades.length > 150 ? `<div class="note" style="text-align:center">최근 150건만 보여요. 전체는 CSV로 받으세요.</div>` : "")
       : `<div class="card empty">매매가 없었어요.</div>`;
   }
-  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note">최근 <b>${p.days}일</b> · 거래대금 상위 <b>${p.topN}개</b> · 목표 <b>${p.rr}R</b> · 최대 보유 <b>${p.maxBars}봉</b> · 손절 ${p.barStop ? "봉 저점" : "ATR×" + p.atrMult} · 돌파 진입 ${p.breakEntry ? "켬" : "끔"} · 저녁 제외 ${p.skipEvening ? "켬" : "끔"} · 수수료 편도 ${p.feePct}% · ${res.seconds}초<br>실제 검사 코인 <b>${res.coins}개</b> (24h 거래대금 ${p.minValue / 1e8}억 이상) · 매매 가능 시작 <b>${esc(res.dataFrom || "-")}</b></div>
+  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note"><b>${p.tf || 15}분봉</b> · 최근 <b>${p.days}일</b> · 거래대금 상위 <b>${p.topN}개</b> · 목표 <b>${p.rr}R</b> · 최대 보유 <b>${p.maxBars}봉</b> · 손절 ${p.barStop ? "봉 저점" : "ATR×" + p.atrMult} · 돌파 진입 ${p.breakEntry ? "켬" : "끔"} · 저녁 제외 ${p.skipEvening ? "켬" : "끔"} · 수수료 편도 ${p.feePct}% · ${res.seconds}초<br>실제 검사 코인 <b>${res.coins}개</b> (24h 거래대금 ${p.minValue / 1e8}억 이상) · 매매 가능 시작 <b>${esc(res.dataFrom || "-")}</b></div>
    ${tabs("bt", [["요약"], ["코인별", res.byCoin.length], ["매매 기록", res.trades.length]])}
    <a class="btn2" href="/api/csv/bt">매매 기록 CSV 저장</a></div>` + body;
 }
