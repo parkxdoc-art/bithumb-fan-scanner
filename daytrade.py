@@ -28,7 +28,8 @@ DEFAULTS = dict(
     minValue=1e9,     # 24시간 최소 거래대금(원)
     days=180,         # 백테스트 기간(일)
     vwapHour=0,       # VWAP 하루 시작 시각(한국 시간)
-    vwapWarm=2,       # VWAP 시작 후 몇 시간은 신호 쉬기 (봉이 적어 VWAP이 의미 없음)
+    vwapWarm=3,       # VWAP 시작 후 몇 시간은 신호 쉬기 (180일: 새벽 2시 신호가 -15,045원이라 3으로)
+    minRange24=4.0,   # 최근 24시간 고가-저가 폭(%)이 이보다 작은 조용한 코인은 신호 제외 (0이면 끔)
     rvolLen=20,       # 거래량 평균 기간(봉)
     rvolMin=2.0,      # 거래량 폭발 기준(평균 대비 배수)
     impulseLook=12,   # VWAP지지: 몇 봉 안에 거래량 폭발 양봉이 있어야 하는지
@@ -283,6 +284,11 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None):
             kind = None
         if kind and p["skipEvening"] and cs[i]["ts"].hour >= 18:
             kind = None
+        if kind and p["minRange24"] > 0:
+            look = cs[max(0, i - 1440 // p["tf"]):i + 1]
+            rng = (max(x["h"] for x in look) - min(x["l"] for x in look)) / cl[i] * 100
+            if rng < p["minRange24"]:
+                kind = None
         sig[i] = kind
     return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"], brks=fs["brks"], ef=ef, es=es)
 
