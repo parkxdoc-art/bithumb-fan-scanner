@@ -112,6 +112,10 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>4시간 과열 제외: 4시간 평균선보다 몇 % 넘게 위면 빼기(0=끔)</label><input type="number" step="0.5" data-f="maxH4Gap"></div>
       <div><label>거래량 식는 중 제외: 최근 6시간 거래량 비율 최소(0=끔)</label><input type="number" step="0.1" data-f="minVolTrend"></div>
       <div><label>지정가 여유: 신호봉 고가보다 몇 % 위에 걸지</label><input type="number" step="0.1" data-f="limitBuffer"></div>
+      <div><label>급등 추종: 거래대금 7일 평균의 몇 배↑</label><input type="number" step="0.5" data-f="momoVol"></div>
+      <div><label>급등 추종: RSI 이상</label><input type="number" step="1" data-f="momoRsi"></div>
+      <div><label>급등 추종: 손절 %</label><input type="number" step="0.5" data-f="momoStop"></div>
+      <div><label>급등 추종: 최고가에서 몇 % 내려오면 팔기</label><input type="number" step="1" data-f="momoTrail"></div>
       <div><label>피보 눌림: 최근 몇 시간 파동으로 볼지(0=끔)</label><input type="number" step="24" data-f="fibLook"></div>
       <div><label>피보 눌림 구간 시작(예: 0.382)</label><input type="number" step="0.001" data-f="fibMin"></div>
       <div><label>피보 눌림 구간 끝(예: 0.618)</label><input type="number" step="0.001" data-f="fibMax"></div>
@@ -128,6 +132,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
     <label class="chk"><input type="checkbox" data-f="useSma5D"> 5일 평균선 위 + 상승 중일 때만</label>
     <label class="chk"><input type="checkbox" data-f="limitEntry"> 지정가 매수 (돌파 후 다시 내려올 때만 체결)</label>
+    <label class="chk"><input type="checkbox" data-f="useMomo"> 급등 추종 신호 (거래대금 급증 + 상승 힘)</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">공통 필터: 가격 &gt; VWAP, EMA9 &gt; EMA20, RSI ≤ 과열 기준</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
@@ -161,6 +166,10 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>4시간 과열 제외: 4시간 평균선보다 몇 % 넘게 위면 빼기(0=끔)</label><input type="number" step="0.5" data-f="maxH4Gap"></div>
       <div><label>거래량 식는 중 제외: 최근 6시간 거래량 비율 최소(0=끔)</label><input type="number" step="0.1" data-f="minVolTrend"></div>
       <div><label>지정가 여유: 신호봉 고가보다 몇 % 위에 걸지</label><input type="number" step="0.1" data-f="limitBuffer"></div>
+      <div><label>급등 추종: 거래대금 7일 평균의 몇 배↑</label><input type="number" step="0.5" data-f="momoVol"></div>
+      <div><label>급등 추종: RSI 이상</label><input type="number" step="1" data-f="momoRsi"></div>
+      <div><label>급등 추종: 손절 %</label><input type="number" step="0.5" data-f="momoStop"></div>
+      <div><label>급등 추종: 최고가에서 몇 % 내려오면 팔기</label><input type="number" step="1" data-f="momoTrail"></div>
       <div><label>피보 눌림: 최근 몇 시간 파동으로 볼지(0=끔)</label><input type="number" step="24" data-f="fibLook"></div>
       <div><label>피보 눌림 구간 시작(예: 0.382)</label><input type="number" step="0.001" data-f="fibMin"></div>
       <div><label>피보 눌림 구간 끝(예: 0.618)</label><input type="number" step="0.001" data-f="fibMax"></div>
@@ -189,6 +198,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
     <label class="chk"><input type="checkbox" data-f="useSma5D"> 5일 평균선 위 + 상승 중일 때만</label>
     <label class="chk"><input type="checkbox" data-f="limitEntry"> 지정가 매수 (돌파 후 다시 내려올 때만 체결)</label>
+    <label class="chk"><input type="checkbox" data-f="useMomo"> 급등 추종 신호 (거래대금 급증 + 상승 힘)</label>
     <label class="chk"><input type="checkbox" data-f="skipEvening"> (예전 설정) 저녁 6시~자정 신호 제외</label>
     <p class="note">한 봉에서 손절과 목표가 둘 다 닿으면 손절로 계산해요(보수적). 최대 보유 시간이 지나면 그 봉 종가에 청산해요.</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
@@ -292,7 +302,7 @@ function renderDay(res){
    (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
    <div class="kv"><span>종가</span><span>${num(r.close)}</span><span>VWAP</span><span>${num(r.vwap)} (${pct(r.vwapDist)})</span><span>거래량</span><span>${r.rvol ? r.rvol.toFixed(1) + "배" : "-"}</span><span>RSI</span><span>${r.rsi != null ? r.rsi.toFixed(0) : "-"}</span>
    ${r.amount ? `<span>매수 금액</span><span><b>${Math.round(r.amount).toLocaleString("ko-KR")}원</b></span>` : ""}<span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span></div>
-   <p class="note" style="margin:6px 0 0">${r.breakEntry && r.status ? (r.limitEntry ? `지정가 매수: 신호봉 고가 <b>${num(r.entry)}</b>를 뚫으면 <b>${num(r.entry * (1 + (res.params.limitBuffer || 0) / 100))}</b>에 지정가를 걸어요 (${res.params.limitWait}시간 안에 안 사지면 취소). 손절은 꼭 체결되게 걸어요.` : `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)`) : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
+   <p class="note" style="margin:6px 0 0">${r.momo ? `급등 추종: 신호봉 고가 <b>${num(r.entry)}</b>를 뚫으면 <b>${num(r.entry * (1 + (res.params.limitBuffer || 0) / 100))}</b>에 지정가. 손절은 매수가 -${res.params.momoStop}%, 목표 없이 <b>최고가에서 ${r.momoTrail}% 내려오면</b> 팔아요.` : ""}${r.momo ? "" : r.breakEntry && r.status ? (r.limitEntry ? `지정가 매수: 신호봉 고가 <b>${num(r.entry)}</b>를 뚫으면 <b>${num(r.entry * (1 + (res.params.limitBuffer || 0) / 100))}</b>에 지정가를 걸어요 (${res.params.limitWait}시간 안에 안 사지면 취소). 손절은 꼭 체결되게 걸어요.` : `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)`) : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
 }
 
 // ── 백테스트 ──

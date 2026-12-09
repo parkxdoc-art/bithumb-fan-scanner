@@ -47,6 +47,13 @@ DEFAULTS = dict(
     fibMax=0.618,     # 이 비율까지만 (예: 0.382~0.618 구간에서만 매수)
     fibTarget=0,      # 목표가를 최근 몇 봉 고점(피보 1.0)으로 (0이면 끔, 손절폭 1.5배 그대로)
     useSma5D=False,   # True: 5일 평균선(1시간봉 120개) 위에 있고 그 선이 오르는 중일 때만
+    useMomo=False,    # 급등 추종 신호: 거래대금 급증 + 상승 힘 (30% 급등 분석에서 찾은 조합)
+    momoVol=2.0,      # 24시간 거래대금 ÷ 7일 평균 이 배수 이상
+    momoRsi=60.0,     # RSI 이 이상
+    momoTrend=1.0,    # EMA20이 EMA50보다 이 % 이상 위 (정배열)
+    momoStop=5.0,     # 급등 추종 손절: 매수가 아래 이 %
+    momoTrail=8.0,    # 급등 추종 익절: 최고가에서 이 % 내려오면 팔기 (추적 손절)
+    momoMaxBars=72,   # 급등 추종 최대 보유 시간
     maxDGap=10.0,     # 코인 일봉이 EMA20보다 이 % 넘게 위면 제외 (과열, 0이면 끔). 1년: +505,071 → +575,977원, 낙폭 89,886 → 56,497원, 앞뒤 절반 모두 개선
     maxH4Gap=0.0,     # 코인이 4시간 평균선(1시간봉 EMA80)보다 이 % 넘게 위면 제외 (0이면 끔)
     minVolTrend=0.5,  # 최근 6시간 거래량 ÷ 하루 평균(6시간 기준)이 이보다 작으면 제외 (0이면 끔). 1년: 낙폭 90,693 → 60,325원, 앞뒤 절반 모두 개선
@@ -305,6 +312,11 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
             cache[key] = (vw, ef, es, e80, s5, at, rs, va, fs, fev)
 
     sig = [None] * n
+    e50 = ema(cl, 50)
+    pv = [0.0]
+    for x in vo:
+        pv.append(pv[-1] + x)
+    momo_prev = False
     blk = gap_block(cs)
     last_imp = -10 ** 9
     warm = max(p["emaSlow"], p["atrLen"], p["rsiLen"], p["rvolLen"]) + 1
@@ -313,6 +325,16 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
             last_imp = i
         if i < warm or blk[i] or at[i] is None or rs[i] is None or va[i] is None:
             continue
+        if p["useMomo"] and i >= 168:
+            mv = (pv[i + 1] - pv[i - 23]) / ((pv[i + 1] - pv[i - 167]) / 7) if pv[i + 1] > pv[i - 167] else 0
+            cond = mv >= p["momoVol"] and rs[i] >= p["momoRsi"] and e50[i] and (es[i] / e50[i] - 1) * 100 >= p["momoTrend"]
+            fresh = cond and not momo_prev
+            momo_prev = cond
+            if fresh:
+                da = cs[i]["ts"] + timedelta(minutes=p["tf"])
+                if not ((p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"])):
+                    sig[i] = "급등추종"
+                    continue
         if (cs[i]["ts"].hour - p["vwapHour"]) % 24 < p["vwapWarm"]:
             continue
         if not (cl[i] > vw[i] and ef[i] > es[i] and rs[i] <= p["rsiMax"]):
@@ -424,7 +446,8 @@ def simulate(cs, sig, at, p, market, name):
             continue
         if not p.get("limitEntry"):
             entry *= (1 + slip)
-        stop = stop_price(cs, i, at, p, entry)
+        momo = sig[i] == "급등추종"
+        stop = entry * (1 - p["momoStop"] / 100) if momo else stop_price(cs, i, at, p, entry)
         risk = entry - stop
         if risk <= 0 or risk / entry * 100 < p["minStopPct"]:
             i += 1
@@ -437,39 +460,54 @@ def simulate(cs, sig, at, p, market, name):
         target2 = entry + risk * p["rr2"]
         part = p["partPct"] / 100 if 0 < p["partPct"] < 100 else 1.0
         raw0 = entry if p.get("limitEntry") else entry / (1 + slip)
-        cur, legs, rem, hit1 = stop, [], 1.0, False
-        limit = e + p["maxBars"]
-        j = e
-        while j < n and j < limit and rem > 1e-9:
-            b = cs[j]
-            if p["flatHour"] and j > e and cs[j]["ts"].hour == p["flatHour"]:
-                legs.append((rem, b["o"], "밤정리"))
-                rem = 0
-                break
-            if b["l"] <= cur:
-                legs.append((rem, min(cur, b["o"]), "손절" if cur < entry * 0.9999 else "본전"))
-                rem = 0
-                break
-            if not hit1 and b["h"] >= target:
-                hit1 = True
-                legs.append((part, max(target, b["o"]), "익절"))
-                rem -= part
-                if rem <= 1e-9:
+        if momo:
+            legs, rem, peak, j = [], 1.0, entry, e
+            limit = e + p["momoMaxBars"]
+            while j < n and j < limit:
+                b = cs[j]
+                lvl = max(stop, peak * (1 - p["momoTrail"] / 100))
+                if b["l"] <= lvl:
+                    kind = "손절" if lvl <= stop * 1.0001 else ("추적익절" if lvl > entry else "추적손절")
+                    legs.append((1.0, min(lvl, b["o"]), kind))
+                    rem = 0
                     break
-                if rem > 1e-9:
-                    cur = max(cur, entry)
-                    limit = e + max(p["maxBars"], p["maxBars2"])
-                    if b["h"] >= target2:
-                        legs.append((rem, max(target2, b["o"]), "익절2"))
-                        rem = 0
+                peak = max(peak, b["h"])
+                j += 1
+            target = peak
+        else:
+            cur, legs, rem, hit1 = stop, [], 1.0, False
+            limit = e + p["maxBars"]
+            j = e
+            while j < n and j < limit and rem > 1e-9:
+                b = cs[j]
+                if p["flatHour"] and j > e and cs[j]["ts"].hour == p["flatHour"]:
+                    legs.append((rem, b["o"], "밤정리"))
+                    rem = 0
+                    break
+                if b["l"] <= cur:
+                    legs.append((rem, min(cur, b["o"]), "손절" if cur < entry * 0.9999 else "본전"))
+                    rem = 0
+                    break
+                if not hit1 and b["h"] >= target:
+                    hit1 = True
+                    legs.append((part, max(target, b["o"]), "익절"))
+                    rem -= part
+                    if rem <= 1e-9:
                         break
-            elif hit1 and b["h"] >= target2:
-                legs.append((rem, max(target2, b["o"]), "익절2"))
-                rem = 0
-                break
-            if p["beAt"] > 0 and b["h"] >= raw0 + risk * p["beAt"]:
-                cur = max(cur, entry)              # 다음 봉부터 본전 손절
-            j += 1
+                    if rem > 1e-9:
+                        cur = max(cur, entry)
+                        limit = e + max(p["maxBars"], p["maxBars2"])
+                        if b["h"] >= target2:
+                            legs.append((rem, max(target2, b["o"]), "익절2"))
+                            rem = 0
+                            break
+                elif hit1 and b["h"] >= target2:
+                    legs.append((rem, max(target2, b["o"]), "익절2"))
+                    rem = 0
+                    break
+                if p["beAt"] > 0 and b["h"] >= raw0 + risk * p["beAt"]:
+                    cur = max(cur, entry)              # 다음 봉부터 본전 손절
+                j += 1
         if rem > 1e-9:
             if j >= n:
                 break               # 데이터 끝: 결과 미확정 매매는 제외
@@ -646,11 +684,14 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("참고: 시장가로 돌파 순간 매수", dict(limitEntry=False)),
-    ("참고: 지정가 여유 없이 (되돌림 기다리기)", dict(limitBuffer=0.0)),
-    ("참고: 손절 슬리피지 0.15%", dict(slipPct=0.15)),
+    ("급등추종만 (추적 8%)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False)),
+    ("급등추종만 (추적 5%)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoTrail=5.0)),
+    ("급등추종만 (추적 12%)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoTrail=12.0)),
+    ("급등추종만 (거래대금 3배↑)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoVol=3.0)),
+    ("급등추종만 (RSI 조건 없이)", dict(useMomo=True, useBreak=False, useFan=False, useVwap=False, momoRsi=0.0)),
+    ("지금 설정 + 급등추종 (추적 8%)", dict(useMomo=True)),
 ]
-SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
+SIGNAL_KEYS = ("useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
 
 def size_trade(t, gap, p):
@@ -888,7 +929,8 @@ def scan(body=None, progress=lambda d, t, m: None):
         c, vw, at = cs[last]["c"], ind["vwap"][last], ind["atr"][last]
         si = hit[-1] if hit else last
         entry = cs[si]["h"] if (hit and p["breakEntry"]) else c   # 돌파 진입이면 신호봉 고가가 매수 기준가
-        stop = stop_price(cs, si, ind["atr"], p, entry) if at else None
+        momo = bool(hit) and sig[si] == "급등추종"
+        stop = entry * (1 - p["momoStop"] / 100) if momo else (stop_price(cs, si, ind["atr"], p, entry) if at else None)
         risk = entry - stop if stop is not None else None
         ok = risk is not None and risk > 0
         return dict(market=m, symbol=m[4:], name=names.get(m, m), status=sig[si] if hit else None,
@@ -896,7 +938,8 @@ def scan(body=None, progress=lambda d, t, m: None):
                     vwap=vw, vwapDist=(c - vw) / vw * 100 if vw else None,
                     rvol=(cs[last]["v"] / ind["va"][last]) if ind["va"][last] else None,
                     rsi=ind["rsi"][last], atr=at, entry=entry, breakEntry=p["breakEntry"], limitEntry=p["limitEntry"],
-                    stop=stop if ok else None, target=entry + risk * p["rr"] if ok else None,
+                    stop=stop if ok else None, target=(None if momo else entry + risk * p["rr"]) if ok else None,
+                    momo=momo, momoTrail=p["momoTrail"],
                     value24h=val.get(m, 0), amount=amount_now if hit else None)
 
     rows, errors, done = [], 0, 0
