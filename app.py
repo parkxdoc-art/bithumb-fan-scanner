@@ -103,7 +103,7 @@ def settings_line(p, coins=None, data_from=None):
             f" · 손절 {'봉저점-ATR×' + str(p.get('stopAtr', 0)) if p.get('barStop') else 'ATR×' + str(p.get('atrMult'))} · 돌파진입 {on('breakEntry')}"
             f" · 저녁제외 {on('skipEvening')} · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}%"
             f" · 신호 돌파 {on('useBreak')}/빗각 {on('useFan')}/VWAP {on('useVwap')} · BTC필터 {on('useBtc1h')}"
-            f" · 동시보유 {p.get('maxOpen') or '제한없음'}"
+            f" · 좋은차트 {int(p.get('investBig') or 0):,}원(BTC1시간 EMA+{p.get('bigBtcGap')}%) · 총투자금 {int(p.get('capital') or 0):,}원 · 동시보유 {p.get('maxOpen') or '제한없음'}"
             f" · VWAP 시작 후 {p.get('vwapWarm')}시간 쉼 · 24h 변동폭 {p.get('minRange24')}% 이상 · BTC일봉필터 {on('useBtcD')} · 코인일봉필터 {on('useCoinD')}"
             f" · 실제 검사 코인 {coins}개 · 매매 가능 시작 {data_from}"]
 
@@ -146,17 +146,17 @@ def csv_out(kind):
                       r["breaks"], round(r["value24h"])] for r in res.get("rows", [])], "swing_scan.csv")
     if kind == "day":
         return _csv(["검색시각", "신호", "신호봉", "코인", "심볼", "종가", "VWAP", "VWAP거리%", "거래량배수",
-                     "RSI", "ATR", "손절가", "목표가"],
+                     "RSI", "ATR", "매수금액", "손절가", "목표가"],
                     [[res.get("time"), r["status"] or "관망", r["signalTime"] or "", r["name"], r["symbol"],
                       r["close"], r["vwap"], _r(r["vwapDist"]), _r(r["rvol"]), _r(r["rsi"], 1), r["atr"],
-                      r["stop"], r["target"]] for r in res.get("rows", [])], "day_scan.csv")
+                      r.get("amount") or "", r["stop"], r["target"]] for r in res.get("rows", [])], "day_scan.csv")
     if kind == "bt":
         yn = lambda v: "" if v is None else ("상승" if v else "하락")
         return _csv(["코인", "신호", "신호봉", "진입시각", "청산시각", "진입가", "손절가", "목표가", "청산가",
                      "결과", "보유봉", "수익률%", "손익(원)", "수수료빼기전(원)", "R", "비용전R",
                      "BTC일봉", "BTC일봉EMA거리%", "BTC1시간", "BTC1시간EMA거리%", "코인일봉", "코인일봉EMA거리%",
                      "코인4시간", "코인4시간EMA거리%", "거래량배수", "RSI", "VWAP거리%", "EMA9-20거리%",
-                     "ATR%", "손절폭%", "빗각이탈횟수", "빗각거리%", "24h등락%", "24h변동폭%", "신호시각(시)", "보유중최고R", "보유중최저R", "청산후24봉최고R", "청산후24봉최저R"],
+                     "ATR%", "손절폭%", "빗각이탈횟수", "빗각거리%", "24h등락%", "24h변동폭%", "신호시각(시)", "보유중최고R", "보유중최저R", "청산후24봉최고R", "청산후24봉최저R", "투자금(원)", "좋은차트"],
                     [[t["name"], t["setup"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"],
                       t["stop"], t["target"], t["exit"], t["why"], t["bars"], _r(t["pct"], 3), round(t.get("won", 0)), round(t.get("grossWon", 0)),
                       _r(t["r"]), _r(t.get("grossR")),
@@ -165,7 +165,8 @@ def csv_out(kind):
                       _r(t.get("rvol")), _r(t.get("rsi"), 1), _r(t.get("vwapGap")), _r(t.get("emaGap"), 3),
                       _r(t.get("atrPct"), 3), _r(t.get("stopPct")), t.get("fanBreaks", ""), _r(t.get("fanGap")),
                       _r(t.get("chg24h")), _r(t.get("range24h")), t.get("hour", ""),
-                      _r(t.get("mfe")), _r(t.get("mae")), _r(t.get("aftHi")), _r(t.get("aftLo"))]
+                      _r(t.get("mfe")), _r(t.get("mae")), _r(t.get("aftHi")), _r(t.get("aftLo")),
+                      round(t.get("amount", 0)), "예" if t.get("big") else ""]
                      for t in res.get("trades", [])], "backtest_trades.csv",
                     settings_line(res.get("params"), res.get("coins"), res.get("dataFrom")))
     return jsonify(ok=False), 404

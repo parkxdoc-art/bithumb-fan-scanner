@@ -40,7 +40,10 @@ DEFAULTS = dict(
     rr=1.5,           # 손익비 목표 (백테스트 비교 결과 2.0보다 나음)
     maxBars=16,       # 최대 보유 봉 수 (16 = 4시간)
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
-    invest=100000,    # 매매 한 번에 넣는 금액(원) - 결과를 원으로 보여주는 기준
+    invest=500000,    # 매매 한 번에 넣는 금액(원)
+    investBig=1000000,  # 좋은 차트일 때 넣는 금액(원)
+    bigBtcGap=1.5,    # 좋은 차트 기준: 비트코인 1시간봉 종가가 EMA20보다 이 %만큼 위 (0이면 끔)
+    capital=3000000,  # 총 투자금(원). 들고 있는 돈 합이 이걸 넘으면 새 매매 안 함 (0이면 제한 없음)
     feePct=0.04,      # 수수료(%) 매수·매도 각각
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
@@ -489,8 +492,45 @@ def _pool(p, progress):
 EXIT_VARIANTS = [
     ("손절 여유 0.5", dict(stopAtr=0.5)),
     ("손절 여유 0.6", dict(stopAtr=0.6)),
-    ("손절 여유 0.8", dict(stopAtr=0.8)),
 ]
+
+
+def size_trade(t, gap, p):
+    """좋은 차트(비트코인 1시간 강세)면 큰 금액, 아니면 기본 금액. 손익(원)을 금액에 맞게 다시 계산"""
+    big = p["bigBtcGap"] > 0 and gap is not None and gap >= p["bigBtcGap"] and p["investBig"] > p["invest"]
+    amt = p["investBig"] if big else p["invest"]
+    t["btcGap"] = gap
+    t["big"] = big
+    return resize(t, amt, p)
+
+
+def resize(t, amt, p):
+    if "won1" not in t:
+        t["won1"] = t["won"] / p["invest"]
+        t["gross1"] = t["grossWon"] / p["invest"]
+    t["amount"] = amt
+    t["won"] = t["won1"] * amt
+    t["grossWon"] = t["gross1"] * amt
+    return t
+
+
+def cap_cash(trades, capital, p, rank=None):
+    """총 투자금 한도: 진입 순서대로, 남은 돈이 있을 때만 매매. 큰 금액이 안 들어가면 기본 금액으로 줄여서 매매"""
+    if not capital:
+        return list(trades)
+    rank = rank or {}
+    out, opened = [], []          # (청산 시각, 금액)
+    for t in sorted(trades, key=lambda t: (t["entryTime"], -rank.get(t["market"], 0))):
+        opened = [x for x in opened if x[0] > t["entryTime"]]
+        free = capital - sum(a for _, a in opened)
+        want = t.get("amount", p["invest"])
+        if want > free and free >= p["invest"]:
+            t = resize(dict(t), p["invest"], p)
+            want = p["invest"]
+        if want <= free:
+            out.append(t)
+            opened.append((t["exitTime"], want))
+    return out
 
 
 def cap_open(trades, k, rank=None):
@@ -537,11 +577,16 @@ def backtest(body=None, progress=lambda d, t, m: None):
         sig, ind = signals(cs, p, btc_ok, d_at, btc_d)
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
+        def gap_at(i):
+            v = btc_h1(cs[i]["ts"] + timedelta(minutes=tf))
+            return v[1] if v else None
         tr = simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
+        for t in tr:
+            size_trade(t, gap_at(t["si"]), p)
         for vn, ov in EXIT_VARIANTS:
             vt = simulate(cs, sig, ind["atr"], {**p, **ov}, m, "")
             for t in vt:
-                t.pop("si", None)
+                size_trade(t, gap_at(t.pop("si")), p)
             var.setdefault(vn, []).extend(vt)
         if tr:
             try:
@@ -564,9 +609,12 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 errors += 1
             progress(done, len(pool), "과거 데이터로 매매 재현 중")
 
+    raw = list(trades)
     if p["maxOpen"]:
         trades = cap_open(trades, p["maxOpen"], val)
         var = {k: cap_open(v, p["maxOpen"], val) for k, v in var.items()}
+    trades = cap_cash(trades, p["capital"], p, val)
+    var = {k: cap_cash(v, p["capital"], p, val) for k, v in var.items()}
     by_setup = {k: summarize([t for t in trades if t["setup"] == k]) for k in ("돌파", "빗각눌림", "VWAP지지")}
     coins = {}
     for t in trades:
@@ -583,9 +631,14 @@ def backtest(body=None, progress=lambda d, t, m: None):
                     firstWon=sum(t["won"] for t in ts if t["entryTime"] < mid),
                     secondWon=sum(t["won"] for t in ts if t["entryTime"] >= mid))
     exit_cmp = [vrow("지금 설정", trades)] + [vrow(vn, var.get(vn, [])) for vn, _ in EXIT_VARIANTS]
-    if not p["maxOpen"]:
-        exit_cmp += [vrow(f"동시 보유 최대 {k}개 (넣는 돈 {k * p['invest'] / 10000:,.0f}만 원)", cap_open(trades, k, val))
-                     for k in (3, 5, 10)]
+    flat = [resize(dict(t), p["invest"], p) for t in raw]
+    man = lambda w: f"{w / 10000:,.0f}만"
+    exit_cmp += [
+        vrow(f"돈 제한 없음 · 항상 {man(p['invest'])}", flat),
+        vrow(f"총 {man(p['capital'])} 한도 · 항상 {man(p['invest'])}", cap_cash(flat, p["capital"], p, val)),
+        vrow(f"총 {man(p['capital'])} 한도 · 좋은 차트 {man(p['investBig'])}",
+             cap_cash([dict(t) for t in raw], p["capital"], p, val)),
+    ]
     return dict(exitCompare=exit_cmp, time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
                 dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
                 seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
@@ -604,6 +657,12 @@ def scan(body=None, progress=lambda d, t, m: None):
     except Exception:
         btc_d = lambda t: None
     now_ok = btc_ok(btc[-1]["ts"] + timedelta(hours=1)) if btc else False
+    btc_gap_now = None
+    if len(btc) > 21:
+        e20 = ema([x["c"] for x in btc], 20)
+        btc_gap_now = (btc[-1]["c"] - e20[-1]) / e20[-1] * 100     # 마감된 마지막 1시간봉 기준
+    big_now = p["bigBtcGap"] > 0 and btc_gap_now is not None and btc_gap_now >= p["bigBtcGap"]
+    amount_now = p["investBig"] if big_now else p["invest"]
     if not p["useBtc1h"]:
         btc_ok = lambda t: True
 
@@ -627,7 +686,7 @@ def scan(body=None, progress=lambda d, t, m: None):
                     rvol=(cs[last]["v"] / ind["va"][last]) if ind["va"][last] else None,
                     rsi=ind["rsi"][last], atr=at, entry=entry, breakEntry=p["breakEntry"],
                     stop=stop if ok else None, target=entry + risk * p["rr"] if ok else None,
-                    value24h=val.get(m, 0))
+                    value24h=val.get(m, 0), amount=amount_now if hit else None)
 
     rows, errors, done = [], 0, 0
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -644,5 +703,5 @@ def scan(body=None, progress=lambda d, t, m: None):
     order = {"돌파": 0, "빗각눌림": 1, "VWAP지지": 2}
     rows.sort(key=lambda r: (order.get(r["status"], 9), -(r["value24h"] or 0)))
     btcd = btc_d(datetime.now(scanner.KST).replace(tzinfo=None)) if btc_d else None
-    return dict(time=scanner.now_kst(), btc1hUp=now_ok, btcDUp=bool(btcd and btcd[0]), params=p, scanned=len(pool),
+    return dict(time=scanner.now_kst(), btc1hUp=now_ok, btcGap=btc_gap_now, bigNow=big_now, btcDUp=bool(btcd and btcd[0]), params=p, scanned=len(pool),
                 errors=errors, seconds=round(time.time() - t0), rows=rows)

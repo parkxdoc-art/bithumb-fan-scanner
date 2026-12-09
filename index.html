@@ -99,7 +99,9 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
       <div><label>24시간 최소 변동폭(%)</label><input type="number" step="0.5" data-f="minRange24"></div>
       <div><label>손절 여유(봉 저점 아래 ATR ×)</label><input type="number" step="0.1" data-f="stopAtr"></div>
-      <div><label>동시 보유 최대 코인 수(0=제한 없음)</label><input type="number" data-f="maxOpen"></div>
+      <div><label>한 번에 넣는 금액(원)</label><input type="number" step="10000" data-f="invest"></div>
+      <div><label>좋은 차트일 때 금액(원)</label><input type="number" step="10000" data-f="investBig"></div>
+      <div><label>좋은 차트 기준: 비트코인 1시간 EMA 위(%)</label><input type="number" step="0.1" data-f="bigBtcGap"></div>
     </div>
     <label class="chk"><input type="checkbox" data-f="useBtc1h"> 비트코인 1시간봉 필터</label>
     <label class="chk"><input type="checkbox" data-f="useBtcD"> 비트코인 일봉 상승일 때만</label>
@@ -134,6 +136,9 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>최대 보유(봉 개수)</label><input type="number" data-f="maxBars"></div>
       <div><label>거래량 폭발 배수</label><input type="number" step="0.1" data-f="rvolMin"></div>
       <div><label>한 번에 넣는 금액(원)</label><input type="number" step="10000" data-f="invest"></div>
+      <div><label>좋은 차트일 때 금액(원)</label><input type="number" step="10000" data-f="investBig"></div>
+      <div><label>좋은 차트 기준: 비트코인 1시간 EMA 위(%)</label><input type="number" step="0.1" data-f="bigBtcGap"></div>
+      <div><label>총 투자금(원, 0=제한 없음)</label><input type="number" step="100000" data-f="capital"></div>
       <div><label>수수료 편도(%)</label><input type="number" step="0.01" data-f="feePct"></div>
       <div><label>슬리피지 편도(%)</label><input type="number" step="0.01" data-f="slipPct"></div>
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
@@ -225,12 +230,13 @@ function renderDay(res){
   const rows = res.rows || [], sig = rows.filter(r => r.status);
   const sel = view.day === "전체" ? rows : sig;
   out.innerHTML = `<div class="card row"><b>비트코인 일봉 · 1시간봉</b><span><span class="pill p-${res.btcDUp ? "상승" : "약세"}">일봉 ${res.btcDUp ? "상승" : "약세"}</span> <span class="pill p-${res.btc1hUp ? "상승" : "약세"}">1시간 ${res.btc1hUp ? "상승" : "약세"}</span></span></div>
+   <div class="card note">비트코인 1시간봉이 EMA20보다 <b>${res.btcGap != null ? res.btcGap.toFixed(2) + "%" : "-"}</b> ${res.btcGap != null && res.btcGap < 0 ? "아래" : "위"} · 지금 신호가 나오면 <b>${Math.round(res.bigNow ? res.params.investBig : res.params.invest).toLocaleString("ko-KR")}원</b> 매수 ${res.bigNow ? "(좋은 차트)" : `(기본 금액 · ${res.params.bigBtcGap}% 이상이면 ${Math.round(res.params.investBig).toLocaleString("ko-KR")}원)`}<br>총 투자금 ${Math.round(res.params.capital).toLocaleString("ko-KR")}원 안에서만 사요. 이미 들고 있는 금액을 빼고 남은 돈이 모자라면 사지 마세요.</div>
    <div class="card"><b>${esc(res.time)} 결과</b><div class="note">거래대금 상위 ${res.scanned}개 검사 · ${res.seconds}초${!res.btc1hUp && res.params.useBtc1h ? " · 비트코인 1시간봉 약세라 신호가 거의 안 나와요" : ""}</div>
    ${tabs("day", [["신호", sig.length], ["전체", rows.length]])}
    <a class="btn2" href="/api/csv/day">결과 CSV 저장</a></div>` +
    (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
    <div class="kv"><span>종가</span><span>${num(r.close)}</span><span>VWAP</span><span>${num(r.vwap)} (${pct(r.vwapDist)})</span><span>거래량</span><span>${r.rvol ? r.rvol.toFixed(1) + "배" : "-"}</span><span>RSI</span><span>${r.rsi != null ? r.rsi.toFixed(0) : "-"}</span>
-   <span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span></div>
+   ${r.amount ? `<span>매수 금액</span><span><b>${Math.round(r.amount).toLocaleString("ko-KR")}원</b></span>` : ""}<span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span></div>
    <p class="note" style="margin:6px 0 0">${r.breakEntry && r.status ? `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)` : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
 }
 
@@ -261,7 +267,7 @@ function renderBt(res){
   let body = "";
   if (view.bt === "요약") {
     body = sumCard("전체 결과", s) + exitCard(res) + Object.entries(res.bySetup).map(([k, v]) => sumCard(k, v)).join("") +
-      `<div class="card note"><b style="color:var(--ink)">읽는 법</b><br>매번 <b>${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원</b>씩 샀다고 가정한 결과예요.<br>"수수료 빼기 전"이 플러스인데 "총 손익"이 마이너스면, 신호는 괜찮은데 비용에 먹히고 있다는 뜻이에요.<br>매매가 30번보다 적으면 우연일 수 있어요.</div>`;
+      `<div class="card note"><b style="color:var(--ink)">읽는 법</b><br>기본 <b>${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원</b>, 비트코인 1시간봉이 강할 때 <b>${Math.round(p.investBig || 0).toLocaleString("ko-KR")}원</b>씩 샀다고 가정한 결과예요. 총 투자금 ${p.capital ? Math.round(p.capital).toLocaleString("ko-KR") + "원" : "제한 없음"} 안에서만 샀어요.<br>"수수료 빼기 전"이 플러스인데 "총 손익"이 마이너스면, 신호는 괜찮은데 비용에 먹히고 있다는 뜻이에요.<br>매매가 30번보다 적으면 우연일 수 있어요.</div>`;
   } else if (view.bt === "코인별") {
     body = `<div class="card scroll"><table><tr><th>코인</th><th>매매</th><th>이긴 비율</th><th>총 손익</th></tr>${res.byCoin.map(c => `<tr><td>${esc(c.name)}</td><td>${c.trades}</td><td>${c.winRate.toFixed(0)}%</td><td class="${(c.totalWon ?? 0) >= 0 ? "up" : "dn"}">${wonFmt(c.totalWon)}</td></tr>`).join("")}</table></div>`;
   } else {
@@ -271,7 +277,7 @@ function renderBt(res){
       (res.trades.length > 150 ? `<div class="note" style="text-align:center">최근 150건만 보여요. 전체는 CSV로 받으세요.</div>` : "")
       : `<div class="card empty">매매가 없었어요.</div>`;
   }
-  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note"><b>${p.tf || 15}분봉</b> · 최근 <b>${p.days}일</b> · 거래대금 상위 <b>${p.topN}개</b> · 목표 <b>${p.rr}R</b> · 최대 보유 <b>${p.maxBars}봉</b> · 손절 ${p.barStop ? "봉 저점" : "ATR×" + p.atrMult} · 돌파 진입 ${p.breakEntry ? "켬" : "끔"} · 저녁 제외 ${p.skipEvening ? "켬" : "끔"} · 한 번 ${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원 · 수수료 편도 ${p.feePct}% · ${res.seconds}초<br>실제 검사 코인 <b>${res.coins}개</b> (24h 거래대금 ${p.minValue / 1e8}억 이상) · 매매 가능 시작 <b>${esc(res.dataFrom || "-")}</b></div>
+  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note"><b>${p.tf || 15}분봉</b> · 최근 <b>${p.days}일</b> · 거래대금 상위 <b>${p.topN}개</b> · 목표 <b>${p.rr}R</b> · 최대 보유 <b>${p.maxBars}봉</b> · 손절 ${p.barStop ? "봉 저점" : "ATR×" + p.atrMult} · 돌파 진입 ${p.breakEntry ? "켬" : "끔"} · 저녁 제외 ${p.skipEvening ? "켬" : "끔"} · 한 번 ${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원 (좋은 차트 ${Math.round(p.investBig || 0).toLocaleString("ko-KR")}원) · 총 투자금 ${p.capital ? Math.round(p.capital).toLocaleString("ko-KR") + "원" : "제한 없음"} · 수수료 편도 ${p.feePct}% · ${res.seconds}초<br>실제 검사 코인 <b>${res.coins}개</b> (24h 거래대금 ${p.minValue / 1e8}억 이상) · 매매 가능 시작 <b>${esc(res.dataFrom || "-")}</b></div>
    ${tabs("bt", [["요약"], ["코인별", res.byCoin.length], ["매매 기록", res.trades.length]])}
    <a class="btn2" href="/api/csv/bt">매매 기록 CSV 저장</a></div>` + body;
 }
