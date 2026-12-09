@@ -49,7 +49,7 @@ DEFAULTS = dict(
     useSma5D=False,   # True: 5일 평균선(1시간봉 120개) 위에 있고 그 선이 오르는 중일 때만
     maxDGap=10.0,     # 코인 일봉이 EMA20보다 이 % 넘게 위면 제외 (과열, 0이면 끔). 1년: +505,071 → +575,977원, 낙폭 89,886 → 56,497원, 앞뒤 절반 모두 개선
     maxH4Gap=0.0,     # 코인이 4시간 평균선(1시간봉 EMA80)보다 이 % 넘게 위면 제외 (0이면 끔)
-    minVolTrend=0.0,  # 최근 6시간 거래량 ÷ 하루 평균(6시간 기준)이 이보다 작으면 제외 (거래량 식는 중, 0이면 끔)
+    minVolTrend=0.5,  # 최근 6시간 거래량 ÷ 하루 평균(6시간 기준)이 이보다 작으면 제외 (0이면 끔). 1년: 낙폭 90,693 → 60,325원, 앞뒤 절반 모두 개선
     maxRsBtc=5.0,     # 24시간 동안 비트코인보다 이 %p 넘게 더 오른 코인은 제외 (0이면 끔). 180일: 끔 +293,246 / 3%p +372,011 / 5%p +416,598원
     minBtcGap=1.0,    # 비트코인 1시간봉이 EMA20보다 이 %만큼 위일 때만 신호 (180일 300만 한도: 이긴 비율 54→67%, 뒤쪽 절반 -57,865 → +80,675원)
     bigBtcGap=1.5,    # 좋은 차트 기준: 비트코인 1시간봉 종가가 EMA20보다 이 %만큼 위 (0이면 끔)
@@ -628,13 +628,12 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("거래량 식음 제외 0.5", dict(minVolTrend=0.5)),
-    ("거래량 식음 제외 0.6", dict(minVolTrend=0.6)),
-    ("거래량 식음 제외 0.4", dict(minVolTrend=0.4)),
-    ("많이 매매형: 비트코인 강도 끔", dict(minBtcGap=0.0)),
-    ("많이 매매형 + 일봉 과열 5%", dict(minBtcGap=0.0, maxDGap=5.0)),
-    ("많이 매매형 + 거래량 식음 0.5", dict(minBtcGap=0.0, minVolTrend=0.5)),
-    ("많이 매매형 + 과열 5% + 거래량 0.5", dict(minBtcGap=0.0, maxDGap=5.0, minVolTrend=0.5)),
+    ("참고: 거래량 식음 제외 끔 (예전)", dict(minVolTrend=0.0)),
+    ("안정형 + 슬리피지 0.15% (실전 가정)", dict(slipPct=0.15)),
+    ("많이 매매형 (강도 끔 + 과열 5% + 거래량 0.5)", dict(minBtcGap=0.0, maxDGap=5.0)),
+    ("많이 매매형 + 슬리피지 0.15%", dict(minBtcGap=0.0, maxDGap=5.0, slipPct=0.15)),
+    ("많이 매매형 + 과열 10%", dict(minBtcGap=0.0)),
+    ("많이 매매형 + 거래량 0.6", dict(minBtcGap=0.0, maxDGap=5.0, minVolTrend=0.6)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
