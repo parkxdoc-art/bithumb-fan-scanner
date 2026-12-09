@@ -628,22 +628,15 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0,
-                                     skipEvening=False, maxRsBtc=0.0)),
-    ("저녁 포함 (6~23시)", dict(hourTo=23, skipEvening=False)),
-    ("일봉 과열 제외 5%", dict(maxDGap=5.0)),
-    ("일봉 과열 제외 10%", dict(maxDGap=10.0)),
-    ("4시간 과열 제외 3%", dict(maxH4Gap=3.0)),
-    ("4시간 과열 제외 5%", dict(maxH4Gap=5.0)),
-    ("거래량 식는 중 제외 0.7", dict(minVolTrend=0.7)),
-    ("거래량 식는 중 제외 0.9", dict(minVolTrend=0.9)),
-    ("피보 눌림 0.382~0.618 (3일 파동)", dict(fibLook=72, fibMin=0.382, fibMax=0.618)),
-    ("피보 눌림 0.382~0.618 (10일 파동)", dict(fibLook=240, fibMin=0.382, fibMax=0.618)),
-    ("피보 눌림 0.5~0.786 (10일 파동)", dict(fibLook=240, fibMin=0.5, fibMax=0.786)),
-    ("피보 얕은 눌림 0~0.382 (10일 파동)", dict(fibLook=240, fibMin=0.0, fibMax=0.382)),
+    ("비트코인 강도 0.5%", dict(minBtcGap=0.5)),
+    ("비트코인 강도 끔", dict(minBtcGap=0.0)),
     ("목표가 = 10일 고점 (피보 1.0)", dict(fibTarget=240)),
     ("목표가 = 3일 고점 (피보 1.0)", dict(fibTarget=72)),
-    ("5일 평균선 위 + 상승 중", dict(useSma5D=True)),
+    ("일봉 과열 제외 10%", dict(maxDGap=10.0)),
+    ("강도 0.5% + 목표 10일 고점", dict(minBtcGap=0.5, fibTarget=240)),
+    ("강도 끔 + 목표 10일 고점", dict(minBtcGap=0.0, fibTarget=240)),
+    ("강도 끔 + 목표 10일 고점 + 일봉 과열 10%", dict(minBtcGap=0.0, fibTarget=240, maxDGap=10.0)),
+    ("참고: 상위 60개 코인만", dict(poolCap=60)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
@@ -803,13 +796,18 @@ def backtest(body=None, progress=lambda d, t, m: None):
     for t in trades:
         k = t["signalTime"]
         t["breadth"] = up[k] / tot[k] * 100 if tot.get(k, 0) >= 10 else None
-    hour_tab = time_tables(var.get("분석용: 시간·요일·비트강도 제한 없음", []), btc1h, p, tf)
+    hour_tab = time_tables(var["분석용: 시간·요일·비트강도 제한 없음"], btc1h, p, tf) \
+        if "분석용: 시간·요일·비트강도 제한 없음" in var else ([], [])
     raw = list(trades)
     if p["maxOpen"]:
         trades = cap_open(trades, p["maxOpen"], val)
         var = {k: cap_open(v, p["maxOpen"], val) for k, v in var.items()}
-    trades = cap_cash(trades, p["capital"], p, val)
+    rank = {m: k for k, m in enumerate(pool)}
     vp = dict(EXIT_VARIANTS)
+    for k, ov in vp.items():
+        if ov.get("poolCap") and k in var:
+            var[k] = [t for t in var[k] if rank.get(t["market"], 0) < ov["poolCap"]]
+    trades = cap_cash(trades, p["capital"], p, val)
     var = {k: cap_cash(v, p["capital"], {**p, **vp.get(k, {})}, val) for k, v in var.items()}
     by_setup = {k: summarize([t for t in trades if t["setup"] == k]) for k in ("돌파", "빗각눌림", "VWAP지지")}
     coins = {}
