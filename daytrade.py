@@ -63,7 +63,7 @@ DEFAULTS = dict(
     maxOpen=0,        # 동시에 들고 있을 수 있는 최대 코인 수 (0이면 제한 없음). 넣는 돈 = 금액 × 이 숫자
     limitEntry=True,  # True: 지정가 매수 (하니엉아 실제 방식). 1년: 63번 +452,031원, 낙폭 34,961원. 돌파가 나온 뒤 그 가격(신호봉 고가)으로 다시 내려와야 체결, 매수 슬리피지 없음
     limitWait=3,
-    limitBuffer=0.0,  # 지정가를 신호봉 고가보다 이 % 위에 걸기 (돌파 순간 바로 체결되게, 가격 상한 역할)      # 지정가 주문을 몇 봉 동안 걸어둘지
+    limitBuffer=0.5,  # 지정가를 신호봉 고가보다 이 % 위에 걸기. 1년: +0 → +452,031 / +0.3·0.5 → 약 +610,000 / +1.0 → +638,277원
     beAt=0.0,         # 이만큼(R) 오르면 손절선을 매수가로 올림 (0이면 끔)
     partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
     rr2=3.0,          # 나머지 물량 목표(R)
@@ -647,10 +647,8 @@ def time_tables(ts, btc1h, p, tf):
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
     ("참고: 시장가로 돌파 순간 매수", dict(limitEntry=False)),
-    ("지정가 = 신호봉 고가 +0.3%", dict(limitBuffer=0.3)),
-    ("지정가 = 신호봉 고가 +0.5%", dict(limitBuffer=0.5)),
-    ("지정가 = 신호봉 고가 +1.0%", dict(limitBuffer=1.0)),
-    ("지정가 +0.5% + 손절 슬리피지 0.15%", dict(limitBuffer=0.5, slipPct=0.15)),
+    ("참고: 지정가 여유 없이 (되돌림 기다리기)", dict(limitBuffer=0.0)),
+    ("참고: 손절 슬리피지 0.15%", dict(slipPct=0.15)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
