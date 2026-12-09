@@ -128,6 +128,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
       <div><label>최소 손절폭(%)</label><input type="number" step="0.1" data-f="minStopPct"></div>
       <div><label>최대 보유(봉 개수)</label><input type="number" data-f="maxBars"></div>
       <div><label>거래량 폭발 배수</label><input type="number" step="0.1" data-f="rvolMin"></div>
+      <div><label>한 번에 넣는 금액(원)</label><input type="number" step="10000" data-f="invest"></div>
       <div><label>수수료 편도(%)</label><input type="number" step="0.01" data-f="feePct"></div>
       <div><label>슬리피지 편도(%)</label><input type="number" step="0.01" data-f="slipPct"></div>
       <div><label>VWAP 시작 후 쉬는 시간(시)</label><input type="number" data-f="vwapWarm"></div>
@@ -225,12 +226,14 @@ function renderDay(res){
 
 // ── 백테스트 ──
 function statBox(v, label, cls = ""){ return `<div class="stat"><b class="${cls}">${v}</b><span>${label}</span></div>`; }
+const wonFmt = v => v == null ? "-" : (v >= 0 ? "+" : "-") + Math.round(Math.abs(v)).toLocaleString("ko-KR") + "원";
 function sumCard(title, s){
   if (!s || !s.trades) return `<div class="card"><b>${esc(title)}</b><div class="empty">매매가 없었어요.</div></div>`;
+  const tw = s.totalWon ?? 0, aw = s.avgWon ?? 0;
   return `<div class="card"><b>${esc(title)}</b><div class="stats">
-   ${statBox(s.trades + "회", "매매 수")}${statBox(s.winRate.toFixed(0) + "%", "승률")}${statBox(rr(s.avgR), "평균 손익", s.avgR >= 0 ? "up" : "dn")}
-   ${statBox(rr(s.totalR), "누적 손익", s.totalR >= 0 ? "up" : "dn")}${statBox(s.pf == null ? "-" : s.pf.toFixed(2), "수익 팩터", s.pf >= 1 ? "up" : "dn")}${statBox("-" + s.maxDD.toFixed(1) + "R", "최대 낙폭", "dn")}
-   </div><div class="note" style="margin-top:8px">익절 ${s.exits["익절"]} · 손절 ${s.exits["손절"]} · 시간청산 ${s.exits["시간청산"]} · 평균 보유 ${(s.avgBars * (TF || 15) / 60).toFixed(1)}시간 · 건당 평균 ${pct(s.avgPct, 3)}<br>비용 빼기 전 <b>${rr(s.grossR)}</b> · 수수료·슬리피지 <b class="dn">-${(s.costR || 0).toFixed(1)}R</b> · 평균 손절폭 ${(s.avgStop || 0).toFixed(2)}%</div></div>`;
+   ${statBox(s.trades + "번", "매매 횟수")}${statBox(s.winRate.toFixed(0) + "%", "이긴 비율")}${statBox(wonFmt(aw), "한 번 평균", aw >= 0 ? "up" : "dn")}
+   ${statBox(wonFmt(tw), "총 손익", tw >= 0 ? "up" : "dn")}${statBox(wonFmt(s.grossWon), "수수료 빼기 전", (s.grossWon ?? 0) >= 0 ? "up" : "dn")}${statBox("-" + Math.round(s.maxDDWon ?? 0).toLocaleString("ko-KR") + "원", "가장 크게 잃은 구간", "dn")}
+   </div><div class="note" style="margin-top:8px">이긴 매매 평균 ${wonFmt(s.avgWinWon)} · 진 매매 평균 ${wonFmt(s.avgLossWon)}<br>수수료·슬리피지로 나간 돈 <b class="dn">${Math.round(s.costWon ?? 0).toLocaleString("ko-KR")}원</b> · 평균 손절폭 ${(s.avgStop || 0).toFixed(2)}%<br>익절 ${s.exits["익절"]} · 손절 ${s.exits["손절"]} · 시간 끝나 정리 ${s.exits["시간청산"]} · 평균 보유 ${(s.avgBars * (TF || 15) / 60).toFixed(1)}시간</div></div>`;
 }
 let TF = 15;
 function renderBt(res){
@@ -240,17 +243,17 @@ function renderBt(res){
   let body = "";
   if (view.bt === "요약") {
     body = sumCard("전체 결과", s) + Object.entries(res.bySetup).map(([k, v]) => sumCard(k, v)).join("") +
-      `<div class="card note"><b style="color:var(--ink)">읽는 법</b><br>R = 손절폭 1번만큼의 손익이에요. +2R이면 손절폭의 2배를 벌었다는 뜻이에요.<br>수익 팩터가 1보다 커야 수수료를 빼고도 남는 규칙이에요. 매매 수가 30회 미만이면 우연일 수 있어요.</div>`;
+      `<div class="card note"><b style="color:var(--ink)">읽는 법</b><br>매번 <b>${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원</b>씩 샀다고 가정한 결과예요.<br>"수수료 빼기 전"이 플러스인데 "총 손익"이 마이너스면, 신호는 괜찮은데 비용에 먹히고 있다는 뜻이에요.<br>매매가 30번보다 적으면 우연일 수 있어요.</div>`;
   } else if (view.bt === "코인별") {
-    body = `<div class="card scroll"><table><tr><th>코인</th><th>매매</th><th>승률</th><th>누적</th></tr>${res.byCoin.map(c => `<tr><td>${esc(c.name)}</td><td>${c.trades}</td><td>${c.winRate.toFixed(0)}%</td><td class="${c.totalR >= 0 ? "up" : "dn"}">${rr(c.totalR)}</td></tr>`).join("")}</table></div>`;
+    body = `<div class="card scroll"><table><tr><th>코인</th><th>매매</th><th>이긴 비율</th><th>총 손익</th></tr>${res.byCoin.map(c => `<tr><td>${esc(c.name)}</td><td>${c.trades}</td><td>${c.winRate.toFixed(0)}%</td><td class="${(c.totalWon ?? 0) >= 0 ? "up" : "dn"}">${wonFmt(c.totalWon)}</td></tr>`).join("")}</table></div>`;
   } else {
     const t = res.trades.slice(0, 150);
     body = t.length ? t.map(x => `<div class="card coin"><div class="row"><div><b>${esc(x.name)}</b> <small>${esc(x.setup)}</small><br><small>${esc(tm(x.entryTime))} → ${esc(tm(x.exitTime))}</small></div><span class="pill p-${esc(x.why)}">${esc(x.why)}</span></div>
-     <div class="kv"><span>진입 / 청산</span><span>${num(x.entry)} → ${num(x.exit)}</span><span>손절 / 목표</span><span>${num(x.stop)} / ${num(x.target)}</span><span>결과</span><span class="${x.r >= 0 ? "up" : "dn"}">${pct(x.pct, 3)} · ${rr(x.r)}</span></div></div>`).join("") +
+     <div class="kv"><span>진입 / 청산</span><span>${num(x.entry)} → ${num(x.exit)}</span><span>손절 / 목표</span><span>${num(x.stop)} / ${num(x.target)}</span><span>결과</span><span class="${x.r >= 0 ? "up" : "dn"}">${wonFmt(x.won)} (${pct(x.pct, 2)})</span></div></div>`).join("") +
       (res.trades.length > 150 ? `<div class="note" style="text-align:center">최근 150건만 보여요. 전체는 CSV로 받으세요.</div>` : "")
       : `<div class="card empty">매매가 없었어요.</div>`;
   }
-  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note"><b>${p.tf || 15}분봉</b> · 최근 <b>${p.days}일</b> · 거래대금 상위 <b>${p.topN}개</b> · 목표 <b>${p.rr}R</b> · 최대 보유 <b>${p.maxBars}봉</b> · 손절 ${p.barStop ? "봉 저점" : "ATR×" + p.atrMult} · 돌파 진입 ${p.breakEntry ? "켬" : "끔"} · 저녁 제외 ${p.skipEvening ? "켬" : "끔"} · 수수료 편도 ${p.feePct}% · ${res.seconds}초<br>실제 검사 코인 <b>${res.coins}개</b> (24h 거래대금 ${p.minValue / 1e8}억 이상) · 매매 가능 시작 <b>${esc(res.dataFrom || "-")}</b></div>
+  out.innerHTML = `<div class="card"><b>${esc(res.time)} 백테스트</b><div class="note"><b>${p.tf || 15}분봉</b> · 최근 <b>${p.days}일</b> · 거래대금 상위 <b>${p.topN}개</b> · 목표 <b>${p.rr}R</b> · 최대 보유 <b>${p.maxBars}봉</b> · 손절 ${p.barStop ? "봉 저점" : "ATR×" + p.atrMult} · 돌파 진입 ${p.breakEntry ? "켬" : "끔"} · 저녁 제외 ${p.skipEvening ? "켬" : "끔"} · 한 번 ${Math.round(p.invest || 100000).toLocaleString("ko-KR")}원 · 수수료 편도 ${p.feePct}% · ${res.seconds}초<br>실제 검사 코인 <b>${res.coins}개</b> (24h 거래대금 ${p.minValue / 1e8}억 이상) · 매매 가능 시작 <b>${esc(res.dataFrom || "-")}</b></div>
    ${tabs("bt", [["요약"], ["코인별", res.byCoin.length], ["매매 기록", res.trades.length]])}
    <a class="btn2" href="/api/csv/bt">매매 기록 CSV 저장</a></div>` + body;
 }

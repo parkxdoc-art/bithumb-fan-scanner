@@ -39,6 +39,7 @@ DEFAULTS = dict(
     rr=1.5,           # 손익비 목표 (백테스트 비교 결과 2.0보다 나음)
     maxBars=16,       # 최대 보유 봉 수 (16 = 4시간)
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
+    invest=100000,    # 매매 한 번에 넣는 금액(원) - 결과를 원으로 보여주는 기준
     feePct=0.04,      # 수수료(%) 매수·매도 각각
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
@@ -316,7 +317,8 @@ def simulate(cs, sig, at, p, market, name):
         trades.append(dict(market=market, name=name, setup=sig[i], signalTime=cs[i]["t"],
                            entryTime=cs[e]["t"], exitTime=cs[j]["t"], entry=entry, stop=stop,
                            target=target, exit=out, why=why, bars=j - e + 1,
-                           pct=net * 100, r=net * entry / risk if risk else 0.0, grossR=gross_r, si=i))
+                           pct=net * 100, r=net * entry / risk if risk else 0.0, grossR=gross_r,
+                           won=p["invest"] * net, grossWon=p["invest"] * (px - raw_entry) / raw_entry, si=i))
         i = j + 1
     return trades
 
@@ -355,13 +357,21 @@ def summarize(trades):
     if not n:
         return dict(trades=0)
     rs = [t["r"] for t in trades]
+    ws = [t.get("won", 0.0) for t in trades]
     wins = [r for r in rs if r > 0]
     loss = [r for r in rs if r <= 0]
     eq = peak = dd = 0.0
+    eqw = peakw = ddw = 0.0
     for t in sorted(trades, key=lambda t: t["exitTime"]):
         eq += t["r"]
         peak = max(peak, eq)
         dd = max(dd, peak - eq)
+        eqw += t.get("won", 0.0)
+        peakw = max(peakw, eqw)
+        ddw = max(ddw, peakw - eqw)
+    gw = sum(t.get("grossWon", t.get("won", 0.0)) for t in trades)
+    win_won = sum(w for w in ws if w > 0)
+    loss_won = -sum(w for w in ws if w <= 0)
     return dict(
         trades=n,
         winRate=len(wins) / n * 100,
@@ -372,7 +382,15 @@ def summarize(trades):
         avgStop=sum((t["entry"] - t["stop"]) / t["entry"] * 100 for t in trades) / n,
         avgPct=sum(t["pct"] for t in trades) / n,
         pf=(sum(wins) / -sum(loss)) if loss and sum(loss) < 0 else None,
+        pfWon=(win_won / loss_won) if loss_won > 0 else None,
         maxDD=dd,
+        totalWon=sum(ws),
+        avgWon=sum(ws) / n,
+        grossWon=gw,
+        costWon=gw - sum(ws),
+        maxDDWon=ddw,
+        avgWinWon=win_won / max(1, sum(1 for w in ws if w > 0)),
+        avgLossWon=-loss_won / max(1, sum(1 for w in ws if w <= 0)),
         avgBars=sum(t["bars"] for t in trades) / n,
         exits={k: sum(1 for t in trades if t["why"] == k) for k in ("익절", "손절", "시간청산")},
     )
@@ -449,7 +467,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
     for t in trades:
         coins.setdefault(t["market"], []).append(t)
     by_coin = sorted(({"market": m, "name": v[0]["name"], **summarize(v)} for m, v in coins.items()),
-                     key=lambda c: -c["totalR"])
+                     key=lambda c: -c.get("totalWon", 0))
     trades.sort(key=lambda t: t["entryTime"], reverse=True)
     return dict(time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
                 dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
