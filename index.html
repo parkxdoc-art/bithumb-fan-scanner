@@ -99,6 +99,9 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="useBreak"> 돌파 신호</label>
     <label class="chk"><input type="checkbox" data-f="useFan"> 빗각눌림 신호</label>
     <label class="chk"><input type="checkbox" data-f="useVwap"> VWAP지지 신호</label>
+    <label class="chk"><input type="checkbox" data-f="breakEntry"> 돌파 진입 (신호봉 고가를 넘을 때 매수)</label>
+    <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
+    <label class="chk"><input type="checkbox" data-f="skipEvening"> 저녁 6시~자정 신호 제외</label>
     <p class="note">공통 필터: 가격 &gt; VWAP, EMA9 &gt; EMA20, RSI ≤ 과열 기준</p>
   </details>
   <button class="btn" data-go>단타 검색 시작</button>
@@ -126,6 +129,9 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <label class="chk"><input type="checkbox" data-f="useBreak"> 돌파 신호</label>
     <label class="chk"><input type="checkbox" data-f="useFan"> 빗각눌림 신호</label>
     <label class="chk"><input type="checkbox" data-f="useVwap"> VWAP지지 신호</label>
+    <label class="chk"><input type="checkbox" data-f="breakEntry"> 돌파 진입 (신호봉 고가를 넘을 때 매수)</label>
+    <label class="chk"><input type="checkbox" data-f="barStop"> 봉 저점 손절 (ATR 대신 신호봉 저점 아래)</label>
+    <label class="chk"><input type="checkbox" data-f="skipEvening"> 저녁 6시~자정 신호 제외</label>
     <p class="note">한 봉에서 손절과 목표가 둘 다 닿으면 손절로 계산해요(보수적). 최대 보유 시간이 지나면 그 봉 종가에 청산해요.</p>
   </details>
   <button class="btn" data-go>백테스트 시작</button>
@@ -205,8 +211,8 @@ function renderDay(res){
    <a class="btn2" href="/api/csv/day">결과 CSV 저장</a></div>` +
    (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
    <div class="kv"><span>종가</span><span>${num(r.close)}</span><span>VWAP</span><span>${num(r.vwap)} (${pct(r.vwapDist)})</span><span>거래량</span><span>${r.rvol ? r.rvol.toFixed(1) + "배" : "-"}</span><span>RSI</span><span>${r.rsi != null ? r.rsi.toFixed(0) : "-"}</span>
-   <span>손절가 (ATR)</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span></div>
-   <p class="note" style="margin:6px 0 0">손절·목표는 종가에 샀다고 가정한 값이에요.</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
+   <span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span></div>
+   <p class="note" style="margin:6px 0 0">${r.breakEntry && r.status ? `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)` : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
 }
 
 // ── 백테스트 ──

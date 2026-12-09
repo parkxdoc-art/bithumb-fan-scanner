@@ -40,7 +40,11 @@ DEFAULTS = dict(
     feePct=0.04,      # 수수료(%) 매수·매도 각각
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
+    triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
     useBtc1h=True, useFan=True, useVwap=True, useBreak=True,
+    breakEntry=False,  # True: 다음 봉 시가 대신 '신호봉 고가 돌파' 때 매수
+    barStop=False,     # True: ATR 대신 신호봉 저점 아래에 손절
+    skipEvening=False, # True: 18~24시 신호 제외
 )
 
 
@@ -201,13 +205,34 @@ def signals(cs, p, btc_ok):
               and lo[i] <= vw[i] * (1 + p["vwapTol"] / 100) and cl[i] > vw[i] and cl[i] > op[i]
               and va[i - 1] and vo[i - 1] < va[i - 1]):
             kind = "VWAP지지"
-        if kind and at[i] * p["atrMult"] / cl[i] * 100 < p["minStopPct"]:
+        if kind and not p["barStop"] and at[i] * p["atrMult"] / cl[i] * 100 < p["minStopPct"]:
+            kind = None
+        if kind and p["skipEvening"] and cs[i]["ts"].hour >= 18:
             kind = None
         sig[i] = kind
     return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"])
 
 
 # ───────── 백테스트 ─────────
+def entry_fill(cs, i, p):
+    """(진입 봉 번호, 진입가). 기본: 다음 봉 시가.
+    돌파 진입: 다음 triggerBars개 봉 안에 신호봉 고가를 넘을 때 그 가격(갭이면 시가)에 매수."""
+    if not p["breakEntry"]:
+        return (i + 1, cs[i + 1]["o"]) if i + 1 < len(cs) else (None, None)
+    trig = cs[i]["h"]
+    for e in range(i + 1, min(i + 1 + p["triggerBars"], len(cs))):
+        if cs[e]["h"] > trig:
+            return e, max(trig, cs[e]["o"])
+    return None, None
+
+
+def stop_price(cs, i, at, p, entry):
+    """기본: 진입가 - ATR×배수. 봉 저점 손절: 신호봉 저점 바로 아래(0.05%)."""
+    if p["barStop"]:
+        return cs[i]["l"] * (1 - 0.0005)
+    return entry - at[i] * p["atrMult"]
+
+
 def simulate(cs, sig, at, p, market, name):
     fee, slip = p["feePct"] / 100, p["slipPct"] / 100
     trades, n, i = [], len(cs), 1
@@ -215,10 +240,17 @@ def simulate(cs, sig, at, p, market, name):
         if not sig[i] or not at[i]:
             i += 1
             continue
-        e = i + 1
-        entry = cs[e]["o"] * (1 + slip)
-        risk = at[i] * p["atrMult"]
-        stop, target = entry - risk, entry + risk * p["rr"]
+        e, entry = entry_fill(cs, i, p)
+        if e is None:                # 돌파 진입: 정해진 봉 안에 신호봉 고가를 못 넘으면 매매 안 함
+            i += 1
+            continue
+        entry *= (1 + slip)
+        stop = stop_price(cs, i, at, p, entry)
+        risk = entry - stop
+        if risk <= 0 or risk / entry * 100 < p["minStopPct"]:
+            i += 1
+            continue
+        target = entry + risk * p["rr"]
         px = why = None
         j = e
         while j < n and j < e + p["maxBars"]:
@@ -346,13 +378,18 @@ def scan(body=None, progress=lambda d, t, m: None):
         last = len(cs) - 1
         hit = [i for i in range(max(0, last - p["recent"] + 1), last + 1) if sig[i]]
         c, vw, at = cs[last]["c"], ind["vwap"][last], ind["atr"][last]
-        risk = (at or 0) * p["atrMult"]
-        return dict(market=m, symbol=m[4:], name=names.get(m, m), status=sig[hit[-1]] if hit else None,
-                    signalTime=cs[hit[-1]]["t"] if hit else None, time=cs[last]["t"], close=c,
+        si = hit[-1] if hit else last
+        entry = cs[si]["h"] if (hit and p["breakEntry"]) else c   # 돌파 진입이면 신호봉 고가가 매수 기준가
+        stop = stop_price(cs, si, ind["atr"], p, entry) if at else None
+        risk = entry - stop if stop is not None else None
+        ok = risk is not None and risk > 0
+        return dict(market=m, symbol=m[4:], name=names.get(m, m), status=sig[si] if hit else None,
+                    signalTime=cs[si]["t"] if hit else None, time=cs[last]["t"], close=c,
                     vwap=vw, vwapDist=(c - vw) / vw * 100 if vw else None,
                     rvol=(cs[last]["v"] / ind["va"][last]) if ind["va"][last] else None,
-                    rsi=ind["rsi"][last], atr=at, stop=c - risk if risk else None,
-                    target=c + risk * p["rr"] if risk else None, value24h=val.get(m, 0))
+                    rsi=ind["rsi"][last], atr=at, entry=entry, breakEntry=p["breakEntry"],
+                    stop=stop if ok else None, target=entry + risk * p["rr"] if ok else None,
+                    value24h=val.get(m, 0))
 
     rows, errors, done = [], 0, 0
     with ThreadPoolExecutor(max_workers=3) as ex:
