@@ -42,7 +42,7 @@ DEFAULTS = dict(
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     invest=500000,    # 매매 한 번에 넣는 금액(원)
     investBig=500000,   # 좋은 차트일 때 넣는 금액(원). 180일: 100만으로 올리면 낙폭 12만 → 25만 원, 수익 거의 같아서 50만 유지
-    maxRsBtc=3.0,     # 24시간 동안 비트코인보다 이 %p 넘게 더 오른 코인은 제외 (0이면 끔). 180일: 3.3%p 넘는 매매 47번 -144,014원
+    maxRsBtc=5.0,     # 24시간 동안 비트코인보다 이 %p 넘게 더 오른 코인은 제외 (0이면 끔). 180일: 끔 +293,246 / 3%p +372,011 / 5%p +416,598원
     minBtcGap=1.0,    # 비트코인 1시간봉이 EMA20보다 이 %만큼 위일 때만 신호 (180일 300만 한도: 이긴 비율 54→67%, 뒤쪽 절반 -57,865 → +80,675원)
     bigBtcGap=1.5,    # 좋은 차트 기준: 비트코인 1시간봉 종가가 EMA20보다 이 %만큼 위 (0이면 끔)
     capital=3000000,  # 총 투자금(원). 들고 있는 돈 합이 이걸 넘으면 새 매매 안 함 (0이면 제한 없음)
@@ -65,7 +65,7 @@ DEFAULTS = dict(
     barStop=True,      # True: ATR 대신 신호봉 저점 아래에 손절
     skipEvening=False, # True: 18~24시 신호 제외 (예전 설정. 지금은 아래 매매 시간으로 정함)
     hourFrom=6,       # 매수 알림 시각(신호봉 마감) 시작 - 이 시각부터
-    hourTo=23,        # 이 시각 전까지 (6~23 = 아침 6시 ~ 밤 10시 59분)
+    hourTo=19,        # 이 시각 전까지 (6~19 = 아침 6시 ~ 저녁 6시 59분 알림). 저녁 7~11시 알림은 10만 원당 평균 손실이라 뺌
     weekendOff=True,  # True: 토·일 매수 안 함
     flatHour=0,       # 이 시각이 되면 들고 있는 코인을 정리 (0이면 끔, 23이면 밤 11시에 정리)
 )
@@ -572,12 +572,9 @@ def time_tables(ts, btc1h, p, tf):
 EXIT_VARIANTS = [
     ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0,
                                      skipEvening=False, maxRsBtc=0.0)),
-    ("추격 제외 끔 (예전)", dict(maxRsBtc=0.0)),
-    ("추격 제외 2%p", dict(maxRsBtc=2.0)),
-    ("추격 제외 5%p", dict(maxRsBtc=5.0)),
-    ("저녁 포함 (평일 6~23시 전부)", dict(skipEvening=False)),
-    ("저녁 제외 (평일 6~18시)", dict(skipEvening=True)),
-    ("저녁 포함 + 밤 11시에 정리", dict(skipEvening=False, flatHour=23)),
+    ("참고: 추격 제외 끔", dict(maxRsBtc=0.0)),
+    ("참고: 비트코인 강도 조건 끔", dict(minBtcGap=0.0)),
+    ("참고: 저녁 포함 (6~23시)", dict(hourTo=23, skipEvening=False)),
 ]
 SIGNAL_KEYS = ("minBtcGap", "maxRsBtc", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
