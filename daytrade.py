@@ -24,7 +24,7 @@ from scanner import _get, ema, sma
 
 DEFAULTS = dict(
     topN=60,          # 거래대금 상위 몇 개 코인
-    minValue=3e9,     # 24시간 최소 거래대금(원)
+    minValue=1e9,     # 24시간 최소 거래대금(원)
     days=30,          # 백테스트 기간(일)
     vwapHour=0,       # VWAP 하루 시작 시각(한국 시간)
     rvolLen=20,       # 거래량 평균 기간(봉)
@@ -85,23 +85,40 @@ def fetch(market, unit, bars):
     return continuous(rows[:-1], unit)[-bars:]  # 진행 중인 마지막 봉 제외
 
 
-def continuous(rows, unit, max_fill=8):
-    """빈 봉 채우기: 거래가 없어 빠진 봉(최대 max_fill개)은 직전 종가로 채우고,
-    그보다 긴 공백이 있으면 그 뒤 구간만 사용 (공백을 건너뛴 매매가 생기지 않게)"""
+def continuous(rows, unit, max_gap_hours=72):
+    """빈 봉 채우기. 거래가 없거나 거래소 점검으로 빠진 봉은 직전 종가로 채움.
+    2시간이 넘는 긴 공백(점검 등) 뒤의 첫 봉에는 gap 표시를 남겨, 그 직후는 신호를 쉬게 함.
+    3일이 넘는 공백은 데이터 이상으로 보고 그 뒤 구간만 사용."""
     step = timedelta(minutes=unit)
+    long_gap = max(1, int(timedelta(hours=2) / step))
+    cut = int(timedelta(hours=max_gap_hours) / step)
     out = []
     for x in rows:
         if out:
             miss = int((x["ts"] - out[-1]["ts"]) / step) - 1
-            if miss > max_fill:
+            if miss > cut:
                 out = []
-            else:
+            elif miss > 0:
                 p = out[-1]["c"]
                 for k in range(miss):
                     ts = out[-1]["ts"] + step
-                    out.append(dict(o=p, h=p, l=p, c=p, v=0.0, t=ts.isoformat(), ts=ts))
+                    out.append(dict(o=p, h=p, l=p, c=p, v=0.0, t=ts.isoformat(), ts=ts, filled=True))
+                if miss > long_gap:
+                    x = dict(x, gap=True)
         out.append(x)
     return out
+
+
+def gap_block(cs, n=40):
+    """긴 공백 직후 n개 봉은 신호를 쉬게 하는 표시 (지표가 다시 자리 잡을 시간)"""
+    block, left = [False] * len(cs), 0
+    for i, x in enumerate(cs):
+        if x.get("gap"):
+            left = n
+        if left > 0 or x.get("filled"):
+            block[i] = True
+            left -= 1
+    return block
 
 
 # ───────── 지표 ─────────
@@ -184,12 +201,13 @@ def signals(cs, p, btc_ok):
         fev.setdefault(i, set()).add(k)
 
     sig = [None] * n
+    blk = gap_block(cs)
     last_imp = -10 ** 9
     warm = max(p["emaSlow"], p["atrLen"], p["rsiLen"], p["rvolLen"]) + 1
     for i in range(1, n):
-        if va[i] and vo[i] >= va[i] * p["rvolMin"] and cl[i] > op[i]:
+        if va[i] and vo[i] >= va[i] * p["rvolMin"] and cl[i] > op[i] and not blk[i]:
             last_imp = i
-        if i < warm or at[i] is None or rs[i] is None or va[i] is None:
+        if i < warm or blk[i] or at[i] is None or rs[i] is None or va[i] is None:
             continue
         if not (cl[i] > vw[i] and ef[i] > es[i] and rs[i] <= p["rsiMax"]):
             continue
@@ -328,6 +346,8 @@ def backtest(body=None, progress=lambda d, t, m: None):
 
     def one(m):
         cs = fetch(m, 15, bars + warm)
+        if cs:
+            starts.append(cs[min(warm, len(cs) - 1)]["t"])
         if len(cs) < warm + 50:
             return []
         sig, ind = signals(cs, p, btc_ok)
@@ -335,7 +355,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
         return simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
 
-    trades, errors, done = [], 0, 0
+    trades, errors, done, starts = [], 0, 0, []
     progress(0, len(pool), "과거 데이터로 매매 재현 중")
     with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {ex.submit(one, m): m for m in pool}
@@ -355,6 +375,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
                      key=lambda c: -c["totalR"])
     trades.sort(key=lambda t: t["entryTime"], reverse=True)
     return dict(time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
+                dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
                 seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
                 byCoin=by_coin, trades=trades)
 
