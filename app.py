@@ -131,7 +131,7 @@ def csv_out(kind):
                  _r(v["pfWon"]), round(v["firstWon"]), round(v["secondWon"])] for v in res.get("exitCompare", [])]
         top = settings_line(res.get("params"), res.get("coins"), res.get("dataFrom"))
         rows.append([])
-        rows.append(["시간대·요일 (시간·요일 제한 없이 돌린 결과)", "매매", "10만원당 평균(원)", "총 손익(원)",
+        rows.append(["시간대·요일 (시간·요일·비트강도 제한 없이 돌린 결과)", "매매", "10만원당 평균(원)", "총 손익(원)",
                      "비트코인 1시간 평균 등락%", "비트코인 오른 비율%"])
         for v in res.get("hourTable", []) + res.get("dayTable", []):
             rows.append([v["label"], v["trades"], _r(v["per100k"], 0), round(v["won"]), _r(v["btcAvg"], 3), _r(v["btcUp"], 1)])

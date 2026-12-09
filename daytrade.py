@@ -564,7 +564,7 @@ def time_tables(ts, btc1h, p, tf):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("분석용: 시간·요일 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False)),
+    ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0)),
     ("예전 시간 (매일 3~18시)", dict(hourFrom=0, hourTo=24, weekendOff=False, skipEvening=True)),
     ("평일 6~23시 + 밤 11시에 정리", dict(flatHour=23)),
 ]
@@ -725,7 +725,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
     for t in trades:
         k = t["signalTime"]
         t["breadth"] = up[k] / tot[k] * 100 if tot.get(k, 0) >= 10 else None
-    hour_tab = time_tables(var.get("분석용: 시간·요일 제한 없음", []), btc1h, p, tf)
+    hour_tab = time_tables(var.get("분석용: 시간·요일·비트강도 제한 없음", []), btc1h, p, tf)
     raw = list(trades)
     if p["maxOpen"]:
         trades = cap_open(trades, p["maxOpen"], val)

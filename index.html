@@ -276,7 +276,7 @@ function timeCard(res){
   if (!H.length) return "";
   const c = x => (x ?? 0) >= 0 ? "up" : "dn";
   const tb = rows => `<table><tr><th></th><th>매매</th><th>10만원당</th><th>비트 평균</th></tr>${rows.map(v => `<tr><td>${esc(v.label)}</td><td>${v.trades}</td><td class="${c(v.per100k)}">${v.per100k == null ? "-" : wonFmt(v.per100k)}</td><td class="${c(v.btcAvg)}">${v.btcAvg == null ? "-" : v.btcAvg.toFixed(3) + "%"}</td></tr>`).join("")}</table>`;
-  return `<div class="card scroll"><b>시간대·요일별</b><div class="note">시간·요일 제한 없이 돌린 결과예요. 시간은 매수 알림이 오는 시각이에요. "비트 평균"은 그 시간 비트코인 1시간봉 평균 등락이에요.</div>${tb(D)}<br>${tb(H)}</div>`;
+  return `<div class="card scroll"><b>시간대·요일별</b><div class="note">매매 수를 늘리려고 시간·요일·비트코인 강도 제한 없이 돌린 결과예요. 시간은 매수 알림이 오는 시각이에요. "비트 평균"은 그 시간 비트코인 1시간봉 평균 등락이에요.</div>${tb(D)}<br>${tb(H)}</div>`;
 }
 let TF = 15;
 function renderBt(res){
