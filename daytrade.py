@@ -42,6 +42,9 @@ DEFAULTS = dict(
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     invest=500000,    # 매매 한 번에 넣는 금액(원)
     investBig=500000,   # 좋은 차트일 때 넣는 금액(원). 180일: 100만으로 올리면 낙폭 12만 → 25만 원, 수익 거의 같아서 50만 유지
+    maxDGap=0.0,      # 코인 일봉이 EMA20보다 이 % 넘게 위면 제외 (과열, 0이면 끔)
+    maxH4Gap=0.0,     # 코인이 4시간 평균선(1시간봉 EMA80)보다 이 % 넘게 위면 제외 (0이면 끔)
+    minVolTrend=0.0,  # 최근 6시간 거래량 ÷ 하루 평균(6시간 기준)이 이보다 작으면 제외 (거래량 식는 중, 0이면 끔)
     maxRsBtc=5.0,     # 24시간 동안 비트코인보다 이 %p 넘게 더 오른 코인은 제외 (0이면 끔). 180일: 끔 +293,246 / 3%p +372,011 / 5%p +416,598원
     minBtcGap=1.0,    # 비트코인 1시간봉이 EMA20보다 이 %만큼 위일 때만 신호 (180일 300만 한도: 이긴 비율 54→67%, 뒤쪽 절반 -57,865 → +80,675원)
     bigBtcGap=1.5,    # 좋은 차트 기준: 비트코인 1시간봉 종가가 EMA20보다 이 %만큼 위 (0이면 끔)
@@ -258,6 +261,7 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None):
     vo = [x["v"] for x in cs]
     vw = vwap_series(cs, p["vwapHour"])
     ef, es = ema(cl, p["emaFast"]), ema(cl, p["emaSlow"])
+    e80 = ema(cl, 80 * 60 // p["tf"]) if p["tf"] <= 60 else ema(cl, 20)
     at = atr_series(cs, p["atrLen"])
     rs = rsi_series(cl, p["rsiLen"])
     va = sma(vo, p["rvolLen"])
@@ -313,6 +317,17 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None):
         if kind:
             da = cs[i]["ts"] + timedelta(minutes=p["tf"])     # 신호봉 마감 = 매수 알림 시각
             if (p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"]):
+                kind = None
+        if kind and p["maxDGap"] > 0 and coin_d is not None:
+            g = coin_d(done_at)
+            if g is not None and g[1] > p["maxDGap"]:
+                kind = None
+        if kind and p["maxH4Gap"] > 0 and e80[i] and (cl[i] - e80[i]) / e80[i] * 100 > p["maxH4Gap"]:
+            kind = None
+        if kind and p["minVolTrend"] > 0:
+            v6 = sum(vo[max(0, i - 5):i + 1])
+            v24 = sum(vo[max(0, i - 23):i + 1])
+            if v24 and v6 / (v24 / 4) < p["minVolTrend"]:
                 kind = None
         if kind and p["minRange24"] > 0:
             look = cs[max(0, i - 1440 // p["tf"]):i + 1]
@@ -572,11 +587,15 @@ def time_tables(ts, btc1h, p, tf):
 EXIT_VARIANTS = [
     ("분석용: 시간·요일·비트강도 제한 없음", dict(hourFrom=0, hourTo=24, weekendOff=False, minBtcGap=0.0,
                                      skipEvening=False, maxRsBtc=0.0)),
-    ("참고: 추격 제외 끔", dict(maxRsBtc=0.0)),
-    ("참고: 비트코인 강도 조건 끔", dict(minBtcGap=0.0)),
-    ("참고: 저녁 포함 (6~23시)", dict(hourTo=23, skipEvening=False)),
+    ("저녁 포함 (6~23시)", dict(hourTo=23, skipEvening=False)),
+    ("일봉 과열 제외 5%", dict(maxDGap=5.0)),
+    ("일봉 과열 제외 10%", dict(maxDGap=10.0)),
+    ("4시간 과열 제외 3%", dict(maxH4Gap=3.0)),
+    ("4시간 과열 제외 5%", dict(maxH4Gap=5.0)),
+    ("거래량 식는 중 제외 0.7", dict(minVolTrend=0.7)),
+    ("거래량 식는 중 제외 0.9", dict(minVolTrend=0.9)),
 ]
-SIGNAL_KEYS = ("minBtcGap", "maxRsBtc", "hourFrom", "hourTo", "weekendOff", "skipEvening")
+SIGNAL_KEYS = ("minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
 
 def size_trade(t, gap, p):
@@ -799,7 +818,7 @@ def scan(body=None, progress=lambda d, t, m: None):
         cs = fetch(m, p["tf"] if p["tf"] in (15, 30, 60, 240) else 15, 199)
         if len(cs) < 60:
             return None
-        coin_d = htf_lookup(fetch_days(m, 60), timedelta(days=1)) if p["useCoinD"] else None
+        coin_d = htf_lookup(fetch_days(m, 60), timedelta(days=1)) if (p["useCoinD"] or p["maxDGap"] > 0) else None
         sig, ind = signals(cs, p, btc_ok, coin_d, btc_d, btc_h1, btc_chg)
         last = len(cs) - 1
         hit = [i for i in range(max(0, last - p["recent"] + 1), last + 1) if sig[i]]

@@ -113,7 +113,7 @@ def settings_line(p, coins=None, data_from=None):
             f" · 손절 {'봉저점-ATR×' + str(p.get('stopAtr', 0)) if p.get('barStop') else 'ATR×' + str(p.get('atrMult'))} · 돌파진입 {on('breakEntry')}"
             f" · 저녁제외 {on('skipEvening')} · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}%"
             f" · 신호 돌파 {on('useBreak')}/빗각 {on('useFan')}/VWAP {on('useVwap')} · BTC필터 {on('useBtc1h')}"
-            f" · 좋은차트 {int(p.get('investBig') or 0):,}원(BTC1시간 EMA+{p.get('bigBtcGap')}%) · 총투자금 {int(p.get('capital') or 0):,}원 · BTC1시간 EMA {p.get('minBtcGap')}% 이상만 · 추격제외 {p.get('maxRsBtc')}%p · 같은시각 {p.get('maxPerBar') or '제한없음'} · 하루손절중단 {p.get('dayStops') or '끔'} · 매매시간 {p.get('hourFrom')}~{p.get('hourTo')}시 · 주말 {'쉼' if p.get('weekendOff') else '매매'} · 밤정리 {str(p.get('flatHour')) + '시' if p.get('flatHour') else '끔'} · 동시보유 {p.get('maxOpen') or '제한없음'}"
+            f" · 좋은차트 {int(p.get('investBig') or 0):,}원(BTC1시간 EMA+{p.get('bigBtcGap')}%) · 총투자금 {int(p.get('capital') or 0):,}원 · BTC1시간 EMA {p.get('minBtcGap')}% 이상만 · 추격제외 {p.get('maxRsBtc')}%p · 일봉과열 {p.get('maxDGap') or '끔'} · 4시간과열 {p.get('maxH4Gap') or '끔'} · 거래량식음 {p.get('minVolTrend') or '끔'} · 같은시각 {p.get('maxPerBar') or '제한없음'} · 하루손절중단 {p.get('dayStops') or '끔'} · 매매시간 {p.get('hourFrom')}~{p.get('hourTo')}시 · 주말 {'쉼' if p.get('weekendOff') else '매매'} · 밤정리 {str(p.get('flatHour')) + '시' if p.get('flatHour') else '끔'} · 동시보유 {p.get('maxOpen') or '제한없음'}"
             f" · VWAP 시작 후 {p.get('vwapWarm')}시간 쉼 · 24h 변동폭 {p.get('minRange24')}% 이상 · BTC일봉필터 {on('useBtcD')} · 코인일봉필터 {on('useCoinD')}"
             f" · 실제 검사 코인 {coins}개 · 매매 가능 시작 {data_from}"]
 
