@@ -62,7 +62,8 @@ DEFAULTS = dict(
     dayStops=0,       # 하루에 손절이 이만큼 나오면 그날은 더 안 삼 (0이면 끔)
     maxOpen=0,        # 동시에 들고 있을 수 있는 최대 코인 수 (0이면 제한 없음). 넣는 돈 = 금액 × 이 숫자
     limitEntry=True,  # True: 지정가 매수 (하니엉아 실제 방식). 1년: 63번 +452,031원, 낙폭 34,961원. 돌파가 나온 뒤 그 가격(신호봉 고가)으로 다시 내려와야 체결, 매수 슬리피지 없음
-    limitWait=3,      # 지정가 주문을 몇 봉 동안 걸어둘지
+    limitWait=3,
+    limitBuffer=0.0,  # 지정가를 신호봉 고가보다 이 % 위에 걸기 (돌파 순간 바로 체결되게, 가격 상한 역할)      # 지정가 주문을 몇 봉 동안 걸어둘지
     beAt=0.0,         # 이만큼(R) 오르면 손절선을 매수가로 올림 (0이면 끔)
     partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
     rr2=3.0,          # 나머지 물량 목표(R)
@@ -389,10 +390,15 @@ def entry_fill(cs, i, p):
         if cs[e]["h"] > trig:
             if not p.get("limitEntry"):
                 return e, max(trig, cs[e]["o"])
-            # 지정가: 돌파를 본 뒤 신호봉 고가에 매수 주문 → 다음 봉부터 그 아래로 내려와야(관통) 체결
+            # 지정가: 신호봉 고가(+여유)에 매수 주문.
+            # 여유가 있으면 돌파 순간 그 가격 이하로 바로 체결(시가가 이미 위로 뛰었으면 못 삼).
+            # 여유가 0이면 돌파를 본 뒤 다음 봉부터 그 아래로 내려와야(관통) 체결.
+            lim = trig * (1 + p.get("limitBuffer", 0) / 100)
+            if p.get("limitBuffer", 0) > 0 and cs[e]["o"] <= lim:
+                return e, max(trig, cs[e]["o"])
             for k in range(e + 1, min(e + 1 + p.get("limitWait", 3), len(cs))):
-                if cs[k]["l"] < trig:
-                    return k, min(trig, cs[k]["o"])
+                if cs[k]["l"] < lim:
+                    return k, min(lim, cs[k]["o"])
             return None, None
     return None, None
 
@@ -641,8 +647,10 @@ def time_tables(ts, btc1h, p, tf):
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
     ("참고: 시장가로 돌파 순간 매수", dict(limitEntry=False)),
-    ("참고: 손절 슬리피지 0.15%", dict(slipPct=0.15)),
-    ("참고: 많이 매매형 (강도 끔 + 과열 5%)", dict(minBtcGap=0.0, maxDGap=5.0)),
+    ("지정가 = 신호봉 고가 +0.3%", dict(limitBuffer=0.3)),
+    ("지정가 = 신호봉 고가 +0.5%", dict(limitBuffer=0.5)),
+    ("지정가 = 신호봉 고가 +1.0%", dict(limitBuffer=1.0)),
+    ("지정가 +0.5% + 손절 슬리피지 0.15%", dict(limitBuffer=0.5, slipPct=0.15)),
 ]
 SIGNAL_KEYS = ("fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
 
