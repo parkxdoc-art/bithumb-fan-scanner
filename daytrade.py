@@ -45,6 +45,7 @@ DEFAULTS = dict(
     slipPct=0.05,     # 슬리피지(%) 매수·매도 각각
     recent=2,         # 실시간 스캔: 최근 몇 개 봉 안의 신호를 보여줄지
     triggerBars=2,    # 돌파 진입: 신호 후 몇 봉 안에 신호봉 고가를 넘어야 하는지
+    maxOpen=0,        # 동시에 들고 있을 수 있는 최대 코인 수 (0이면 제한 없음). 넣는 돈 = 금액 × 이 숫자
     beAt=0.0,         # 이만큼(R) 오르면 손절선을 매수가로 올림 (0이면 끔)
     partPct=0.0,      # 목표가에서 몇 % 팔지 (0 또는 100이면 전량). 나머지는 손절선을 매수가로 올리고 rr2까지 들고 감
     rr2=3.0,          # 나머지 물량 목표(R)
@@ -486,14 +487,24 @@ def _pool(p, progress):
 
 # 청산 방식 비교: 같은 신호로 청산만 바꿔서 한 번에 계산
 EXIT_VARIANTS = [
-    ("손절 여유 0.5 (이전)", dict(stopAtr=0.5)),
+    ("손절 여유 0.5", dict(stopAtr=0.5)),
     ("손절 여유 0.6", dict(stopAtr=0.6)),
     ("손절 여유 0.8", dict(stopAtr=0.8)),
-    ("여유 0.7 + 최대 보유 24봉", dict(stopAtr=0.7, maxBars=24)),
-    ("여유 0.7 + 최대 보유 32봉", dict(stopAtr=0.7, maxBars=32)),
-    ("여유 0.7 + 최대 보유 10봉", dict(stopAtr=0.7, maxBars=10)),
-    ("여유 0.7 + 목표 2배", dict(stopAtr=0.7, rr=2.0)),
 ]
+
+
+def cap_open(trades, k, rank=None):
+    """동시 보유 k개 제한: 진입 시각 순서로, 빈자리가 있을 때만 매매 (같은 시각이면 거래대금 큰 코인 먼저)"""
+    if not k:
+        return list(trades)
+    rank = rank or {}
+    out, opened = [], []
+    for t in sorted(trades, key=lambda t: (t["entryTime"], -rank.get(t["market"], 0))):
+        opened = [x for x in opened if x > t["entryTime"]]
+        if len(opened) < k:
+            out.append(t)
+            opened.append(t["exitTime"])
+    return out
 
 
 def backtest(body=None, progress=lambda d, t, m: None):
@@ -553,6 +564,9 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 errors += 1
             progress(done, len(pool), "과거 데이터로 매매 재현 중")
 
+    if p["maxOpen"]:
+        trades = cap_open(trades, p["maxOpen"], val)
+        var = {k: cap_open(v, p["maxOpen"], val) for k, v in var.items()}
     by_setup = {k: summarize([t for t in trades if t["setup"] == k]) for k in ("돌파", "빗각눌림", "VWAP지지")}
     coins = {}
     for t in trades:
@@ -569,6 +583,9 @@ def backtest(body=None, progress=lambda d, t, m: None):
                     firstWon=sum(t["won"] for t in ts if t["entryTime"] < mid),
                     secondWon=sum(t["won"] for t in ts if t["entryTime"] >= mid))
     exit_cmp = [vrow("지금 설정", trades)] + [vrow(vn, var.get(vn, [])) for vn, _ in EXIT_VARIANTS]
+    if not p["maxOpen"]:
+        exit_cmp += [vrow(f"동시 보유 최대 {k}개 (넣는 돈 {k * p['invest'] / 10000:,.0f}만 원)", cap_open(trades, k, val))
+                     for k in (3, 5, 10)]
     return dict(exitCompare=exit_cmp, time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
                 dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
                 seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
