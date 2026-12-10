@@ -434,6 +434,7 @@ function renderPump(res){
   <div class="card scroll"><b>내릴 쪽으로 기운 자리 (앞·뒤 모두 방향 -0.5 이하)</b>${tb(bad)}</div>`;
 }
 function renderPumpScan(res){
+  if (res) last.pumpscan = res;
   try { paperAuto("pump", res); } catch(e) {}
   const out = $("[data-out]", sec("pumpscan"));
   if (!res) { out.innerHTML = ""; return; }
@@ -475,13 +476,15 @@ function renderPumpScan(res){
     <p class="note" style="margin:6px 0 0">기준은 딱 하나예요.<br>✅ 거래대금 7일 평균의 <b>2배↑</b><br>✅ RSI <b>60↑</b><br>✅ ⚠️ 경고 <b>없음</b> (7일 +30%↑ · 일봉 과열 · 24시간 +10%↑ 아님)<br>거래대금이 많이 터진 순서로 보여줘요.</p>
     <p class="note" style="margin:6px 0 0">${esc(tm(res.time))} 기준 · 코인 ${res.coins}개 확인 · 비트코인 24시간 ${res.btc24 == null ? "-" : pct(res.btc24)}</p></div>` +
     (() => {
-      const hr = new Date().getHours(), wd = new Date().getDay();
-      const btcBad = res.btc24 != null && res.btc24 <= -2, rest = hr >= 12 && hr < 15, wknd = wd === 0 || wd === 6;
-      if (!(btcBad || rest || wknd)) return top.length ? top.map(pumpCard).join("") : `<div class="card empty">지금 기준에 맞는 코인이 없어요. 없는 날이 더 많아요. 쉬는 것도 규칙이에요.</div>`;
+      const btcBad = res.btc24 != null && res.btc24 <= -2, timeWhy = pumpClosedWhy(), unl = isUnlocked("pump");
+      const normal = () => top.length ? top.map(pumpCard).join("") : `<div class="card empty">지금 기준에 맞는 코인이 없어요. 없는 날이 더 많아요. 쉬는 것도 규칙이에요.</div>`;
+      if (!btcBad && !timeWhy) return normal();
+      if (!btcBad && timeWhy && unl) return `<div class="card" style="border-color:var(--amber)"><b style="color:var(--amber)">🔓 해제 중 (${unlockLeft("pump")}분 남음) — 규칙 밖 시간</b><p class="note" style="margin:6px 0 0">${timeWhy} 성적이 약했던 시간이라 참고만 하는 걸 추천해요. 모의매수에는 안 담아요.</p><button type="button" class="btn2" data-relock="pump" style="width:100%">🔒 다시 잠그기</button></div>` + normal();
       const held = pLoad().filter(x => x.kind === "pump" && OPEN.includes(x.status));
-      const why = btcBad ? `비트코인이 24시간 동안 <b>${pct(res.btc24)}</b> 빠졌어요 (−2% 이하). 이런 날은 급등주 성적이 나빴어요.` : rest ? "낮 <b>12~15시</b>는 쉬는 시간이에요 (1년 백테스트에서 승률 30%로 가장 약했어요). 15시 이후에 다시 검색하세요." : "<b>주말</b>은 쉬어요.";
+      const why = btcBad ? `비트코인이 24시간 동안 <b>${pct(res.btc24)}</b> 빠졌어요 (−2% 이하). 이런 날은 급등주 성적이 나빴어요.` : timeWhy + " 다음 매매 시간에 다시 검색하세요.";
       const sell = btcBad ? `<p class="note" style="margin:8px 0 0"><b class="dn">⚠️ 급등주로 산 코인이 있으면 지금 정리해요.</b> 1년 백테스트에서 이때 바로 판 게 수익도 더 좋고 손실 구간도 작았어요.${held.length ? "<br>모의 보유 중: " + held.map(x => esc(x.name)).join(", ") : ""}</p>` : "";
-      return `<div class="card" style="border-color:var(--warn);background:#fdf1f0"><b class="dn" style="font-size:18px">🚫 지금은 급등주 사지 않아요</b><p class="note" style="margin:6px 0 0">${why}</p>${sell}</div>` +
+      const unlockBtn = !btcBad ? `<button type="button" class="btn2" data-unlock="pump" style="width:100%">🔓 해제 (${UNLOCK_MIN}분 동안 후보 보기)</button>` : "";
+      return `<div class="card" style="border-color:var(--warn);background:#fdf1f0"><b class="dn" style="font-size:18px">🚫 지금은 급등주 사지 않아요</b><p class="note" style="margin:6px 0 0">${why}</p>${sell}${unlockBtn}</div>` +
         (top.length ? `<details class="card"><summary>참고용 후보 ${top.length}개 보기 (지금은 안 사요)</summary><p class="note" style="margin:6px 0 0">조건은 맞지만 지금은 매수 금지예요. 진입가·손절가는 일부러 안 보여줘요.</p>${top.map(r => card(r).replace('<div class="card">', '<div class="card" style="opacity:.6;margin:10px 0 0">')).join("")}</details>` : "");
     })() +
     ambCard + `<details class="card"><summary>나머지 참고용 보기 (${early.length + late.length + mkt.length}개)</summary>` +
@@ -562,7 +565,9 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
   const k = b.closest("section").dataset.p;
   b.disabled = true;
   try {
-    const r = await fetch("/api/run/" + k, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(readForm(k))});
+    const body = readForm(k);
+    if (k === "day" && !dayOpen() && isUnlocked("day")) Object.assign(body, {hourFrom: 0, hourTo: 24, weekendOff: false});   // 해제 중: 이번 검색만 시간 제한 없이
+    const r = await fetch("/api/run/" + k, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
     if (!r.ok) { $(".msg", sec(k)).textContent = (await r.json()).msg || "시작하지 못했어요."; b.disabled = false; return; }
   } catch(e) { $(".msg", sec(k)).textContent = "서버에 연결하지 못했어요."; b.disabled = false; return; }
   poll(k);
@@ -589,18 +594,41 @@ $$("[data-reset]").forEach(b => b.addEventListener("click", () => {
 }));
 
 
-// 단타는 평일 6~19시에만 검색 (그 밖에는 규칙상 신호가 안 나와서 버튼을 막음)
+// 쉬는 시간 잠금 + 해제(30분)
+const UNLOCK_MIN = 30;
+function isUnlocked(kind){ try { return Number(localStorage.getItem("unlock_" + kind) || 0) > Date.now(); } catch(e) { return false; } }
+function setUnlock(kind, on){ try { localStorage.setItem("unlock_" + kind, on ? String(Date.now() + UNLOCK_MIN * 60000) : "0"); } catch(e) {} }
+function unlockLeft(kind){ try { return Math.max(0, Math.ceil((Number(localStorage.getItem("unlock_" + kind) || 0) - Date.now()) / 60000)); } catch(e) { return 0; } }
+// 단타: 평일 6~19시 / 급등주: 평일 6~12시, 15~23시
 function dayOpen(){ const d = new Date(), hr = d.getHours(), wd = d.getDay(); return wd >= 1 && wd <= 5 && hr >= 6 && hr < 19; }
+function pumpClosedWhy(){ const d = new Date(), hr = d.getHours(), wd = d.getDay();
+  if (wd === 0 || wd === 6) return "<b>주말</b>은 쉬어요.";
+  if (hr >= 12 && hr < 15) return "낮 <b>12~15시</b>는 쉬는 시간이에요 (1년 백테스트에서 승률 30%로 가장 약했어요).";
+  if (hr >= 23 || hr < 6) return "밤 <b>11시 ~ 아침 6시</b>는 쉬는 시간이에요.";
+  return ""; }
 function dayGate(){
   const s = sec("day"); if (!s) return;
   const b = $("[data-go]", s), note = $("#dayGateNote");
-  if (dayOpen()) { if (b.textContent.startsWith("🚫")) b.textContent = "단타 검색 시작"; if (note) note.innerHTML = ""; return; }
+  if (dayOpen()) { if (!b.textContent.startsWith("단타 검색 시작")) b.textContent = "단타 검색 시작"; if (note) note.innerHTML = ""; return; }
   const d = new Date(), wd = d.getDay(), hr = d.getHours();
   const next = (wd >= 1 && wd <= 4 && hr >= 19) || (wd >= 1 && wd <= 5 && hr < 6) ? (hr < 6 ? "오늘 아침 6시" : "내일 아침 6시") : "월요일 아침 6시";
-  b.disabled = true; b.textContent = "🚫 지금은 단타 쉬는 시간";
-  if (note) note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--warn)"><b>단타는 평일 아침 6시 ~ 저녁 7시에만</b> 검색해요. 그 밖의 시간은 1년 백테스트에서 성적이 나빠서 신호를 안 내요.<br>다음 검색 가능: <b>${next}</b> · 밤에는 급등주 탭(15~23시)을 쓰세요.</p>`;
+  if (isUnlocked("day")) {
+    if (!b.disabled) b.textContent = "단타 검색 (🔓 규칙 밖 시간)";
+    note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--amber)"><b>🔓 해제 중 (${unlockLeft("day")}분 남음)</b> — 규칙 밖 시간이라 1년 백테스트에서 성적이 약했던 시간이에요. 신호가 떠도 참고만 하는 걸 추천해요. 모의매수에는 안 담아요.</p><button type="button" class="btn2" data-relock="day" style="width:100%">🔒 다시 잠그기</button>`;
+  } else {
+    b.disabled = true; b.textContent = "🚫 지금은 단타 쉬는 시간";
+    note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--warn)"><b>단타는 평일 아침 6시 ~ 저녁 7시에만</b> 검색해요. 저녁 7시 이후·새벽·주말은 1년 백테스트에서 10만 원당 평균 손실이라 뺀 시간이에요.<br>다음 검색 가능: <b>${next}</b> · 밤에는 급등주 탭(15~23시)을 쓰세요.</p><button type="button" class="btn2" data-unlock="day" style="width:100%">🔓 해제 (${UNLOCK_MIN}분 동안 검색 가능)</button>`;
+  }
 }
-setInterval(dayGate, 60000);
+document.addEventListener("click", e => {
+  const u = e.target.closest("[data-unlock]"), l = e.target.closest("[data-relock]");
+  if (!u && !l) return;
+  const kind = (u || l).dataset.unlock || (u || l).dataset.relock;
+  setUnlock(kind, !!u);
+  if (kind === "day") { const b = $("[data-go]", sec("day")); b.disabled = false; b.textContent = "단타 검색 시작"; dayGate(); }
+  if (kind === "pump" && last.pumpscan) renderPumpScan(last.pumpscan);
+});
+setInterval(() => { dayGate(); if (last.pumpscan && !isUnlocked("pump")) { const el = $("[data-relock=pump]"); if (el) renderPumpScan(last.pumpscan); } }, 60000);
 // ───────── 매수 안내 · 애매한 건 다음 타임 재검색 ─────────
 const WK = "watch_v1";
 const wLoad = () => { try { return JSON.parse(localStorage.getItem(WK) || "[]"); } catch(e) { return []; } };
@@ -705,9 +733,9 @@ function paperAuto(kind, res){
   if (kind === "pump" && cfg.autoPump) {
     const hr = new Date().getHours(), wd = new Date().getDay();
     const top = (res.rows || []).filter(r => r.core && !r.warn.length).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0)).slice(0, res.params.maxShow || 5);
-    const why = hr >= 12 && hr < 15 ? "낮 12~15시 쉬는 시간" : (wd === 0 || wd === 6) ? "주말" :
+    const why = hr >= 12 && hr < 15 ? "낮 12~15시 쉬는 시간" : (wd === 0 || wd === 6) ? "주말" : (hr >= 23 || hr < 6) ? "밤 11시~아침 6시 쉬는 시간" :
                 (res.btc24 != null && res.btc24 <= -2) ? `비트코인 24시간 ${pct(res.btc24, 1)} (−2% 이하)` : "";
-    pNote("pump", res.time, top.length ? (why ? `급등주 후보 ${top.length}개(${top.map(r => r.name).join(", ")}) → ${why}라서 안 샀어요` : `급등주 후보 ${top.length}개 → 모의매수에 담았어요`) : "급등주 후보 없음");
+    pNote("pump", res.time, top.length ? (why ? `급등주 후보 ${top.length}개(${top.map(r => r.name).join(", ")}) → 매수 금지(${why})라 안 샀어요` : `급등주 후보 ${top.length}개 → 모의매수에 담았어요`) : "급등주 후보 없음");
     if (why) return;
     pAdd(top.map(r => ({kind: "pump", market: r.market, name: r.name, signalTime: r.time, limit: r.close * 1.005, ref: r.close,
                         good: (r.rsi || 0) >= 70, wait: 3, stopPct: 5, tgtPct: 15, chkH: 12, chkPct: 3, maxH: 72})));
@@ -715,6 +743,7 @@ function paperAuto(kind, res){
   if (kind === "day" && cfg.autoDay) {
     const p = res.params || {};
     const sig = (res.rows || []).filter(r => r.status && !r.momo && r.stop && r.signalTime);
+    if (!dayOpen()) { pNote("day", res.time, `단타 신호 ${sig.length}개 → 규칙 밖 시간(해제 검색)이라 안 담았어요`); return; }
     pNote("day", res.time, sig.length ? `단타 신호 ${sig.length}개 → 모의매수에 담았어요` : "단타 신호 없음");
     pAdd(sig.map(r => ({kind: "day", market: r.market, name: r.name, setup: r.status, signalTime: r.signalTime, trigger: r.entry,
                         good: res.btcGap != null && res.btcGap >= 1.5,
