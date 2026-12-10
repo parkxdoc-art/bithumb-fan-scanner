@@ -62,6 +62,18 @@ VARIANTS = [
     ("D + 비트 0~10% · 최고가 -12% 정리", "D", "T", dict(M, trail=12)),
     ("D + 비트 0~10% + 고점 -50% 안쪽 · 최고가 -12% 정리", "D", "T", dict(M, hhMin=-50, trail=12)),
     ("A+B+C+D 모두 ③ + 비트 0~10%", "ABCD", "3", M),
+    # 4차: 최대 손실 구간 줄이기 (한꺼번에 여러 개 사서 같이 빠지는 것 막기)
+    ("손실↓ 비트 0~10% + 하루에 새로 사는 건 2개까지", "D", "3", dict(M, perDay=2)),
+    ("손실↓ 비트 0~10% + 하루에 3개까지", "D", "3", dict(M, perDay=3)),
+    ("손실↓ 비트 0~10% + 동시 보유 5개까지", "D", "3", dict(M, maxOpen=5)),
+    ("손실↓ 비트 0~10% + 손절선이 12%보다 멀면 안 삼", "D", "3", dict(M, stopMax=12)),
+    ("손실↓ 비트 0~10% + 손절선이 15%보다 멀면 안 삼", "D", "3", dict(M, stopMax=15)),
+    ("손실↓ 비트 0~10% + 비트코인이 20일선 아래 마감하면 다 정리", "D", "3", dict(M, btcExit20=True)),
+    ("손실↓ 비트 0~10% + 하루 2개 + 손절선 15%↓", "D", "3", dict(M, perDay=2, stopMax=15)),
+    ("손실↓ 비트 0~10% + 하루 2개 + 비트 20일선 아래면 정리", "D", "3", dict(M, perDay=2, btcExit20=True)),
+    ("손실↓ 비트 0~10% + 고점 -50% 안쪽 + 하루 2개", "D", "3", dict(M, hhMin=-50, perDay=2)),
+    ("손실↓ 비트 0~10% + 거래대금 30억↑ + 하루 2개", "D", "3", dict(M, valMin=3e9, perDay=2)),
+    ("손실↓ 비트 0~10% · 최고가 -12% 정리 + 하루 2개", "D", "T", dict(M, trail=12, perDay=2)),
 ]
 
 SW_EDGES = {
@@ -183,7 +195,7 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                 continue
             stop = min(c["l"] for c in cs[i - p["lowLook"] + 1:i + 1]) * (1 - p["lowBuf"] / 100)
             limit = cl[i] * (1 + p["limitBuffer"] / 100)
-            if (1 - stop / limit) * 100 > p["maxStop"]:
+            if (1 - stop / limit) * 100 > o.get("stopMax", p["maxStop"]):
                 continue
             k = None
             for j in range(i + 1, min(i + 1 + p["limitWait"], len(cs))):
@@ -198,7 +210,7 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
             if entry <= stop:
                 continue
             peak, why, ex = entry, None, None
-            arm20 = arm50 = armb = False   # 선 위로 한 번 올라탄 뒤에 다시 깨야 정리 (바닥에서 사자마자 팔지 않게)
+            arm20 = arm50 = armb = armb20 = False   # 선 위로 한 번 올라탄 뒤에 다시 깨야 정리 (바닥에서 사자마자 팔지 않게)
             last = min(k + p["maxHold"], len(cs) - 1)
             for j in range(k, last + 1):
                 b = cs[j]
@@ -231,6 +243,10 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                     if armb and g[0] < 0:
                         hit = "비트코인 50일선 아래"
                     armb = armb or g[0] > 0
+                if not hit and o.get("btcExit20") and g and g[1] is not None:
+                    if armb20 and g[1] < 0:
+                        hit = "비트코인 20일선 아래"
+                    armb20 = armb20 or g[1] > 0
                 if hit:
                     ex, why = b["c"] * (1 - slip), hit
                     break
@@ -296,8 +312,14 @@ def backtest(body=None, progress=lambda d, t, m: None):
     qs[-1] = "9999"
     qe = list(zip(qs, qs[1:]))
     variants, all_trades = [], {}
-    for vi, (vname, *_r) in enumerate(VARIANTS):
-        ts = dt.cap_open(per[vi][0], k, rank)
+    for vi, (vname, _kind, _ex, o) in enumerate(VARIANTS):
+        ts = per[vi][0]
+        if o.get("perDay"):   # 같은 날 신호가 여러 개면 신호 날 거래대금 큰 순서로 몇 개만
+            by = {}
+            for t in sorted(ts, key=lambda t: -(t["feat"].get("하루 거래대금(억)") or 0)):
+                by.setdefault(t["entryTime"], []).append(t)
+            ts = [t for g in by.values() for t in g[:o["perDay"]]]
+        ts = dt.cap_open(ts, min(k, o["maxOpen"]) if o.get("maxOpen") else k, rank)
         ts.sort(key=lambda t: t["entryTime"])
         sm = dt.summarize(ts) if ts else {}
         wins = sorted(t["won"] for t in ts)
@@ -312,15 +334,17 @@ def backtest(body=None, progress=lambda d, t, m: None):
                              avgWinPct=(sum(t["pct"] for t in ts if t["won"] > 0) / max(1, sum(t["won"] > 0 for t in ts))),
                              avgLossPct=(sum(t["pct"] for t in ts if t["won"] <= 0) / max(1, sum(t["won"] <= 0 for t in ts))),
                              perMonth=round(len(ts) / (p["days"] / 30.4), 1),
+                             retDD=(sm.get("totalWon", 0) / sm["maxDDWon"]) if sm.get("maxDDWon") else None,
                              quarters=[round(sum(t["won"] for t in ts if q0 <= t["entryTime"] < q1)) for q0, q1 in qe],
                              noTop5=sum(wins[:-5]) if len(wins) > 5 else 0,
                              stressWon=sum(wins) - len(ts) * p["invest"] * 0.01))
         all_trades[vi] = ts
-    # 3달씩 4구간이 모두 플러스 + 큰 수익 5번 빼도 플러스 + 매매 30번↑ → 그중 가장 약한 구간이 가장 큰 것
+    # 3달씩 4구간이 모두 플러스 + 큰 수익 5번 빼도 플러스 + 매매 30번↑
     cand = range(len(variants))
     ok = [i for i in cand if all(q > 0 for q in variants[i]["quarters"]) and variants[i]["noTop5"] > 0
           and variants[i]["trades"] >= 30]
-    best = max(ok or cand, key=lambda i: min(variants[i]["quarters"] or [0]))
+    # 그중 '총 손익 ÷ 최대 손실 구간'이 가장 큰 것 (같은 손실로 가장 많이 번 것)
+    best = max(ok or cand, key=lambda i: variants[i]["retDD"] or 0)
     if (body or {}).get("only"):
         best = next((i for i, v in enumerate(VARIANTS) if v[0].startswith(body["only"])), best)
     return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d"),

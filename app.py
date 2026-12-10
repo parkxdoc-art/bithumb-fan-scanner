@@ -200,7 +200,7 @@ def csv_out(kind):
                f" · 익절 없음 · 최대 {p.get('maxHold')}일 · 한 번 {int(p.get('invest') or 0):,}원 · 총 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}% · 재매수 대기 {p.get('cooldown')}일 · 앞뒤 기준일 {res.get('mid')}"]
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]), _r(v["pfWon"]),
                  round(v["firstWon"]), round(v["secondWon"]), v["misses"], " / ".join(f"{k} {n}" for k, n in v["exits"].items()),
-                 round(v.get("noTop5", 0)), round(v.get("stressWon", 0)), v.get("avgDays"), _r(v.get("avgWinPct")), _r(v.get("avgLossPct")), _r(v.get("bestPct"))]
+                 round(v.get("noTop5", 0)), round(v.get("stressWon", 0)), v.get("avgDays"), _r(v.get("avgWinPct")), _r(v.get("avgLossPct")), _r(v.get("bestPct")), _r(v.get("retDD"))]
                 + list(v.get("quarters", [])) for v in res.get("variants", [])]
         rows.append([])
         for k2, v2 in list((res.get("entries") or {}).items()) + list((res.get("exitNames") or {}).items()):
@@ -227,7 +227,7 @@ def csv_out(kind):
                          _r(t["pct"]), round(t["won"]), _r(t["peakPct"])] + [_r(ft.get(k)) for k in fk])
         return _csv(["사는 방법 · 파는 방법", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
                      "앞쪽 절반(원)", "뒤쪽 절반(원)", "지정가 취소", "청산 종류", "큰 수익 5번 빼면(원)", "체결 1% 더 나쁘면(원)",
-                     "평균 보유(일)", "이긴 매매 평균%", "진 매매 평균%", "최고 수익%"]
+                     "평균 보유(일)", "이긴 매매 평균%", "진 매매 평균%", "최고 수익%", "총손익÷최대손실"]
                     + [f"{q} 구간(원)" for q in res.get("quarterNames", [])], rows, "swing_backtest.csv", top)
     if kind in ("pumpbt", "superbt"):
         res = (JOBS.get(kind) or {}).get("result") or {}
