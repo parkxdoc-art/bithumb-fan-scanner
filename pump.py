@@ -390,6 +390,10 @@ BT_VARIANTS = [
     ("시험: 최종 규칙 + 지정가를 종가 -1%로 (조금 눌릴 때 사기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "buf": -1}),
     ("시험: 최종 규칙 + 지정가를 종가 -2%로 (더 눌릴 때 사기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "buf": -2}),
     ("시험: 최종 규칙 + 낮 12~15시 알림은 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15)}),
+    ("손절필요 A: 최종 규칙(12~15시 뺌) + 1시간 종가가 EMA20 아래 & 매수가 아래면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "A"}),
+    ("손절필요 B: 최종 규칙(12~15시 뺌) + 매수가 -3% 아래 마감 & 거래량 줄면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "B"}),
+    ("손절필요 C: 최종 규칙(12~15시 뺌) + 비트코인 24시간 -2% 이하로 빠지면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
+    ("손절필요 D: 최종 규칙(12~15시 뺌) + 산 뒤 6시간 동안 매수가 위로 못 가면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "D"}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -573,6 +577,22 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 if chk_h and j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
                     ex, why = b["c"] * (1 - slip), "힘없어정리"
                     break
+                # '지금 손절 필요' 후보 (산 다음 봉부터, 깨어 있는 시간에만 확인)
+                ex_k = opt.get("exit")
+                if ex_k and j > k and (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"]):
+                    hit = False
+                    if ex_k == "A":
+                        hit = e20[j] and b["c"] < e20[j] and b["c"] < entry
+                    elif ex_k == "B":
+                        hit = b["c"] <= entry * 0.97 and va[j] and vo[j] < va[j]
+                    elif ex_k == "C":
+                        bb = btc_at(b["ts"] + timedelta(hours=1))
+                        hit = bb is not None and bb[1] <= -2
+                    elif ex_k == "D":
+                        hit = j - k + 1 >= 6 and peak < entry * 1.005
+                    if hit:
+                        ex, why = b["c"] * (1 - slip), "손절필요(" + ex_k + ")"
+                        break
             if why is None:
                 j = last
                 ex, why = cs[j]["c"] * (1 - slip), "시간청산"
