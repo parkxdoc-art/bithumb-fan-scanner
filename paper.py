@@ -6,6 +6,7 @@
 kind="pump" (급등주 최종 규칙)
   지정가 = 신호봉 종가 × (1 + 여유%), 3시간 안에 안 사지면 취소
   익절 +15% · 손절 -5% · 12시간 안에 +3% 못 가면 정리(밤이면 아침에) · 3일 지나면 정리
+  · 비트코인 24시간 -2% 이하로 빠지면 정리 (손절필요 C, 1년 백테스트 앞·뒤 모두 좋아짐)
 kind="day" (단타 최종본)
   신호봉 고가를 2봉 안에 넘으면 고가×(1+여유%) 지정가 (갭으로 시가가 그 아래면 바로 체결),
   못 넘거나 3봉 안에 안 내려오면 취소. 손절 = 검색 때 손절가, 목표 = 매수가 + (매수가-손절)×손익비, 최대 16봉
@@ -39,7 +40,7 @@ def _open(tr, entry, k, cs, amount, peak, extra=""):
                 peakPct=(peak / entry - 1) * 100, note=extra)
 
 
-def _pump(tr, cs, i):
+def _pump(tr, cs, i, btc24=lambda ts: None):
     amount = float(tr.get("amount") or 500000)
     lim = float(tr["limit"])
     wait = int(tr.get("wait", 3))
@@ -64,6 +65,10 @@ def _pump(tr, cs, i):
         awake = 6 <= (b["ts"] + timedelta(hours=1)).hour < 23
         if j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
             return _result(tr, entry, b["c"] * (1 - SLIP), "힘없어 정리", k, j, cs, amount)
+        # 손절필요 C (1년 백테스트로 채택): 비트코인 24시간 -2% 이하로 빠지면 정리
+        bc = btc24(b["ts"])
+        if j > k and awake and bc is not None and bc <= -2:
+            return _result(tr, entry, b["c"] * (1 - SLIP), "손절필요(비트코인 급락)", k, j, cs, amount)
     if k + max_h <= len(cs) - 1:
         return _result(tr, entry, cs[k + max_h]["c"] * (1 - SLIP), "3일 정리", k, k + max_h, cs, amount)
     held = len(cs) - k
@@ -122,6 +127,16 @@ def check(trades):
     """trades: 폰에 저장된 매매 목록 → 매매마다 지금 상태"""
     out, cache = [], {}
     now = datetime.now(dt.scanner.KST).replace(tzinfo=None)
+    btc24 = lambda ts: None
+    if any(t.get("kind") == "pump" for t in trades):
+        try:
+            oldest = min(datetime.fromisoformat(str(t["signalTime"])[:19]) for t in trades if t.get("kind") == "pump")
+            hrs = int((now - oldest).total_seconds() // 3600) + 40
+            bs = dt.fetch("KRW-BTC", 60, min(max(hrs, 60), 24 * 21))
+            ch = {bs[k]["ts"]: (bs[k]["c"] / bs[k - 24]["c"] - 1) * 100 for k in range(24, len(bs))}
+            btc24 = ch.get
+        except Exception:
+            pass
     for tr in trades[:60]:
         try:
             m = tr["market"]
@@ -138,7 +153,7 @@ def check(trades):
             if i is None:
                 out.append(dict(id=tr.get("id"), status="신호봉을 못 찾음"))
                 continue
-            out.append(_pump(tr, cs, i) if tr.get("kind") == "pump" else _day(tr, cs, i))
+            out.append(_pump(tr, cs, i, btc24) if tr.get("kind") == "pump" else _day(tr, cs, i))
         except Exception as e:
             out.append(dict(id=tr.get("id"), status="오류", error=str(e)[:100]))
     return dict(time=dt.scanner.now_kst(), results=out)
