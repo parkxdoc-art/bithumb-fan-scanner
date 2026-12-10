@@ -67,7 +67,7 @@ def params(body=None, defaults=None):
 # ───────── 빗썸 API (초당 약 14회로 제한) ─────────
 _lock = threading.Lock()
 _last = [0.0]
-GAP = 0.07
+GAP = 0.05
 
 
 def _get(path, query=None, tries=4):

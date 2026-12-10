@@ -40,15 +40,9 @@ VARIANTS = [
     ("F", 7, 30, 0, 72, 0, 0),
     ("F", 7, 0, 15, 120, 0, 0),
     ("F", 7, 20, 0, 72, 12, 5),
-    ("G", 7, 30, 0, 72, 0, 0),
-    ("G", 7, 0, 15, 120, 0, 0),
-    ("G", 7, 20, 0, 72, 12, 5),
-    ("H", 7, 30, 0, 72, 0, 0),
-    ("H", 7, 0, 15, 120, 0, 0),
     ("I", 7, 30, 0, 72, 0, 0),
     ("I", 7, 0, 15, 120, 0, 0),
-    ("J", 7, 30, 0, 72, 0, 0),
-    ("B", 7, 30, 0, 72, 0, 0),
+    ("I", 7, 20, 0, 72, 12, 5),
 ]
 
 
@@ -252,15 +246,27 @@ def backtest(body=None, progress=lambda d, t, m: None):
     now = btc[-1]["ts"]
     mid = now - timedelta(days=p["days"] / 2)
     per = {vi: ([], 0) for vi in range(len(VARIANTS))}
-    used, done = 0, 0
+    used, done, skipped = 0, 0, [0]
+
+    def quiet(m):
+        """일봉으로 먼저 거름: 기간 동안 하루 거래대금이 한 번도 10억 아래로 안 내려간 코인은
+        '터지기 전 24시간 3억↓' 조건을 만족할 수 없어서 1시간봉을 안 불러옴 (시간 절약)"""
+        try:
+            ds = dt.fetch_days(m, p["days"] + 3)
+        except Exception:
+            return True
+        vals = [x["c"] * x["v"] for x in ds[-(p["days"] + 1):]]
+        return not vals or min(vals) < 1e9
 
     def one(m):
+        if not quiet(m):
+            return "skip"
         cs = dt.fetch(m, 60, p["days"] * 24 + 520)
         if len(cs) < 700:
             return None
         return _coin(cs, p, mid, m, names.get(m, m), btc_at)
 
-    with ThreadPoolExecutor(max_workers=3) as ex:
+    with ThreadPoolExecutor(max_workers=8) as ex:
         futs = {ex.submit(one, m): m for m in pool}
         for fu in as_completed(futs):
             done += 1
@@ -270,6 +276,9 @@ def backtest(body=None, progress=lambda d, t, m: None):
             except Exception:
                 r = None
             if r is None:
+                continue
+            if r == "skip":
+                skipped[0] += 1
                 continue
             used += 1
             for vi, (ts, ms) in r.items():
@@ -300,7 +309,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
         all_trades[vi] = ts
     ok = [i for i, v in enumerate(variants) if v["firstWon"] > 0 and v["secondWon"] > 0 and v["trades"] >= 10]
     best = max(ok or range(len(variants)), key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
-    return dict(params=p, coins=used, mid=mid.strftime("%Y-%m-%d"),
+    return dict(params=p, coins=used, skipped=skipped[0], mid=mid.strftime("%Y-%m-%d"),
                 quarterNames=[f"{a[:10]}~" for a, _ in qe],
                 variants=variants, best=best, bestName=variants[best]["name"], tradesName=variants[best]["name"],
                 trades=all_trades[best], lossStudy={}, stressNote="체결 1%씩 더 나쁘면")

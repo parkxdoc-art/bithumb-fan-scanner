@@ -159,7 +159,7 @@ def csv_out(kind):
     if kind in ("pumpbt", "superbt"):
         res = (JOBS.get(kind) or {}).get("result") or {}
         p = res.get("params") or {}
-        top = [f"{'초급등' if kind == 'superbt' else '급등주 기준'} 백테스트: 기간 {p.get('days')}일 · 코인 {res.get('coins')}개 · {'바닥에서 거래량 폭발 + 양봉 · 슬리피지 ' + str(p.get('slipPct')) + '% · 신호 때 24h 거래대금 ' + str(int((p.get('minVal24') or 0) / 1e4)) + '만원↑' if kind == 'superbt' else '거래대금 2배↑+RSI 60↑+경고 없음'} · 지정가 종가+{p.get('limitBuffer')}% {p.get('limitWait')}시간 유지"
+        top = [f"{'초급등' if kind == 'superbt' else '급등주 기준'} 백테스트: 기간 {p.get('days')}일 · 코인 {res.get('coins')}개{(' (큰 코인 ' + str(res.get('skipped')) + '개는 일봉으로 먼저 제외)') if res.get('skipped') else ''} · {'바닥에서 거래량 폭발 + 양봉 · 슬리피지 ' + str(p.get('slipPct')) + '% · 신호 때 24h 거래대금 ' + str(int((p.get('minVal24') or 0) / 1e4)) + '만원↑' if kind == 'superbt' else '거래대금 2배↑+RSI 60↑+경고 없음'} · 지정가 종가+{p.get('limitBuffer')}% {p.get('limitWait')}시간 유지"
                f" · 한 번 {int(p.get('invest') or 0):,}원 · 총 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 매매시간 {p.get('hourFrom')}~{p.get('hourTo')}시 · 주말 {'쉼' if p.get('weekendOff') else '매매'} · 재매수 대기 {p.get('cooldown')}시간 · 앞뒤 기준일 {res.get('mid')}"]
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]), _r(v["pfWon"]),
                  round(v["firstWon"]), round(v["secondWon"]), v["misses"], " / ".join(f"{k} {n}" for k, n in v["exits"].items()),
