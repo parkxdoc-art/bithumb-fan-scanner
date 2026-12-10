@@ -165,6 +165,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     </div>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
+  <div id="pumpGateNote"></div>
   <button class="btn" data-go>급등주 검색</button>
   <div class="bar"><i></i></div><div class="msg">대기</div>
 </div>
@@ -620,15 +621,24 @@ function dayGate(){
     note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--warn)"><b>단타는 평일 아침 6시 ~ 저녁 7시에만</b> 검색해요. 저녁 7시 이후·새벽·주말은 1년 백테스트에서 10만 원당 평균 손실이라 뺀 시간이에요.<br>다음 검색 가능: <b>${next}</b> · 밤에는 급등주 탭(15~23시)을 쓰세요.</p><button type="button" class="btn2" data-unlock="day" style="width:100%">🔓 해제 (${UNLOCK_MIN}분 동안 검색 가능)</button>`;
   }
 }
+
+function pumpGate(){
+  const note = $("#pumpGateNote"); if (!note) return;
+  const why = pumpClosedWhy();
+  if (!why) { note.innerHTML = ""; return; }
+  note.innerHTML = isUnlocked("pump")
+    ? `<p class="note" style="margin:8px 0 0;color:var(--amber)"><b>🔓 해제 중 (${unlockLeft("pump")}분 남음)</b> — 규칙 밖 시간이에요. 검색하면 후보 카드가 정상으로 보여요(참고만 추천, 모의매수엔 안 담아요).</p><button type="button" class="btn2" data-relock="pump" style="width:100%">🔒 다시 잠그기</button>`
+    : `<p class="note" style="margin:8px 0 0;color:var(--warn)"><b>🚫 지금은 급등주 사지 않아요.</b> ${why}<br>검색은 돼요 — 들고 있는 코인의 <b>⚠️ 지금 손절 필요</b> 확인용이에요. 후보는 접혀서 진입가 없이 보여요.</p><button type="button" class="btn2" data-unlock="pump" style="width:100%">🔓 해제 (30분 동안 후보 보기)</button>`;
+}
 document.addEventListener("click", e => {
   const u = e.target.closest("[data-unlock]"), l = e.target.closest("[data-relock]");
   if (!u && !l) return;
   const kind = (u || l).dataset.unlock || (u || l).dataset.relock;
   setUnlock(kind, !!u);
   if (kind === "day") { const b = $("[data-go]", sec("day")); b.disabled = false; b.textContent = "단타 검색 시작"; dayGate(); }
-  if (kind === "pump" && last.pumpscan) renderPumpScan(last.pumpscan);
+  if (kind === "pump") { pumpGate(); if (last.pumpscan) renderPumpScan(last.pumpscan); }
 });
-setInterval(() => { dayGate(); if (last.pumpscan && !isUnlocked("pump")) { const el = $("[data-relock=pump]"); if (el) renderPumpScan(last.pumpscan); } }, 60000);
+setInterval(() => { dayGate(); pumpGate(); if (last.pumpscan && !isUnlocked("pump")) { const el = $("[data-relock=pump]"); if (el) renderPumpScan(last.pumpscan); } }, 60000);
 // ───────── 매수 안내 · 애매한 건 다음 타임 재검색 ─────────
 const WK = "watch_v1";
 const wLoad = () => { try { return JSON.parse(localStorage.getItem(WK) || "[]"); } catch(e) { return []; } };
@@ -828,7 +838,7 @@ function renderPaper(){
 })();
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js"); } catch(e) {} }
 window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, setTab};
-setTimeout(dayGate, 0);
+setTimeout(() => { dayGate(); pumpGate(); }, 0);
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
 if (!["swing", "day", "pumpscan", "paper", "bt"].includes(start)) start = "day";
