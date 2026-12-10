@@ -666,3 +666,125 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 quarterNames=[f"{a[:10]}~" for a, _ in quarter_edges],
                 variants=variants, best=best, bestName=variants[best]["name"],
                 trades=all_trades[real])
+
+
+# ───────── 급등한 코인 비교 (하니엉아가 고른 코인들의 공통점 찾기) ─────────
+CMP_DEFAULTS = dict(symbols="아하토큰,UMA,레이", lookback=36)
+
+
+def cmp_params(body=None):
+    p = dict(CMP_DEFAULTS)
+    b = body or {}
+    if isinstance(b.get("symbols"), str) and b["symbols"].strip():
+        p["symbols"] = b["symbols"]
+    try:
+        p["lookback"] = max(6, min(int(float(b.get("lookback", p["lookback"]))), 120))
+    except (TypeError, ValueError):
+        pass
+    return p
+
+
+def compare(body=None, progress=lambda d, t, m: None):
+    """코인마다 최근 급등의 시작점(급등 전 저점)과 그 직전 모습, 급등주 기준이 언제 떴는지 정리"""
+    p = cmp_params(body)
+    names = dict(dt.scanner.krw_markets())
+    by_name = {v.replace(" ", ""): k for k, v in names.items()}
+    markets = []
+    for s in p["symbols"].replace("，", ",").split(","):
+        s = s.strip().replace(" ", "")
+        if not s:
+            continue
+        m = by_name.get(s) or (s.upper() if s.upper().startswith("KRW-") else "KRW-" + s.upper())
+        markets.append(m)
+    markets = markets[:8]
+    btc = dt.fetch("KRW-BTC", 60, 300)
+    bcl = [x["c"] for x in btc]
+    be = ema(bcl, 20)
+    bends = [x["ts"] + timedelta(hours=1) for x in btc]
+
+    def btc_at(t):
+        k = bisect_right(bends, t) - 1
+        if k < 24 or not be[k]:
+            return None
+        return ((bcl[k] / be[k] - 1) * 100, (bcl[k] / bcl[k - 24] - 1) * 100)
+
+    rows = []
+    for n, m in enumerate(markets):
+        progress(n, len(markets), f"{names.get(m, m)} 확인 중")
+        if m not in names:
+            rows.append(dict(market=m, name=m[4:], error="빗썸 원화마켓에 없는 이름이에요. 한글 이름(예: 아하토큰)이나 심볼(예: UMA)로 넣어주세요."))
+            continue
+        try:
+            cs = dt.fetch(m, 60, 700)
+        except Exception as e:
+            rows.append(dict(market=m, name=names.get(m, m), error=str(e)))
+            continue
+        if len(cs) < 520:
+            rows.append(dict(market=m, name=names.get(m, m), error="1시간봉이 부족해요(상장 얼마 안 됨)"))
+            continue
+        cl = [x["c"] for x in cs]
+        vo = [x["v"] for x in cs]
+        e20, e50, e480 = ema(cl, 20), ema(cl, 50), ema(cl, 480)
+        va = sma(vo, 20)
+        rs = dt.rsi_series(cl, 14)
+        L = len(cs)
+        peak = max(range(L - p["lookback"], L), key=lambda k: cs[k]["h"])
+        start = min(range(max(500, peak - p["lookback"]), peak + 1), key=lambda k: cs[k]["l"])
+        pre = max(500, start - 1)
+        gain = (cs[peak]["h"] / cs[start]["l"] - 1) * 100
+
+        def feat(i):
+            f = features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at) or {}
+            val24 = sum(cs[k]["c"] * vo[k] for k in range(i - 23, i + 1))
+            f.update(_extra(cs, i, val24))
+            return f
+
+        # 급등 전후로 급등주 기준이 언제 떴는지
+        fires = []
+        for i in range(max(500, start - 12), L):
+            v24 = sum(vo[i - 23:i + 1])
+            v168 = sum(vo[i - 167:i + 1])
+            vr = v24 / (v168 / 7) if v168 else 0
+            c = cl[i]
+            warn = []
+            if (c / cl[i - 168] - 1) * 100 >= 30:
+                warn.append("7일 +30%↑")
+            if e480[i] and (c / e480[i] - 1) * 100 >= 15:
+                warn.append("일봉 과열")
+            if (c / cl[i - 24] - 1) * 100 >= 10:
+                warn.append("24시간 +10%↑")
+            b = btc_at(cs[i]["ts"] + timedelta(hours=1))
+            val24 = sum(cs[k]["c"] * vo[k] for k in range(i - 23, i + 1))
+            miss = []
+            if vr < 2:
+                miss.append(f"거래대금 {vr:.1f}배(2배 미만)")
+            if rs[i] is None or rs[i] < 60:
+                miss.append(f"RSI {rs[i] or 0:.0f}(60 미만)")
+            miss += warn
+            if b and b[1] <= -2:
+                miss.append("비트코인 24h -2% 이하")
+            if val24 < 1e9:
+                miss.append("24h 거래대금 10억 미만")
+            fut = cs[i + 1:]
+            fires.append(dict(time=(cs[i]["ts"] + timedelta(hours=1)).strftime("%m-%d %H시"),
+                              close=c, ok=not miss, miss=miss, vr=vr, rsi=rs[i],
+                              upAfter=(max(x["h"] for x in fut) / c - 1) * 100 if fut else None))
+        rows.append(dict(market=m, symbol=m[4:], name=names.get(m, m), gain=gain,
+                         startTime=(cs[start]["ts"]).strftime("%m-%d %H시"),
+                         peakTime=(cs[peak]["ts"]).strftime("%m-%d %H시"),
+                         startPrice=cs[start]["l"], peakPrice=cs[peak]["h"],
+                         pre=feat(pre), atStart=feat(start), fires=fires,
+                         firstOk=next((f for f in fires if f["ok"]), None)))
+    # 공통점: 특징마다 세 코인 값이 모두 같은 구간에 있는지
+    ok = [r for r in rows if not r.get("error")]
+    allE = dict(EDGES, **EXTRA_EDGES)
+    common = []
+    for k, edges in allE.items():
+        xs = [r["pre"].get(k) for r in ok]
+        if len(ok) < 2 or any(x is None for x in xs):
+            continue
+        bs = {_bin(edges, x) for x in xs}
+        common.append(dict(feature=k, values=xs, same=len(bs) == 1,
+                           bin=_label(edges, bs.pop()) if len(bs) == 1 else None))
+    common.sort(key=lambda c: not c["same"])
+    return dict(time=dt.scanner.now_kst(), params=p, rows=rows, common=common)
