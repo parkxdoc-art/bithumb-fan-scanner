@@ -137,7 +137,7 @@ def check(trades):
             btc24 = ch.get
         except Exception:
             pass
-    for tr in trades[:60]:
+    for tr in trades[:150]:
         try:
             m = tr["market"]
             st = datetime.fromisoformat(str(tr["signalTime"])[:19])
