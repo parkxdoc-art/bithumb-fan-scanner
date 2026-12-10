@@ -250,7 +250,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="swingbt" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>스윙 백테스트 (일봉)</b> — 저점에서 사서 크게 먹는 방법을 찾아요. <b>2차:</b> 1차 ⭐(20일선 회복 + 거래량 1.5배 · 최고가 -15% 정리)에 <b>비트코인 50일선 위일 때만 사기</b>를 붙이고, 손절이 몰린 구간을 하나씩 빼서 17가지를 지난 2년으로 비교해요.<br>· 신호 다음 날부터 <b>지정가(신호날 종가 +1%)</b>를 2일 걸어 둬요.<br>· 손절선 = 최근 10일 최저가 -1% (매수가에서 20%보다 멀면 안 삼)<br>· <b>익절 없음</b> — 정리 기준에 걸릴 때까지 들고 가요.<br>· 최대 30일 보유 후 정리 · 한 번 50만 원, 총 500만 원(동시에 10개까지), 단타·급등주와 따로예요.</p>
+  <p class="note" style="margin-top:0"><b>스윙 백테스트 (일봉)</b> — 저점에서 사서 크게 먹는 방법을 찾아요. <b>3차:</b> 20일선 회복 + 거래량 1.5배 · 최고가 -15% 정리 · <b>비트코인 50일선 위 0~10%일 때만</b> 사기를 기본으로, 초반(2024-12~2025-06) 손절을 줄일 조건을 하나씩 더해 13가지를 비교해요. ⭐는 <b>3달씩 4구간이 모두 플러스</b>인 것 중에서 골라요.<br>· 신호 다음 날부터 <b>지정가(신호날 종가 +1%)</b>를 2일 걸어 둬요.<br>· 손절선 = 최근 10일 최저가 -1% (매수가에서 20%보다 멀면 안 삼)<br>· <b>익절 없음</b> — 정리 기준에 걸릴 때까지 들고 가요.<br>· 최대 30일 보유 후 정리 · 한 번 50만 원, 총 500만 원(동시에 10개까지), 단타·급등주와 따로예요.</p>
   <details><summary>백테스트 조건</summary>
     <div class="grid">
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
@@ -531,7 +531,7 @@ function renderBtInto(k, res){
   const rows = vs.map((v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${i === res.best ? "⭐ " : ""}${esc(v.name)}</td><td>${v.trades}</td><td>${v.winRate.toFixed(0)}%</td><td class="${cls(v.totalWon)}"><b>${w(v.totalWon)}</b></td><td class="dn">-${Math.round(v.maxDDWon).toLocaleString("ko-KR")}</td><td class="${cls(v.firstWon)}">${w(v.firstWon)}</td><td class="${cls(v.secondWon)}">${w(v.secondWon)}</td></tr>`).join("");
   const tr = (res.trades || []).slice().reverse().map(t => `<tr><td>${esc(t.name)}</td><td>${tm(t.entryTime)}</td><td><span class="pill p-${esc(t.why)}">${esc(t.why)}</span></td><td class="${cls(t.won)}">${w(t.won)}</td><td>${t.bars}${k === "swingbt" ? "일" : "h"}</td></tr>`).join("");
   const SW = k === "swingbt";
-  out.innerHTML = `<div class="card"><b>가장 좋았던 ${SW ? "사는·파는 방법" : "파는 방법"}</b><p class="note" style="margin:4px 0">⭐ ${esc(res.bestName)}<br>(앞·뒤 절반 둘 다 플러스${SW ? "이고 큰 수익 5번을 빼도 플러스" : ""}이고, 약한 쪽 절반도 가장 많이 번 것)</p>
+  out.innerHTML = `<div class="card"><b>가장 좋았던 ${SW ? "사는·파는 방법" : "파는 방법"}</b><p class="note" style="margin:4px 0">⭐ ${esc(res.bestName)}<br>(${SW ? "3달씩 4구간 모두 플러스 · 큰 수익 5번 빼도 플러스 · 매매 30번↑ 중에서 가장 약한 구간도 가장 많이 번 것" : "앞·뒤 절반 둘 다 플러스이고, 약한 쪽 절반도 가장 많이 번 것"})</p>
     <div class="stats"><div class="stat"><b>${b.trades}</b><span>매매 (한 달 ${b.perMonth}번)</span></div><div class="stat"><b class="${cls(b.totalWon)}">${w(b.totalWon)}</b><span>총 손익</span></div><div class="stat"><b>${(b.winRate || 0).toFixed(0)}%</b><span>이긴 비율</span></div></div>
     <p class="note">코인 ${res.coins}개 · 지정가 안 채워져서 취소 ${b.misses}번 · 가장 크게 잃은 구간 -${Math.round(b.maxDDWon || 0).toLocaleString("ko-KR")}원 · 번 돈/잃은 돈 ${b.pfWon == null ? "-" : b.pfWon.toFixed(2)}</p>
     ${SW ? `<p class="note">평균 보유 ${b.avgDays}일 · 이긴 매매 평균 ${pct(b.avgWinPct || 0, 1)} · 진 매매 평균 ${pct(b.avgLossPct || 0, 1)} · 최고 ${pct(b.bestPct || 0, 0)}</p><details><summary class="note">사는 방법·파는 방법 설명</summary><p class="note">${Object.values(res.entries || {}).map(esc).join("<br>")}<br><br>${Object.values(res.exitNames || {}).map(esc).join("<br>")}</p></details>` : ""}

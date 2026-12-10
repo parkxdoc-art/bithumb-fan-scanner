@@ -47,24 +47,21 @@ EXITS = {
 # 옵션: btc=비트코인 일봉이 50일선 위일 때만 · btcMax=비트 50일선 거리 이 % 미만 · trail=최고가 대비 몇 % 빠지면 정리(정리 'T')
 #       hhMin=90일 고점 대비 이 % 이상(너무 무너진 코인 제외) · vrMin/vrMax=거래량 배수 · rsiMin=일봉 RSI · valMin=신호 날 거래대금
 B1 = dict(btc=True)
+M = dict(btc=True, btcMax=10)   # 비트코인 50일선 위 0~10% (너무 과열이면 안 삼)
 VARIANTS = [
-    ("1차 ⭐ D ③ 그대로 (비교용)", "D", "3", {}),
-    ("D ③ + 비트코인 50일선 위일 때만 사기", "D", "3", B1),
-    ("D + 비트 50일선 위 · 최고가 -12% 정리", "D", "T", dict(B1, trail=12)),
-    ("D + 비트 50일선 위 · 최고가 -20% 정리", "D", "T", dict(B1, trail=20)),
-    ("D ③ + 비트 위 + 90일 고점 대비 -50% 안쪽만", "D", "3", dict(B1, hhMin=-50)),
-    ("D ③ + 비트 위 + 거래량 2~5배만", "D", "3", dict(B1, vrMin=2, vrMax=5)),
-    ("D ③ + 비트 위 + RSI 50↑만", "D", "3", dict(B1, rsiMin=50)),
-    ("D ③ + 비트 위 + 신호 날 거래대금 30억↑만", "D", "3", dict(B1, valMin=3e9)),
-    ("D ③ + 비트 위 + 비트가 50일선보다 10% 넘게 위면 안 삼", "D", "3", dict(B1, btcMax=10)),
-    ("D ③ + 비트 위 + 고점 -50% 안쪽 + 거래량 2~5배", "D", "3", dict(B1, hhMin=-50, vrMin=2, vrMax=5)),
-    ("D ⑥ + 비트 위 (20일선 깨짐·비트 50일선 깨짐에 정리)", "D", "6", B1),
-    ("A ③ + 비트 위", "A", "3", B1),
-    ("A ⑤ + 비트 위", "A", "5", B1),
-    ("B ② + 비트 위 (1차 2등)", "B", "2", B1),
-    ("B ③ + 비트 위", "B", "3", B1),
-    ("C ④ + 비트 위", "C", "4", B1),
-    ("A+B+C+D 모두 ③ + 비트 위 (신호 넓게)", "ABCD", "3", B1),
+    ("2차 ⭐ D ③ + 비트 위 + 고점 -50% 안쪽 (비교용)", "D", "3", dict(B1, hhMin=-50)),
+    ("2차 2등 D ③ + 비트 50일선 위 0~10% (비교용)", "D", "3", M),
+    ("D ③ + 비트 50일선 위 0~8%", "D", "3", dict(B1, btcMax=8)),
+    ("D ③ + 비트 0~10% + 고점 -50% 안쪽", "D", "3", dict(M, hhMin=-50)),
+    ("D ③ + 비트 0~10% + 신호 날 거래대금 30억↑", "D", "3", dict(M, valMin=3e9)),
+    ("D ③ + 비트 0~10% + 7일 등락 +10% 미만", "D", "3", dict(M, chg7Max=10)),
+    ("D ③ + 비트 0~10% + 비트도 20일선 위", "D", "3", dict(M, btc20=True)),
+    ("D ③ + 비트 0~10% + RSI 50↑", "D", "3", dict(M, rsiMin=50)),
+    ("D ③ + 비트 0~10% + 20일선 거리 5% 미만", "D", "3", dict(M, e20Max=5)),
+    ("D ③ + 비트 0~10% + 고점 -50% 안쪽 + 거래대금 30억↑", "D", "3", dict(M, hhMin=-50, valMin=3e9)),
+    ("D + 비트 0~10% · 최고가 -12% 정리", "D", "T", dict(M, trail=12)),
+    ("D + 비트 0~10% + 고점 -50% 안쪽 · 최고가 -12% 정리", "D", "T", dict(M, hhMin=-50, trail=12)),
+    ("A+B+C+D 모두 ③ + 비트 0~10%", "ABCD", "3", M),
 ]
 
 SW_EDGES = {
@@ -178,6 +175,12 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                 continue
             if o.get("valMin") and cs[i]["c"] * cs[i]["v"] < o["valMin"]:
                 continue
+            if o.get("chg7Max") and (cl[i] / cl[i - 7] - 1) * 100 >= o["chg7Max"]:
+                continue
+            if o.get("e20Max") and (cl[i] / I["e20"][i] - 1) * 100 >= o["e20Max"]:
+                continue
+            if o.get("btc20") and not (bg and bg[1] is not None and bg[1] > 0):
+                continue
             stop = min(c["l"] for c in cs[i - p["lowLook"] + 1:i + 1]) * (1 - p["lowBuf"] / 100)
             limit = cl[i] * (1 + p["limitBuffer"] / 100)
             if (1 - stop / limit) * 100 > p["maxStop"]:
@@ -258,7 +261,9 @@ def backtest(body=None, progress=lambda d, t, m: None):
     b = _days("KRW-BTC", n)
     bcl = [x["c"] for x in b]
     be = ema(bcl, 50)
-    btc = {x["t"][:10]: (((bcl[k] / be[k] - 1) * 100) if be[k] else None,) for k, x in enumerate(b) if be[k]}
+    be20 = ema(bcl, 20)
+    btc = {x["t"][:10]: ((bcl[k] / be[k] - 1) * 100, (bcl[k] / be20[k] - 1) * 100 if be20[k] else None)
+           for k, x in enumerate(b) if be[k]}
     if not b:
         raise RuntimeError("비트코인 일봉을 못 불러왔어요")
     now = b[-1]["ts"]
@@ -311,11 +316,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
                              noTop5=sum(wins[:-5]) if len(wins) > 5 else 0,
                              stressWon=sum(wins) - len(ts) * p["invest"] * 0.01))
         all_trades[vi] = ts
-    # 앞·뒤 절반 모두 플러스 + 4구간 중 3구간 이상 플러스 → 그중 약한 쪽 절반이 가장 큰 것 (1번 비교용은 제외)
-    cand = range(1, len(variants))
-    ok = [i for i in cand if variants[i]["firstWon"] > 0 and variants[i]["secondWon"] > 0
-          and sum(q > 0 for q in variants[i]["quarters"]) >= 3]
-    best = max(ok or cand, key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
+    # 3달씩 4구간이 모두 플러스 + 큰 수익 5번 빼도 플러스 + 매매 30번↑ → 그중 가장 약한 구간이 가장 큰 것
+    cand = range(len(variants))
+    ok = [i for i in cand if all(q > 0 for q in variants[i]["quarters"]) and variants[i]["noTop5"] > 0
+          and variants[i]["trades"] >= 30]
+    best = max(ok or cand, key=lambda i: min(variants[i]["quarters"] or [0]))
     if (body or {}).get("only"):
         best = next((i for i, v in enumerate(VARIANTS) if v[0].startswith(body["only"])), best)
     return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d"),
