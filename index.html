@@ -145,6 +145,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <p class="note">공통 필터: 가격 &gt; VWAP, EMA9 &gt; EMA20, RSI ≤ 과열 기준</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
+  <div id="dayGateNote"></div>
   <button class="btn" data-go>단타 검색 시작</button>
   <div class="bar"><i></i></div><div class="msg">대기</div>
 </div>
@@ -359,7 +360,7 @@ function renderDay(res){
   const orderOf = r => r.status && !r.momo && r.stop && r.breakEntry && r.limitEntry
     ? stTxt(r) + orderBox(lim(r), r.stop, tgtOf(r), `고가 돌파 뒤 ${P.limitWait || 3}시간 안에 안 사지면 취소 · 최대 ${P.maxBars || 16}시간 들고 있다가 정리 · 손절은 꼭 체결되게`) + whyBox(dayWhy(r, res)) : "";
   out.innerHTML = followCard(dmsgs) + `<div class="card row"><b>비트코인 일봉 · 1시간봉</b><span><span class="pill p-${res.btcDUp ? "상승" : "약세"}">일봉 ${res.btcDUp ? "상승" : "약세"}</span> <span class="pill p-${res.btc1hUp ? "상승" : "약세"}">1시간 ${res.btc1hUp ? "상승" : "약세"}</span></span></div>
-   <div class="card note">비트코인 1시간봉이 EMA20보다 <b>${res.btcGap != null ? res.btcGap.toFixed(2) + "%" : "-"}</b> ${res.btcGap != null && res.btcGap < 0 ? "아래" : "위"} · 지금 신호가 나오면 <b>${Math.round(res.bigNow ? res.params.investBig : res.params.invest).toLocaleString("ko-KR")}원</b> 매수 ${res.bigNow ? "(좋은 차트)" : `(기본 금액 · ${res.params.bigBtcGap}% 이상이면 ${Math.round(res.params.investBig).toLocaleString("ko-KR")}원)`}<br>총 투자금 ${Math.round(res.params.capital).toLocaleString("ko-KR")}원 안에서만 사요. 이미 들고 있는 금액을 빼고 남은 돈이 모자라면 사지 마세요.</div>
+   <div class="card note">비트코인 1시간봉이 EMA20보다 <b>${res.btcGap != null ? res.btcGap.toFixed(2) + "%" : "-"}</b> ${res.btcGap != null && res.btcGap < 0 ? "아래" : "위"} · 좋은 신호(비트 1시간 +1.5%↑): <b>${res.bigNow ? "예 → 안정형 50만" : "아니요 → 안정형 30만"}</b> · 수익최대는 50만<br>금액은 통장 크기에 맞춰 바뀌어요(복리). 모의 탭에서 두 방식을 비교 중이에요.</div>
    <div class="card"><b>${esc(res.time)} 결과</b><div class="note">거래대금 상위 ${res.scanned}개 검사 · ${res.seconds}초${!res.btc1hUp && res.params.useBtc1h ? " · 비트코인 1시간봉 약세라 신호가 거의 안 나와요" : ""}</div>
    ${tabs("day", [["신호", sig.length], ["전체", rows.length]])}
    <a class="btn2" href="/api/csv/day">결과 CSV 저장</a></div>` +
@@ -551,6 +552,7 @@ async function poll(k){
     $(".bar i", s).style.width = st.total ? (st.done / st.total * 100) + "%" : (st.running ? "5%" : "0");
     $(".msg", s).textContent = st.error ? "오류: " + st.error : st.running ? `${st.msg} ${st.total ? st.done + " / " + st.total : ""}` : st.msg;
     $("[data-go]", s).disabled = st.running;
+    if (k === "day") dayGate();
     if (st.running) { if (!timers[k]) timers[k] = setInterval(() => poll(k), 2000); }
     else { clearInterval(timers[k]); timers[k] = null; if (st.result) { last[k] = st.result; R[k](st.result); } }
   } catch(e) { $(".msg", s).textContent = "서버에 연결하지 못했어요. 잠들어 있었다면 1분쯤 뒤에 다시 눌러주세요."; }
@@ -586,6 +588,19 @@ $$("[data-reset]").forEach(b => b.addEventListener("click", () => {
   setTimeout(() => b.textContent = "기본값으로 되돌리기", 1500);
 }));
 
+
+// 단타는 평일 6~19시에만 검색 (그 밖에는 규칙상 신호가 안 나와서 버튼을 막음)
+function dayOpen(){ const d = new Date(), hr = d.getHours(), wd = d.getDay(); return wd >= 1 && wd <= 5 && hr >= 6 && hr < 19; }
+function dayGate(){
+  const s = sec("day"); if (!s) return;
+  const b = $("[data-go]", s), note = $("#dayGateNote");
+  if (dayOpen()) { if (b.textContent.startsWith("🚫")) b.textContent = "단타 검색 시작"; if (note) note.innerHTML = ""; return; }
+  const d = new Date(), wd = d.getDay(), hr = d.getHours();
+  const next = (wd >= 1 && wd <= 4 && hr >= 19) || (wd >= 1 && wd <= 5 && hr < 6) ? (hr < 6 ? "오늘 아침 6시" : "내일 아침 6시") : "월요일 아침 6시";
+  b.disabled = true; b.textContent = "🚫 지금은 단타 쉬는 시간";
+  if (note) note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--warn)"><b>단타는 평일 아침 6시 ~ 저녁 7시에만</b> 검색해요. 그 밖의 시간은 1년 백테스트에서 성적이 나빠서 신호를 안 내요.<br>다음 검색 가능: <b>${next}</b> · 밤에는 급등주 탭(15~23시)을 쓰세요.</p>`;
+}
+setInterval(dayGate, 60000);
 // ───────── 매수 안내 · 애매한 건 다음 타임 재검색 ─────────
 const WK = "watch_v1";
 const wLoad = () => { try { return JSON.parse(localStorage.getItem(WK) || "[]"); } catch(e) { return []; } };
@@ -784,6 +799,7 @@ function renderPaper(){
 })();
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js"); } catch(e) {} }
 window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, setTab};
+setTimeout(dayGate, 0);
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
 if (!["swing", "day", "pumpscan", "paper", "bt"].includes(start)) start = "day";
