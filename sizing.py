@@ -103,9 +103,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
     p = params(body)
     # 1) 단타: 지금 규칙 그대로, 금액 한도 없이 매매만 뽑기
     progress(0, 0, "단타 1년 매매 재현 중")
-    dres = dt.backtest(dict(days=p["days"], capital=0, maxOpen=0, invest=500000, investBig=500000),
+    dres = dt.backtest(dict(days=p["days"], capital=10 ** 12, maxOpen=0, invest=500000, investBig=500000),
                        progress=lambda d, t, m: progress(d, t, "단타: " + m))
     day = [dict(t, kind="day") for t in dres.get("trades", [])]
+    if not day:
+        progress(0, 0, "단타 매매가 0개예요 (확인 필요)")
     # 2) 급등주: 지금 규칙(12~15시 제외 + 비트코인 급락 정리) 그대로
     progress(0, 0, "급등주 1년 매매 재현 중")
     pres = pump.backtest(dict(days=p["days"], capital=0, invest=500000, only="손절필요 C"),
