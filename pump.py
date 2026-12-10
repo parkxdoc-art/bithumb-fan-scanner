@@ -380,6 +380,8 @@ BT_VARIANTS = [
     ("손절 -5% · 익절 +15% · 12시간 안에 +3% 못 가면 정리", "core", 5, 15, 0, 72, 12, 3),
     ("손절 -7% · 고점 -12% 매도 · 하루 안에 +5% 못 가면 정리", "core", 7, 0, 12, 120, 24, 5),
     ("손절 -5% · 익절 +15% · 12시간 안에 +3% 못 가면 정리 (밤이면 아침에 확인)", "core", 5, 15, 0, 72, 12, 3, True),
+    ("12시간 +3% 정리 + 비트코인 1시간 EMA20 위일 때만", "core_btc", 5, 15, 0, 72, 12, 3),
+    ("12시간 +3% 정리 + 비트코인 24시간 -2%보다 덜 빠졌을 때만", "core_btc24", 5, 15, 0, 72, 12, 3),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -404,7 +406,7 @@ def bt_params(body=None):
     return p
 
 
-def _bt_coin(cs, p, mid, m, name):
+def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
     """코인 하나: 매 시간 급등주 기준을 검사하고, 변형마다 매매를 만듦"""
     cl = [x["c"] for x in cs]
     vo = [x["v"] for x in cs]
@@ -437,7 +439,11 @@ def _bt_coin(cs, p, mid, m, name):
         warn = ((c / cl[i - 168] - 1) * 100 >= 30 or
                 (e480[i] and (c / e480[i] - 1) * 100 >= 15) or
                 (c / cl[i - 24] - 1) * 100 >= 10)
-        flags[i] = dict(vol=True, nowarn=rsi_ok, core=rsi_ok and not warn, vr=vr)
+        core = rsi_ok and not warn
+        b = btc_at(alert)
+        flags[i] = dict(vol=True, nowarn=rsi_ok, core=core, vr=vr,
+                        core_btc=core and b is not None and b[0] > 0,
+                        core_btc24=core and b is not None and b[1] > -2)
 
     # 2) 변형마다 매매
     out = {}
@@ -499,7 +505,16 @@ def backtest(body=None, progress=lambda d, t, m: None):
     p = bt_params(body)
     pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
     progress(0, len(pool), "기간 확인 중")
-    btc = dt.fetch("KRW-BTC", 60, 30)
+    btc = dt.fetch("KRW-BTC", 60, p["days"] * 24 + 60)
+    bcl = [x["c"] for x in btc]
+    be = ema(bcl, 20)
+    bends = [x["ts"] + timedelta(hours=1) for x in btc]
+
+    def btc_at(t):
+        k = bisect_right(bends, t) - 1
+        if k < 24 or not be[k]:
+            return None
+        return ((bcl[k] / be[k] - 1) * 100, (bcl[k] / bcl[k - 24] - 1) * 100)
     now = btc[-1]["ts"] if btc else None
     mid = now - timedelta(days=p["days"] / 2)
     total_bars = p["days"] * 24 + 520
@@ -510,7 +525,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
         cs = dt.fetch(m, 60, total_bars)
         if len(cs) < 700:
             return {}
-        return _bt_coin(cs, p, mid, m, names.get(m, m))
+        return _bt_coin(cs, p, mid, m, names.get(m, m), btc_at)
 
     with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {ex.submit(one, m): m for m in pool}
@@ -526,6 +541,10 @@ def backtest(body=None, progress=lambda d, t, m: None):
 
     k = int(p["capital"] // p["invest"]) if p["capital"] else 0
     rank = {m: val.get(m, 0) for m in pool}
+    start = now - timedelta(days=p["days"])
+    qs = [(start + timedelta(days=p["days"] * k / 4)).strftime("%Y-%m-%dT%H") for k in range(5)]
+    qs[-1] = "9999"
+    quarter_edges = list(zip(qs, qs[1:]))
     variants, all_trades = [], {}
     for vi, (vname, *_r) in enumerate(BT_VARIANTS):
         ts = dt.cap_open(per[vi][0], k, rank)
@@ -538,12 +557,20 @@ def backtest(body=None, progress=lambda d, t, m: None):
                              firstWon=sum(t["won"] for t in ts if not t["late"]),
                              secondWon=sum(t["won"] for t in ts if t["late"]),
                              exits=sm.get("exitsAll", {}),
-                             perMonth=round(len(ts) / (p["days"] / 30.4), 1)))
+                             perMonth=round(len(ts) / (p["days"] / 30.4), 1),
+                             # 3달씩 4구간 손익 (어느 한 시기에만 번 건지 확인)
+                             quarters=[round(sum(t["won"] for t in ts if q0 <= t["entryTime"] < q1))
+                                       for q0, q1 in quarter_edges],
+                             # 가장 크게 번 5번을 빼도 남는 손익 (큰 급등 몇 번 덕분인지 확인)
+                             noTop5=sum(sorted(t["won"] for t in ts)[:-5]) if len(ts) > 5 else 0,
+                             # 실제 체결이 0.25%씩 더 나쁘게 됐다면 (사고팔 때 각각)
+                             stressWon=sum(t["won"] for t in ts) - len(ts) * p["invest"] * 0.005))
         all_trades[vi] = ts
     # 앞·뒤 절반 모두 플러스인 것 중 '약한 쪽 절반'이 가장 큰 변형 (한쪽만 좋은 건 우연일 수 있어서)
     main = [i for i, v in enumerate(BT_VARIANTS) if not v[0].startswith("참고")]
     ok = [i for i in main if variants[i]["firstWon"] > 0 and variants[i]["secondWon"] > 0]
     best = max(ok or main, key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
     return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d") if mid else None,
+                quarterNames=[f"{a[:10]}~" for a, _ in quarter_edges],
                 variants=variants, best=best, bestName=variants[best]["name"],
                 trades=all_trades[best])

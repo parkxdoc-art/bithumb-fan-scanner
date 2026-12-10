@@ -159,7 +159,8 @@ def csv_out(kind):
         top = [f"급등주 기준 백테스트: 기간 {p.get('days')}일 · 코인 {res.get('coins')}개 · 거래대금 2배↑+RSI 60↑+경고 없음 · 지정가 종가+{p.get('limitBuffer')}% {p.get('limitWait')}시간 유지"
                f" · 한 번 {int(p.get('invest') or 0):,}원 · 총 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 매매시간 {p.get('hourFrom')}~{p.get('hourTo')}시 · 주말 {'쉼' if p.get('weekendOff') else '매매'} · 재매수 대기 {p.get('cooldown')}시간 · 앞뒤 기준일 {res.get('mid')}"]
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]), _r(v["pfWon"]),
-                 round(v["firstWon"]), round(v["secondWon"]), v["misses"], " / ".join(f"{k} {n}" for k, n in v["exits"].items())]
+                 round(v["firstWon"]), round(v["secondWon"]), v["misses"], " / ".join(f"{k} {n}" for k, n in v["exits"].items()),
+                 round(v.get("noTop5", 0)), round(v.get("stressWon", 0))] + list(v.get("quarters", []))
                 for v in res.get("variants", [])]
         rows.append([])
         rows.append([f"매매 기록: {res.get('bestName')}", "신호봉", "산 시각", "판 시각", "산 가격", "판 가격", "결과", "보유(시간)", "수익률%", "손익(원)", "거래대금배수", "RSI", "보유중 최고%"])
@@ -167,7 +168,8 @@ def csv_out(kind):
             rows.append([t["name"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"], round(t["exit"], 8), t["why"], t["bars"],
                          _r(t["pct"]), round(t["won"]), _r(t["volRatio"]), _r(t["rsi"], 1), _r(t["peakPct"])])
         return _csv(["파는 방법", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
-                     "앞쪽 절반(원)", "뒤쪽 절반(원)", "지정가 취소", "청산 종류"], rows, "pump_backtest.csv", top)
+                     "앞쪽 절반(원)", "뒤쪽 절반(원)", "지정가 취소", "청산 종류", "큰 수익 5번 빼면(원)", "체결 0.25% 더 나쁘면(원)"]
+                    + [f"{q} 3달(원)" for q in res.get("quarterNames", [])], rows, "pump_backtest.csv", top)
     if kind == "btexits":
         res = (JOBS.get("bt") or {}).get("result") or {}
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]),

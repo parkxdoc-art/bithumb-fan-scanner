@@ -235,7 +235,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="pumpbt" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>급등주 기준 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 +0.5%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법 11가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
+  <p class="note" style="margin-top:0"><b>급등주 기준 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 +0.5%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법과 비트코인 조건까지 13가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
   <details><summary>백테스트 조건</summary>
     <div class="grid">
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
@@ -459,6 +459,7 @@ function renderPumpBt(res){
     <p class="note">코인 ${res.coins}개 · 지정가 안 채워져서 취소 ${b.misses}번 · 가장 크게 잃은 구간 -${Math.round(b.maxDDWon || 0).toLocaleString("ko-KR")}원 · 번 돈/잃은 돈 ${b.pfWon == null ? "-" : b.pfWon.toFixed(2)}</p>
     <a class="btn2" href="/api/csv/pumpbt">급등주 백테스트 CSV 저장</a></div>
   <div class="card scroll"><b>파는 방법 비교</b><p class="note">앞쪽 = ${esc(res.mid)} 이전, 뒤쪽 = 이후</p><table><tr><th>파는 방법</th><th>매매</th><th>승률</th><th>총 손익</th><th>최대 손실 구간</th><th>앞쪽</th><th>뒤쪽</th></tr>${rows}</table></div>
+  <div class="card scroll"><b>믿을 만한지 확인</b><p class="note">3달씩 4구간이 다 플러스면 특정 시기에만 번 게 아니에요. 큰 수익 5번을 빼도 플러스면 운 좋은 몇 번 덕분이 아니에요. 체결이 0.25%씩 더 나빠도 플러스면 실전에서도 버텨요.</p><table><tr><th>파는 방법</th>${(res.quarterNames || []).map(q => `<th>${esc(q.slice(2, 7))}</th>`).join("")}<th>큰5번 빼면</th><th>체결 나쁘면</th></tr>${vs.map((v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${esc(v.name)}</td>${(v.quarters || []).map(q => `<td class="${cls(q)}">${w(q)}</td>`).join("")}<td class="${cls(v.noTop5)}">${w(v.noTop5)}</td><td class="${cls(v.stressWon)}">${w(v.stressWon)}</td></tr>`).join("")}</table></div>
   <div class="card scroll"><b>⭐ 방법 매매 기록 (최근 순)</b><table><tr><th>코인</th><th>산 시각</th><th>결과</th><th>손익</th><th>보유</th></tr>${tr}</table></div>`;
 }
 const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt};
