@@ -269,7 +269,7 @@ def study(body=None, progress=lambda d, t, m: None):
 
 
 # ───────── 급등주 검색 (실시간, 단타 검색과 따로) ─────────
-LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2)
+LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
 LIVE_RULES = [

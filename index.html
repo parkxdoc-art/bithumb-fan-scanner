@@ -222,7 +222,8 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <div class="grid">
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
       <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
-      <div><label>최소 조건 개수(0~5)</label><input type="number" data-f="minScore"></div>
+      <div><label>후보 최대 개수</label><input type="number" data-f="maxShow"></div>
+      <div><label>참고용 목록 최소 조건 개수(0~5)</label><input type="number" data-f="minScore"></div>
     </div>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
@@ -402,14 +403,21 @@ function renderPumpScan(res){
     ${r.warn.length ? `<p class="note dn" style="margin:6px 0">${r.warn.map(w => "⚠️ " + esc(w)).join("<br>")}</p>` : ""}
     <div class="note">거래대금 ${f1(r.volRatio)}배 · RSI ${f1(r.rsi, 0)} · 정배열 ${f1(r.trend)}% · 24h ${pct(r.chg24, 1)} · 7일 ${pct(r.chg7d, 1)} · 현재가 ${num(r.close)}</div></div>`;
   const vol2 = r => (r.volRatio || 0) >= 2;
-  const early = rows.filter(r => vol2(r) && !r.warn.length);
-  const late = rows.filter(r => vol2(r) && r.warn.length);
-  const mkt = rows.filter(r => !vol2(r));
-  const grp = (title, note, list) => `<div class="card"><b>${title} (${list.length})</b><p class="note" style="margin:4px 0 0">${note}</p></div>` + (list.length ? list.map(card).join("") : `<div class="card empty">없어요.</div>`);
-  out.innerHTML = `<div class="card note">${esc(tm(res.time))} 기준 · 코인 ${res.coins}개 확인 · 조건 ${min}개 이상 <b>${rows.length}개</b><br>비트코인 1시간 EMA ${res.btcGap == null ? "-" : pct(res.btcGap)} · 24시간 ${res.btc24 == null ? "-" : pct(res.btc24)}<br>평소 3일 안 +30% 확률 약 3.5% → 거래대금 2배↑ + RSI 60↑ (핵심 조합)일 때 약 10.8%</div>` +
-    grp("① 초기 후보", "거래대금이 2배 넘게 들어오는데 아직 많이 안 오른 코인이에요. 단타 탭 눌림 신호를 같이 확인해요.", early) +
-    grp("② 이미 오른 코인", "돈은 들어왔지만 이미 크게 올랐어요(⚠️). 30% 급등 분석에서 이런 자리는 급락 확률도 높았어요.", late) +
-    grp("③ 시장 따라 오르는 코인", "거래대금은 평소 수준(2배 미만)이에요. 코인 자체 돈보다 시장 전체 흐름이에요.", mkt);
+  const maxShow = res.params.maxShow || 5;
+  const all = res.rows || [];
+  const pick = all.filter(r => r.core && !r.warn.length).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0));
+  const top = pick.slice(0, maxShow);
+  const rest = all.filter(r => !top.includes(r) && r.score >= min);
+  const early = rest.filter(r => vol2(r) && !r.warn.length);
+  const late = rest.filter(r => vol2(r) && r.warn.length);
+  const mkt = rest.filter(r => !vol2(r));
+  const grp = (title, list) => `<p class="note" style="margin:10px 0 4px"><b>${title} (${list.length})</b></p>` + list.map(card).join("");
+  out.innerHTML = `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
+    <p class="note" style="margin:6px 0 0">기준은 딱 하나예요.<br>✅ 거래대금 7일 평균의 <b>2배↑</b><br>✅ RSI <b>60↑</b><br>✅ ⚠️ 경고 <b>없음</b> (7일 +30%↑ · 일봉 과열 · 24시간 +10%↑ 아님)<br>거래대금이 많이 터진 순서로 보여줘요.</p>
+    <p class="note" style="margin:6px 0 0">${esc(tm(res.time))} 기준 · 코인 ${res.coins}개 확인 · 비트코인 24시간 ${res.btc24 == null ? "-" : pct(res.btc24)}</p></div>` +
+    (top.length ? top.map(card).join("") : `<div class="card empty">지금 기준에 맞는 코인이 없어요. 없는 날이 더 많아요. 쉬는 것도 규칙이에요.</div>`) +
+    `<details class="card"><summary>나머지 참고용 보기 (${early.length + late.length + mkt.length}개)</summary>` +
+    grp("돈은 들어오는데 RSI가 아직 60 미만", early) + grp("이미 크게 오른 코인 ⚠️", late) + grp("시장 따라 오르는 코인 (거래대금 평소 수준)", mkt) + `</details>`;
 }
 const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
