@@ -43,10 +43,29 @@ EXITS = {
     "6": "⑥ ② + 비트코인이 50일선 아래로 내려가면",
 }
 
-# (이름, 진입, 정리, 비트 필터)
-VARIANTS = [(f"{ENTRIES[e][:2]} {EXITS[x]}", e, x, False) for e in "ABCD" for x in "123456"]
-VARIANTS += [(f"{ENTRIES[e][:2]} ② + 비트코인 50일선 위일 때만 매수", e, "2", True) for e in "ABCD"]
-VARIANTS += [(f"{ENTRIES[e][:2]} ④ + 비트코인 50일선 위일 때만 매수", e, "4", True) for e in "ABCD"]
+# (이름, 진입, 정리, 옵션)
+# 옵션: btc=비트코인 일봉이 50일선 위일 때만 · btcMax=비트 50일선 거리 이 % 미만 · trail=최고가 대비 몇 % 빠지면 정리(정리 'T')
+#       hhMin=90일 고점 대비 이 % 이상(너무 무너진 코인 제외) · vrMin/vrMax=거래량 배수 · rsiMin=일봉 RSI · valMin=신호 날 거래대금
+B1 = dict(btc=True)
+VARIANTS = [
+    ("1차 ⭐ D ③ 그대로 (비교용)", "D", "3", {}),
+    ("D ③ + 비트코인 50일선 위일 때만 사기", "D", "3", B1),
+    ("D + 비트 50일선 위 · 최고가 -12% 정리", "D", "T", dict(B1, trail=12)),
+    ("D + 비트 50일선 위 · 최고가 -20% 정리", "D", "T", dict(B1, trail=20)),
+    ("D ③ + 비트 위 + 90일 고점 대비 -50% 안쪽만", "D", "3", dict(B1, hhMin=-50)),
+    ("D ③ + 비트 위 + 거래량 2~5배만", "D", "3", dict(B1, vrMin=2, vrMax=5)),
+    ("D ③ + 비트 위 + RSI 50↑만", "D", "3", dict(B1, rsiMin=50)),
+    ("D ③ + 비트 위 + 신호 날 거래대금 30억↑만", "D", "3", dict(B1, valMin=3e9)),
+    ("D ③ + 비트 위 + 비트가 50일선보다 10% 넘게 위면 안 삼", "D", "3", dict(B1, btcMax=10)),
+    ("D ③ + 비트 위 + 고점 -50% 안쪽 + 거래량 2~5배", "D", "3", dict(B1, hhMin=-50, vrMin=2, vrMax=5)),
+    ("D ⑥ + 비트 위 (20일선 깨짐·비트 50일선 깨짐에 정리)", "D", "6", B1),
+    ("A ③ + 비트 위", "A", "3", B1),
+    ("A ⑤ + 비트 위", "A", "5", B1),
+    ("B ② + 비트 위 (1차 2등)", "B", "2", B1),
+    ("B ③ + 비트 위", "B", "3", B1),
+    ("C ④ + 비트 위", "C", "4", B1),
+    ("A+B+C+D 모두 ③ + 비트 위 (신호 넓게)", "ABCD", "3", B1),
+]
 
 SW_EDGES = {
     "90일 고점 대비%": [-80, -70, -60, -50, -40, -30],
@@ -137,14 +156,27 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
     for kind in "ABCD":
         sig[kind] = [i for i in range(200, len(cs) - 1)
                      if cs[i]["ts"] >= start and cs[i]["c"] * cs[i]["v"] >= p["minVal"] and _signal(cs, I, i, kind)]
+    sig["ABCD"] = sorted(set(sig["A"] + sig["B"] + sig["C"] + sig["D"]))
     out = {}
-    for vi, (vname, kind, ex_k, use_btc) in enumerate(VARIANTS):
+    for vi, (vname, kind, ex_k, o) in enumerate(VARIANTS):
         trades, free_at, misses = [], -1, 0
         for i in sig[kind]:
             if i <= free_at:
                 continue
             bg = btc.get(cs[i]["t"][:10])
-            if use_btc and not (bg and bg[0] > 0):
+            if o.get("btc") and not (bg and bg[0] is not None and bg[0] > 0):
+                continue
+            if o.get("btcMax") and bg and bg[0] is not None and bg[0] >= o["btcMax"]:
+                continue
+            hh = max(c["h"] for c in cs[i - 90:i + 1])
+            if "hhMin" in o and (cl[i] / hh - 1) * 100 < o["hhMin"]:
+                continue
+            vr = I["vo"][i] / I["va"][i - 1] if I["va"][i - 1] else 0
+            if (o.get("vrMin") and vr < o["vrMin"]) or (o.get("vrMax") and vr >= o["vrMax"]):
+                continue
+            if o.get("rsiMin") and (I["rs"][i] is None or I["rs"][i] < o["rsiMin"]):
+                continue
+            if o.get("valMin") and cs[i]["c"] * cs[i]["v"] < o["valMin"]:
                 continue
             stop = min(c["l"] for c in cs[i - p["lowLook"] + 1:i + 1]) * (1 - p["lowBuf"] / 100)
             limit = cl[i] * (1 + p["limitBuffer"] / 100)
@@ -172,6 +204,8 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                     line = max(line, peak * 0.85)
                 elif ex_k == "4":
                     line = max(line, peak * 0.75)
+                elif ex_k == "T":
+                    line = max(line, peak * (1 - o["trail"] / 100))
                 if b["l"] <= line:
                     ex = min(b["o"], line) if j > k else line
                     why = "손절(저점 이탈)" if line == stop else "최고가 대비 하락"
@@ -277,8 +311,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
                              noTop5=sum(wins[:-5]) if len(wins) > 5 else 0,
                              stressWon=sum(wins) - len(ts) * p["invest"] * 0.01))
         all_trades[vi] = ts
-    ok = [i for i, v in enumerate(variants) if v["firstWon"] > 0 and v["secondWon"] > 0 and v["noTop5"] > 0]
-    best = max(ok or range(len(variants)), key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
+    # 앞·뒤 절반 모두 플러스 + 4구간 중 3구간 이상 플러스 → 그중 약한 쪽 절반이 가장 큰 것 (1번 비교용은 제외)
+    cand = range(1, len(variants))
+    ok = [i for i in cand if variants[i]["firstWon"] > 0 and variants[i]["secondWon"] > 0
+          and sum(q > 0 for q in variants[i]["quarters"]) >= 3]
+    best = max(ok or cand, key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
     if (body or {}).get("only"):
         best = next((i for i, v in enumerate(VARIANTS) if v[0].startswith(body["only"])), best)
     return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d"),
