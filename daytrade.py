@@ -948,7 +948,9 @@ def scan(body=None, progress=lambda d, t, m: None):
                     rsi=ind["rsi"][last], atr=at, entry=entry, breakEntry=p["breakEntry"], limitEntry=p["limitEntry"],
                     stop=stop if ok else None, target=(None if momo else entry + risk * p["rr"]) if ok else None,
                     momo=momo, momoTrail=p["momoTrail"],
-                    value24h=val.get(m, 0), amount=amount_now if hit else None)
+                    value24h=val.get(m, 0), amount=amount_now if hit else None,
+                    barsAfter=(last - si) if hit else None,
+                    highAfter=max((cs[k]["h"] for k in range(si + 1, last + 1)), default=None) if hit else None)
 
     rows, errors, done = [], 0, 0
     with ThreadPoolExecutor(max_workers=3) as ex:

@@ -409,15 +409,35 @@ function renderDay(res){
   const out = $("[data-out]", sec("day"));
   const rows = res.rows || [], sig = rows.filter(r => r.status);
   const sel = view.day === "전체" ? rows : sig;
-  out.innerHTML = `<div class="card row"><b>비트코인 일봉 · 1시간봉</b><span><span class="pill p-${res.btcDUp ? "상승" : "약세"}">일봉 ${res.btcDUp ? "상승" : "약세"}</span> <span class="pill p-${res.btc1hUp ? "상승" : "약세"}">1시간 ${res.btc1hUp ? "상승" : "약세"}</span></span></div>
+  const P = res.params || {};
+  const lim = r => r.entry * (1 + (P.limitBuffer || 0) / 100);
+  const tgtOf = r => lim(r) + (lim(r) - r.stop) * (P.rr || 1.5);
+  const waitAmb = sig.filter(r => !r.momo && r.stop && dayState(r, P) === "wait");
+  const dmsgs = followUp("day", res, w => {
+    const r = rows.find(x => x.market === w.market && x.signalTime === w.key);
+    if (!r) return {text: "❌ 신호가 사라졌어요. 패스해요.", done: true};
+    const st = dayState(r, P);
+    if (st === "go") return {text: `✅ 고가 ${num(r.entry)}를 돌파했어요! 아래 카드대로 ${num(lim(r))}원 이하 지정가로 매수해요.`, done: true, ok: true};
+    if (st === "wait") return {text: `⏳ 아직 돌파 전이에요 (고가 ${num(r.entry)}, 지금 ${num(r.close)}). 다음 타임에 한 번 더 검색해요.`, done: false};
+    if (st === "late") return {text: "⌛ 돌파는 했지만 지정가 시간이 지났어요. 패스해요.", done: true};
+    return {text: `❌ ${P.triggerBars || 2}시간 안에 고가 ${num(r.entry)}를 못 뚫었어요. 패스해요.`, done: true};
+  }, waitAmb.map(r => ({market: r.market, name: r.name, key: r.signalTime, reason: `${r.status} 신호, 고가 ${num(r.entry)} 돌파 대기`})));
+  const stTxt = r => { const st = dayState(r, P);
+    return st === "go" ? `<p class="note up" style="margin:8px 0 0"><b>✅ 지금 매수: 고가 ${num(r.entry)}를 이미 돌파했어요. 아래 진입가 이하로 지정가를 걸어요.</b></p>`
+         : st === "wait" ? `<p class="note" style="margin:8px 0 0;color:var(--amber)"><b>⏳ 애매해요 — 아직 고가 ${num(r.entry)} 돌파 전이에요. 지금 사지 말고 다음 타임(정각 뒤)에 한 번 더 검색해요.</b> ${P.triggerBars || 2}시간 안에 돌파해야 해요.</p>`
+         : st === "late" ? `<p class="note dn" style="margin:8px 0 0"><b>⌛ 지정가 시간이 지났어요. 패스해요.</b></p>`
+         : `<p class="note dn" style="margin:8px 0 0"><b>❌ ${P.triggerBars || 2}시간 안에 돌파 못 했어요. 패스해요.</b></p>`; };
+  const orderOf = r => r.status && !r.momo && r.stop && r.breakEntry && r.limitEntry
+    ? stTxt(r) + orderBox(lim(r), r.stop, tgtOf(r), `고가 돌파 뒤 ${P.limitWait || 3}시간 안에 안 사지면 취소 · 최대 ${P.maxBars || 16}시간 들고 있다가 정리 · 손절은 꼭 체결되게`) + whyBox(dayWhy(r, res)) : "";
+  out.innerHTML = followCard(dmsgs) + `<div class="card row"><b>비트코인 일봉 · 1시간봉</b><span><span class="pill p-${res.btcDUp ? "상승" : "약세"}">일봉 ${res.btcDUp ? "상승" : "약세"}</span> <span class="pill p-${res.btc1hUp ? "상승" : "약세"}">1시간 ${res.btc1hUp ? "상승" : "약세"}</span></span></div>
    <div class="card note">비트코인 1시간봉이 EMA20보다 <b>${res.btcGap != null ? res.btcGap.toFixed(2) + "%" : "-"}</b> ${res.btcGap != null && res.btcGap < 0 ? "아래" : "위"} · 지금 신호가 나오면 <b>${Math.round(res.bigNow ? res.params.investBig : res.params.invest).toLocaleString("ko-KR")}원</b> 매수 ${res.bigNow ? "(좋은 차트)" : `(기본 금액 · ${res.params.bigBtcGap}% 이상이면 ${Math.round(res.params.investBig).toLocaleString("ko-KR")}원)`}<br>총 투자금 ${Math.round(res.params.capital).toLocaleString("ko-KR")}원 안에서만 사요. 이미 들고 있는 금액을 빼고 남은 돈이 모자라면 사지 마세요.</div>
    <div class="card"><b>${esc(res.time)} 결과</b><div class="note">거래대금 상위 ${res.scanned}개 검사 · ${res.seconds}초${!res.btc1hUp && res.params.useBtc1h ? " · 비트코인 1시간봉 약세라 신호가 거의 안 나와요" : ""}</div>
    ${tabs("day", [["신호", sig.length], ["전체", rows.length]])}
    <a class="btn2" href="/api/csv/day">결과 CSV 저장</a></div>` +
    (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
    <div class="kv"><span>종가</span><span>${num(r.close)}</span><span>VWAP</span><span>${num(r.vwap)} (${pct(r.vwapDist)})</span><span>거래량</span><span>${r.rvol ? r.rvol.toFixed(1) + "배" : "-"}</span><span>RSI</span><span>${r.rsi != null ? r.rsi.toFixed(0) : "-"}</span>
-   ${r.amount ? `<span>매수 금액</span><span><b>${Math.round(r.amount).toLocaleString("ko-KR")}원</b></span>` : ""}<span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span></div>
-   <p class="note" style="margin:6px 0 0">${r.momo ? `급등 추종: 신호봉 고가 <b>${num(r.entry)}</b>를 뚫으면 <b>${num(r.entry * (1 + (res.params.limitBuffer || 0) / 100))}</b>에 지정가. 손절은 매수가 -${res.params.momoStop}%, 목표 없이 <b>최고가에서 ${r.momoTrail}% 내려오면</b> 팔아요.` : ""}${r.momo ? "" : r.breakEntry && r.status ? (r.limitEntry ? `지정가 매수: 신호봉 고가 <b>${num(r.entry)}</b>를 뚫으면 <b>${num(r.entry * (1 + (res.params.limitBuffer || 0) / 100))}</b>에 지정가를 걸어요 (${res.params.limitWait}시간 안에 안 사지면 취소). 손절은 꼭 체결되게 걸어요.` : `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)`) : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p></div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
+   ${r.amount ? `<span>매수 금액</span><span><b>${Math.round(r.amount).toLocaleString("ko-KR")}원</b></span>` : ""}${orderOf(r) ? "" : `<span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span>`}</div>
+   <p class="note" style="margin:6px 0 0">${r.momo ? `급등 추종: 신호봉 고가 <b>${num(r.entry)}</b>를 뚫으면 <b>${num(r.entry * (1 + (res.params.limitBuffer || 0) / 100))}</b>에 지정가. 손절은 매수가 -${res.params.momoStop}%, 목표 없이 <b>최고가에서 ${r.momoTrail}% 내려오면</b> 팔아요.` : ""}${r.momo ? "" : r.breakEntry && r.status ? (r.limitEntry ? "" : `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)`) : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p>${orderOf(r)}</div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
 }
 
 // ── 백테스트 ──
@@ -504,13 +524,28 @@ function renderPumpScan(res){
   const late = rest.filter(r => vol2(r) && r.warn.length);
   const mkt = rest.filter(r => !vol2(r));
   const grp = (title, list) => `<p class="note" style="margin:10px 0 4px"><b>${title} (${list.length})</b></p>` + list.map(card).join("");
-  out.innerHTML = `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
+  const restNow = (() => { const hr = new Date().getHours(); return hr >= 12 && hr < 15; })();
+  const ambs = all.filter(pAmb).sort((a, b) => (b.rsi || 0) + (b.volRatio || 0) * 5 - (a.rsi || 0) - (a.volRatio || 0) * 5).slice(0, 5);
+  const topIds = top.map(r => r.market);
+  const newAmb = ambs.map(r => ({market: r.market, name: r.name, key: "", reason: `애매: RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배`}))
+    .concat(restNow ? top.map(r => ({market: r.market, name: r.name, key: "", reason: "12~15시 쉬는 시간에 뜬 후보"})) : []);
+  const fmsgs = followUp("pump", res, w => {
+    const r = all.find(x => x.market === w.market);
+    if (!r) return {text: "❌ 이번 검색 목록에서 빠졌어요 (거래대금 줄어듦). 패스해요.", done: true};
+    if (topIds.includes(w.market)) return restNow ? {text: "⏳ 아직 쉬는 시간이에요. 15시 이후에 한 번 더 검색해요.", done: false} : {text: `✅ 이번엔 후보 확정! 아래 카드의 진입가·손절가·익절가대로 매수해요. (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배)`, done: true, ok: true};
+    if (r.warn.length) return {text: `❌ 경고가 붙었어요 (${r.warn.join(", ")}). 이미 올라서 패스해요.`, done: true};
+    if (pAmb(r)) return {text: `⏳ 아직 애매해요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 다음 타임에 한 번 더 검색해요.`, done: false};
+    return {text: `❌ 힘이 빠졌어요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 패스해요.`, done: true};
+  }, newAmb);
+  const pumpCard = r => { const buy = r.close * 1.005; return card(r).replace(/<\/div>$/, "") + orderBox(buy, buy * 0.95, buy * 1.15, `3시간 안에 안 사지면 취소 · 산 뒤 12시간 안에 <b>${num(buy * 1.03)}</b>원(+3%)을 한 번도 못 넘으면 정리 · 3일 지나면 정리`) + whyBox(pumpWhy(r, res)) + "</div>"; };
+  const ambCard = ambs.length ? `<div class="card" style="border-color:var(--amber)"><b style="color:var(--amber)">⏳ 애매해요 — 다음 타임에 한 번 더 검색</b><p class="note" style="margin:6px 0 0">기준에 살짝 못 미친 코인이에요. 지금은 사지 말고, 다음 정각 뒤에 다시 검색하면 맨 위에 결과를 알려드려요.</p>${ambs.map(r => `<p class="note" style="margin:8px 0 0"><b>${esc(r.name)}</b> ${esc(r.symbol)} · 거래대금 ${(r.volRatio || 0).toFixed(1)}배${(r.volRatio || 0) < 2 ? " (2배 필요)" : " ✅"} · RSI ${(r.rsi || 0).toFixed(0)}${(r.rsi || 0) < 60 ? " (60 필요)" : " ✅"} · 지금가 ${num(r.close)}</p>`).join("")}</div>` : "";
+  out.innerHTML = followCard(fmsgs) + `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
     <p class="note" style="margin:6px 0 0">기준은 딱 하나예요.<br>✅ 거래대금 7일 평균의 <b>2배↑</b><br>✅ RSI <b>60↑</b><br>✅ ⚠️ 경고 <b>없음</b> (7일 +30%↑ · 일봉 과열 · 24시간 +10%↑ 아님)<br>거래대금이 많이 터진 순서로 보여줘요.</p>
     <p class="note" style="margin:6px 0 0">${esc(tm(res.time))} 기준 · 코인 ${res.coins}개 확인 · 비트코인 24시간 ${res.btc24 == null ? "-" : pct(res.btc24)}</p></div>` +
     (() => { const hr = new Date().getHours(); return hr >= 12 && hr < 15 ? `<div class="card" style="border-color:var(--amber)"><b style="color:var(--amber)">지금은 쉬는 시간이에요 (낮 12~15시)</b><p class="note" style="margin:6px 0 0">1년 백테스트에서 이 시간에 산 매매는 승률 30%로 가장 약했어요. 15시 이후에 다시 검색하세요.</p></div>` : ""; })() +
     (res.btc24 != null && res.btc24 <= -2 ? `<div class="card" style="border-color:var(--warn)"><b class="dn">오늘은 사지 않아요</b><p class="note" style="margin:6px 0 0">비트코인이 24시간 동안 ${pct(res.btc24)} 빠졌어요. 백테스트에서 비트코인이 -2%보다 많이 빠진 날은 급등주 매수 성적이 나빴어요. 아래 후보는 참고만 하세요.</p></div>` : "") +
-    (top.length ? `<div class="card"><b>살 때 규칙</b><p class="note" style="margin:6px 0 0">① 평일 6~12시, 15~23시에만 · 지정가 = 후보의 현재가 × 1.005, 3시간 안에 안 사지면 취소<br>② 사자마자 <b>익절 +15%</b> 지정가 매도 + <b>손절 -5%</b> 걸기<br>③ 산 뒤 12시간 동안 <b>+3%를 한 번도 못 가면</b> 정리 (밤이면 다음 날 아침 6시에)<br>④ 3일이 지나면 그때 가격에 정리</p></div>` + top.map(r => card(r).replace('</div></div>', `</div><div class="note" style="margin-top:6px"><b>지정가 ${num(r.close * 1.005)}</b> · 손절 ${num(r.close * 1.005 * 0.95)} · 익절 ${num(r.close * 1.005 * 1.15)} · 12시간 확인선 ${num(r.close * 1.005 * 1.03)}</div></div>`)).join("") : `<div class="card empty">지금 기준에 맞는 코인이 없어요. 없는 날이 더 많아요. 쉬는 것도 규칙이에요.</div>`) +
-    `<details class="card"><summary>나머지 참고용 보기 (${early.length + late.length + mkt.length}개)</summary>` +
+    (top.length ? top.map(pumpCard).join("") : `<div class="card empty">지금 기준에 맞는 코인이 없어요. 없는 날이 더 많아요. 쉬는 것도 규칙이에요.</div>`) +
+    ambCard + `<details class="card"><summary>나머지 참고용 보기 (${early.length + late.length + mkt.length}개)</summary>` +
     grp("돈은 들어오는데 RSI가 아직 60 미만", early) + grp("이미 크게 오른 코인 ⚠️", late) + grp("시장 따라 오르는 코인 (거래대금 평소 수준)", mkt) + `</details>`;
 }
 const renderPumpBt = res => renderBtInto("pumpbt", res);
@@ -596,6 +631,61 @@ $$("[data-reset]").forEach(b => b.addEventListener("click", () => {
   b.textContent = "기본값으로 되돌렸어요";
   setTimeout(() => b.textContent = "기본값으로 되돌리기", 1500);
 }));
+
+// ───────── 매수 안내 · 애매한 건 다음 타임 재검색 ─────────
+const WK = "watch_v1";
+const wLoad = () => { try { return JSON.parse(localStorage.getItem(WK) || "[]"); } catch(e) { return []; } };
+const wSave = a => { try { localStorage.setItem(WK, JSON.stringify(a)); } catch(e) {} };
+function followUp(kind, res, evalFn, newAmb){
+  if (!res || !fresh(res.time)) return [];
+  const seenKey = "wseen_" + kind, msgKey = "wmsg_" + kind;
+  try { if (localStorage.getItem(seenKey) === res.time) return JSON.parse(localStorage.getItem(msgKey) || "[]"); } catch(e) {}
+  const all = wLoad(), mine = all.filter(w => w.kind === kind), others = all.filter(w => w.kind !== kind);
+  const msgs = [], keep = [];
+  for (const w of mine) {
+    const m = evalFn(w);
+    msgs.push({name: w.name, why: w.reason, text: m.text, ok: m.ok});
+    if (!m.done && (w.count || 1) < 3) keep.push(Object.assign({}, w, {count: (w.count || 1) + 1}));
+    else if (!m.done) msgs[msgs.length - 1].text += " (3번째라 이제 패스)";
+  }
+  for (const a of newAmb) if (!keep.some(w => w.market === a.market && w.key === a.key)) keep.push(Object.assign({kind, count: 1, first: res.time}, a));
+  wSave(others.concat(keep));
+  try { localStorage.setItem(seenKey, res.time); localStorage.setItem(msgKey, JSON.stringify(msgs)); } catch(e) {}
+  return msgs;
+}
+const followCard = msgs => msgs.length ? `<div class="card" style="border-color:var(--blue)"><b>지난 타임 재검색 결과</b>${msgs.map(m => `<p class="note" style="margin:8px 0 0"><b>${esc(m.name)}</b> <small>(지난번: ${esc(m.why)})</small><br>${esc(m.text)}</p>`).join("")}</div>` : "";
+const orderBox = (buy, stop, tgt, extra) => `<div class="kv" style="margin-top:8px;background:var(--bg);padding:8px 10px;border-radius:12px"><span>진입가</span><span><b>${num(buy)}</b>원 이하 (지정가)</span><span>손절가</span><span class="dn"><b>${num(stop)}</b>원 (${pct((stop / buy - 1) * 100, 1)})</span><span>익절가</span><span class="up"><b>${num(tgt)}</b>원 (${pct((tgt / buy - 1) * 100, 1)})</span></div>${extra ? `<p class="note" style="margin:6px 0 0">${extra}</p>` : ""}`;
+const whyBox = list => `<p class="note" style="margin:8px 0 0"><b>신호 뜬 이유</b><br>${list.map(x => "· " + x).join("<br>")}</p>`;
+
+// 급등주: 애매 = 경고 없고, 기준에 살짝 못 미침
+const pAmb = r => !r.warn.length && !r.core && (((r.volRatio || 0) >= 2 && (r.rsi || 0) >= 55) || ((r.volRatio || 0) >= 1.7 && (r.rsi || 0) >= 60));
+function pumpWhy(r, res){
+  const l = [`거래대금이 7일 평균의 <b>${(r.volRatio || 0).toFixed(1)}배</b> — 이 코인에 돈이 몰리는 중`,
+             `RSI <b>${(r.rsi || 0).toFixed(0)}</b> — 위로 힘을 쓰는 중 (60↑)`,
+             `아직 많이 안 오름 — 24시간 ${pct(r.chg24, 1)}, 7일 ${pct(r.chg7d, 1)}, 일봉 EMA20보다 ${pct(r.dGap, 1)} (경고 없음)`];
+  if (r.trend != null && r.trend >= 1) l.push(`1시간 EMA20이 EMA50보다 ${r.trend.toFixed(1)}% 위 — 정배열 상승 흐름`);
+  if (res.btc24 != null) l.push(`비트코인 24시간 ${pct(res.btc24, 1)} — ${res.btc24 > -2 ? "시장이 크게 빠지지 않음" : "시장 약세"}`);
+  l.push("1년 백테스트: 이 조건 152번, 승률 약 43%, +165만 원 (한 번 50만 원)");
+  return l;
+}
+// 단타: 신호봉 고가 돌파 여부로 상태 판단
+function dayState(r, p){
+  const tb = p.triggerBars || 2, wait = p.limitWait || 3, n = r.barsAfter || 0;
+  const broke = r.highAfter != null && r.highAfter > r.entry;
+  if (broke) return n <= tb + wait ? "go" : "late";
+  if (n === 0) return "wait";
+  return n < tb ? "wait" : "fail";
+}
+function dayWhy(r, res){
+  const t = {"돌파": "최근 고점을 거래량과 함께 뚫었어요", "빗각눌림": "상승 빗각선(추세선)까지 눌렸다가 다시 올랐어요", "VWAP지지": "VWAP(오늘 평균 가격) 위에서 받치고 올랐어요"};
+  const l = [`<b>${esc(r.status)}</b> — ${t[r.status] || "단타 신호 조건 충족"}`];
+  if (res.btcGap != null) l.push(`비트코인 1시간봉이 EMA20보다 ${pct(res.btcGap)} — ${res.btcGap >= (res.params.minBtcGap || 0) ? "시장에 힘이 있어요" : "시장 힘이 약해요"}`);
+  if (r.rvol) l.push(`거래량 최근 평균의 ${r.rvol.toFixed(1)}배`);
+  if (r.rsi != null) l.push(`RSI ${r.rsi.toFixed(0)}`);
+  if (r.vwapDist != null) l.push(`VWAP보다 ${pct(r.vwapDist)}`);
+  l.push("1년 백테스트: 78번, +61만 원, 가장 크게 잃은 구간 -3.9만 원");
+  return l;
+}
 
 // ───────── 모의매수 (폰에 저장) ─────────
 const PK = "paper_v1", PC = "paper_cfg";
@@ -704,7 +794,7 @@ function renderPaper(){
     pSave([]); armed = false; e.target.textContent = "기록 전체 지우기"; renderPaper();
   });
 })();
-window.paperDebug = {paperAuto, pLoad};
+window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, setTab};
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
 setTab(start);
