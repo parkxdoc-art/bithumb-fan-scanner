@@ -366,7 +366,8 @@ BT_DEFAULTS = dict(
     cooldown=24,       # 같은 코인 청산 뒤 몇 시간 쉼
 )
 
-# (이름, 규칙, 손절%, 익절%(0=없음), 고점대비 추적%(0=없음), 최대 보유 시간)
+# (이름, 규칙, 손절%, 익절%(0=없음), 고점대비 추적%(0=없음), 최대 보유 시간[, 확인 시간, 그때까지 최고 %])
+# 확인 시간: 산 뒤 그 시간 동안 고가가 한 번도 +%에 못 가면 그 시각 종가에 정리
 BT_VARIANTS = [
     ("손절 -5% · 익절 +15% · 최대 3일", "core", 5, 15, 0, 72),
     ("손절 -5% · 익절 +30% · 최대 3일", "core", 5, 30, 0, 72),
@@ -375,6 +376,9 @@ BT_VARIANTS = [
     ("손절 -5% · 고점에서 -8% 빠지면 매도 · 최대 3일", "core", 5, 0, 8, 72),
     ("손절 -7% · 고점에서 -12% 빠지면 매도 · 최대 5일", "core", 7, 0, 12, 120),
     ("손절 -5% · 하루 들고 있다가 매도", "core", 5, 0, 0, 24),
+    ("손절 -5% · 익절 +15% · 하루 안에 +5% 못 가면 정리", "core", 5, 15, 0, 72, 24, 5),
+    ("손절 -5% · 익절 +15% · 12시간 안에 +3% 못 가면 정리", "core", 5, 15, 0, 72, 12, 3),
+    ("손절 -7% · 고점 -12% 매도 · 하루 안에 +5% 못 가면 정리", "core", 7, 0, 12, 120, 24, 5),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -436,7 +440,8 @@ def _bt_coin(cs, p, mid, m, name):
 
     # 2) 변형마다 매매
     out = {}
-    for vi, (vname, rule, stop_p, tgt_p, trail_p, max_h) in enumerate(BT_VARIANTS):
+    for vi, (vname, rule, stop_p, tgt_p, trail_p, max_h, *chk) in enumerate(BT_VARIANTS):
+        chk_h, chk_p = chk if chk else (0, 0)
         trades, free_at, misses = [], -1, 0
         for i in range(500, len(cs) - 1):
             f = flags[i]
@@ -470,6 +475,9 @@ def _bt_coin(cs, p, mid, m, name):
                     ex, why = tgt, "익절"
                     break
                 peak = max(peak, b["h"])
+                if chk_h and j - k + 1 >= chk_h and peak < entry * (1 + chk_p / 100):
+                    ex, why = b["c"] * (1 - slip), "힘없어정리"
+                    break
             if why is None:
                 j = last
                 ex, why = cs[j]["c"] * (1 - slip), "시간청산"
@@ -530,9 +538,10 @@ def backtest(body=None, progress=lambda d, t, m: None):
                              exits=sm.get("exitsAll", {}),
                              perMonth=round(len(ts) / (p["days"] / 30.4), 1)))
         all_trades[vi] = ts
-    # 앞·뒤 절반 모두 플러스인 것 중 총 손익이 가장 큰 변형
-    ok = [i for i, v in enumerate(variants[:7]) if v["firstWon"] > 0 and v["secondWon"] > 0]
-    best = max(ok or range(7), key=lambda i: variants[i]["totalWon"])
+    # 앞·뒤 절반 모두 플러스인 것 중 '약한 쪽 절반'이 가장 큰 변형 (한쪽만 좋은 건 우연일 수 있어서)
+    main = [i for i, v in enumerate(BT_VARIANTS) if not v[0].startswith("참고")]
+    ok = [i for i in main if variants[i]["firstWon"] > 0 and variants[i]["secondWon"] > 0]
+    best = max(ok or main, key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
     return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d") if mid else None,
                 variants=variants, best=best, bestName=variants[best]["name"],
                 trades=all_trades[best])

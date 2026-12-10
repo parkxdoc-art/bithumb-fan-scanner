@@ -235,7 +235,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="pumpbt" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>급등주 기준 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 +0.5%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법 7가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
+  <p class="note" style="margin-top:0"><b>급등주 기준 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 +0.5%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법 10가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
   <details><summary>백테스트 조건</summary>
     <div class="grid">
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
@@ -454,7 +454,7 @@ function renderPumpBt(res){
   const b = vs[res.best] || {};
   const rows = vs.map((v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${i === res.best ? "⭐ " : ""}${esc(v.name)}</td><td>${v.trades}</td><td>${v.winRate.toFixed(0)}%</td><td class="${cls(v.totalWon)}"><b>${w(v.totalWon)}</b></td><td class="dn">-${Math.round(v.maxDDWon).toLocaleString("ko-KR")}</td><td class="${cls(v.firstWon)}">${w(v.firstWon)}</td><td class="${cls(v.secondWon)}">${w(v.secondWon)}</td></tr>`).join("");
   const tr = (res.trades || []).slice().reverse().map(t => `<tr><td>${esc(t.name)}</td><td>${tm(t.entryTime)}</td><td><span class="pill p-${esc(t.why)}">${esc(t.why)}</span></td><td class="${cls(t.won)}">${w(t.won)}</td><td>${t.bars}h</td></tr>`).join("");
-  out.innerHTML = `<div class="card"><b>가장 좋았던 파는 방법</b><p class="note" style="margin:4px 0">⭐ ${esc(res.bestName)}<br>(1~6월·7~12월 둘 다 플러스인 것 중 총 손익이 가장 큰 것)</p>
+  out.innerHTML = `<div class="card"><b>가장 좋았던 파는 방법</b><p class="note" style="margin:4px 0">⭐ ${esc(res.bestName)}<br>(1~6월·7~12월 둘 다 플러스이고, 약한 쪽 절반도 가장 많이 번 것)</p>
     <div class="stats"><div class="stat"><b>${b.trades}</b><span>매매 (한 달 ${b.perMonth}번)</span></div><div class="stat"><b class="${cls(b.totalWon)}">${w(b.totalWon)}</b><span>총 손익</span></div><div class="stat"><b>${(b.winRate || 0).toFixed(0)}%</b><span>이긴 비율</span></div></div>
     <p class="note">코인 ${res.coins}개 · 지정가 안 채워져서 취소 ${b.misses}번 · 가장 크게 잃은 구간 -${Math.round(b.maxDDWon || 0).toLocaleString("ko-KR")}원 · 번 돈/잃은 돈 ${b.pfWon == null ? "-" : b.pfWon.toFixed(2)}</p>
     <a class="btn2" href="/api/csv/pumpbt">급등주 백테스트 CSV 저장</a></div>
