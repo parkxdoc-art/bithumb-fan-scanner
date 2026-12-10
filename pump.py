@@ -353,3 +353,186 @@ def live(body=None, progress=lambda d, t, m: None):
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool),
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
                 rules=[n for n, _ in LIVE_RULES])
+
+
+# ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
+BT_DEFAULTS = dict(
+    days=365, topN=60, minValue=1e9,
+    invest=500000, capital=3000000,
+    feePct=0.04, slipPct=0.05,
+    limitBuffer=0.5,   # 지정가 = 신호봉 종가 × (1 + 이 %)
+    limitWait=3,       # 몇 시간 안에 안 채워지면 취소
+    hourFrom=6, hourTo=23, weekendOff=True,
+    cooldown=24,       # 같은 코인 청산 뒤 몇 시간 쉼
+)
+
+# (이름, 규칙, 손절%, 익절%(0=없음), 고점대비 추적%(0=없음), 최대 보유 시간)
+BT_VARIANTS = [
+    ("손절 -5% · 익절 +15% · 최대 3일", "core", 5, 15, 0, 72),
+    ("손절 -5% · 익절 +30% · 최대 3일", "core", 5, 30, 0, 72),
+    ("손절 -5% · 익절 +10% · 최대 2일", "core", 5, 10, 0, 48),
+    ("손절 -3% · 익절 +10% · 최대 1일", "core", 3, 10, 0, 24),
+    ("손절 -5% · 고점에서 -8% 빠지면 매도 · 최대 3일", "core", 5, 0, 8, 72),
+    ("손절 -7% · 고점에서 -12% 빠지면 매도 · 최대 5일", "core", 7, 0, 12, 120),
+    ("손절 -5% · 하루 들고 있다가 매도", "core", 5, 0, 0, 24),
+    ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
+    ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
+]
+
+
+def bt_params(body=None):
+    p = dict(BT_DEFAULTS)
+    for k, v in (body or {}).items():
+        if k in p:
+            try:
+                if isinstance(p[k], bool):
+                    p[k] = v in (True, 1, "1", "true", "on")
+                elif isinstance(p[k], float):
+                    p[k] = float(v)
+                else:
+                    p[k] = int(float(v))
+            except (TypeError, ValueError):
+                pass
+    p["days"] = max(30, min(int(p["days"]), 400))
+    p["topN"] = max(5, min(int(p["topN"]), 120))
+    p["limitWait"] = max(1, int(p["limitWait"]))
+    return p
+
+
+def _bt_coin(cs, p, mid, m, name):
+    """코인 하나: 매 시간 급등주 기준을 검사하고, 변형마다 매매를 만듦"""
+    cl = [x["c"] for x in cs]
+    vo = [x["v"] for x in cs]
+    e480 = ema(cl, 480)
+    rs = dt.rsi_series(cl, 14)
+    blk = dt.gap_block(cs)
+    pv = [0.0]
+    for v in vo:
+        pv.append(pv[-1] + v)
+    cut = cs[-1]["ts"] - timedelta(days=p["days"])
+    fee, slip = p["feePct"] / 100, p["slipPct"] / 100
+
+    # 1) 시간마다 규칙 판정
+    flags = [None] * len(cs)
+    for i in range(500, len(cs) - 1):
+        if blk[i] or cs[i].get("filled") or cs[i]["ts"] < cut:
+            continue
+        alert = cs[i]["ts"] + timedelta(hours=1)
+        if p["weekendOff"] and alert.weekday() >= 5:
+            continue
+        if not (p["hourFrom"] <= alert.hour < p["hourTo"]):
+            continue
+        v24 = pv[i + 1] - pv[i - 23]
+        v168 = pv[i + 1] - pv[i - 167]
+        vr = v24 / (v168 / 7) if v168 else 0
+        if vr < 2:
+            continue
+        c = cl[i]
+        rsi_ok = rs[i] is not None and rs[i] >= 60
+        warn = ((c / cl[i - 168] - 1) * 100 >= 30 or
+                (e480[i] and (c / e480[i] - 1) * 100 >= 15) or
+                (c / cl[i - 24] - 1) * 100 >= 10)
+        flags[i] = dict(vol=True, nowarn=rsi_ok, core=rsi_ok and not warn, vr=vr)
+
+    # 2) 변형마다 매매
+    out = {}
+    for vi, (vname, rule, stop_p, tgt_p, trail_p, max_h) in enumerate(BT_VARIANTS):
+        trades, free_at, misses = [], -1, 0
+        for i in range(500, len(cs) - 1):
+            f = flags[i]
+            if i <= free_at or not f or not f[rule]:
+                continue
+            limit = cl[i] * (1 + p["limitBuffer"] / 100)
+            k = None
+            for j in range(i + 1, min(i + 1 + p["limitWait"], len(cs))):
+                if cs[j]["l"] <= limit:
+                    k = j
+                    break
+            if k is None:
+                misses += 1
+                free_at = i + p["limitWait"]
+                continue
+            entry = min(cs[k]["o"], limit)
+            stop = entry * (1 - stop_p / 100)
+            tgt = entry * (1 + tgt_p / 100) if tgt_p else None
+            peak, why, ex, j = entry, None, None, k
+            last = min(k + max_h, len(cs) - 1)
+            for j in range(k, last + 1):
+                b = cs[j]
+                tr = peak * (1 - trail_p / 100) if trail_p else 0
+                line = max(stop, tr)
+                if b["l"] <= line:
+                    ex = min(b["o"], line) if j > k else line
+                    why = "손절" if line == stop else "추적매도"
+                    ex *= (1 - slip)
+                    break
+                if tgt and b["h"] >= tgt:
+                    ex, why = tgt, "익절"
+                    break
+                peak = max(peak, b["h"])
+            if why is None:
+                j = last
+                ex, why = cs[j]["c"] * (1 - slip), "시간청산"
+            pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
+            won = p["invest"] * pct / 100
+            trades.append(dict(market=m, name=name, signalTime=cs[i]["t"], entryTime=cs[k]["t"],
+                               exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
+                               why=why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,
+                               amount=p["invest"], volRatio=f["vr"], rsi=rs[i],
+                               late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100))
+            free_at = j + p["cooldown"]
+        out[vi] = (trades, misses)
+    return out
+
+
+def backtest(body=None, progress=lambda d, t, m: None):
+    p = bt_params(body)
+    pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
+    progress(0, len(pool), "기간 확인 중")
+    btc = dt.fetch("KRW-BTC", 60, 30)
+    now = btc[-1]["ts"] if btc else None
+    mid = now - timedelta(days=p["days"] / 2)
+    total_bars = p["days"] * 24 + 520
+    per = {vi: ([], 0) for vi in range(len(BT_VARIANTS))}
+    done = 0
+
+    def one(m):
+        cs = dt.fetch(m, 60, total_bars)
+        if len(cs) < 700:
+            return {}
+        return _bt_coin(cs, p, mid, m, names.get(m, m))
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        futs = {ex.submit(one, m): m for m in pool}
+        for fu in as_completed(futs):
+            done += 1
+            progress(done, len(pool), f"{names.get(futs[fu], futs[fu])} 매매 계산 중")
+            try:
+                r = fu.result()
+            except Exception:
+                continue
+            for vi, (ts, ms) in r.items():
+                per[vi] = (per[vi][0] + ts, per[vi][1] + ms)
+
+    k = int(p["capital"] // p["invest"]) if p["capital"] else 0
+    rank = {m: val.get(m, 0) for m in pool}
+    variants, all_trades = [], {}
+    for vi, (vname, *_r) in enumerate(BT_VARIANTS):
+        ts = dt.cap_open(per[vi][0], k, rank)
+        ts.sort(key=lambda t: t["entryTime"])
+        sm = dt.summarize(ts) if ts else {}
+        variants.append(dict(name=vname, trades=len(ts), misses=per[vi][1],
+                             winRate=sm.get("winRate", 0), totalWon=sm.get("totalWon", 0),
+                             maxDDWon=sm.get("maxDDWon", 0), pfWon=sm.get("pfWon"),
+                             avgWon=sm.get("avgWon", 0),
+                             firstWon=sum(t["won"] for t in ts if not t["late"]),
+                             secondWon=sum(t["won"] for t in ts if t["late"]),
+                             exits=sm.get("exitsAll", {}),
+                             perMonth=round(len(ts) / (p["days"] / 30.4), 1)))
+        all_trades[vi] = ts
+    # 앞·뒤 절반 모두 플러스인 것 중 총 손익이 가장 큰 변형
+    ok = [i for i, v in enumerate(variants[:7]) if v["firstWon"] > 0 and v["secondWon"] > 0]
+    best = max(ok or range(7), key=lambda i: variants[i]["totalWon"])
+    return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d") if mid else None,
+                variants=variants, best=best, bestName=variants[best]["name"],
+                trades=all_trades[best])

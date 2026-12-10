@@ -233,6 +233,31 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <div data-out></div>
 </section>
 
+<section data-p="pumpbt" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0"><b>급등주 기준 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 +0.5%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법 7가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
+  <details><summary>백테스트 조건</summary>
+    <div class="grid">
+      <div><label>기간(일)</label><input type="number" data-f="days"></div>
+      <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
+      <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
+      <div><label>한 번 매수 금액(원)</label><input type="number" data-f="invest"></div>
+      <div><label>총 투자금(원)</label><input type="number" data-f="capital"></div>
+      <div><label>지정가 여유(%)</label><input type="number" step="0.1" data-f="limitBuffer"></div>
+      <div><label>지정가 유지 시간</label><input type="number" data-f="limitWait"></div>
+      <div><label>같은 코인 다시 사기까지(시간)</label><input type="number" data-f="cooldown"></div>
+      <div><label>매매 시작 시각</label><input type="number" data-f="hourFrom"></div>
+      <div><label>매매 끝 시각</label><input type="number" data-f="hourTo"></div>
+    </div>
+    <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
+  </details>
+  <button class="btn" data-go>급등주 백테스트 시작</button>
+  <div class="bar"><i></i></div><div class="msg">대기</div>
+</div>
+<div data-out></div>
+</section>
+
 <section data-p="pump" hidden>
 <div class="card">
   <p class="note" style="margin-top:0">지난 1년 동안 <b>급등하기 직전</b>의 차트가 평소와 무엇이 달랐는지 찾아요. 거래량, 볼린저 폭, 고점까지 거리, 비트코인 상태 등 19가지를 구간별로 나눠서 "이 구간에서는 급등이 평소보다 몇 배 자주 나왔나"를 계산해요. 1~6월과 7~12월 둘 다 높은 구간이 진짜 공통점이에요.</p>
@@ -264,14 +289,15 @@ const pct = (v, d = 2) => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) +
 const rr = v => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
 const tm = s => s ? String(s).replace("T", " ").slice(5, 16) : "-";
 const sec = k => $(`section[data-p="${k}"]`);
-const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록"};
+const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약"};
 const last = {}, timers = {};
 
 function setTab(k){
   $$(".seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.k === k));
-  $$("section[data-p]").forEach(s => s.hidden = s.dataset.p !== k);
+  $$("section[data-p]").forEach(s => s.hidden = !(s.dataset.p === k || (k === "pumpscan" && s.dataset.p === "pumpbt")));
   try { localStorage.setItem("scanTab", k); } catch(e) {}
   poll(k);
+  if (k === "pumpscan") poll("pumpbt");
 }
 $$(".seg button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.k)));
 
@@ -419,7 +445,23 @@ function renderPumpScan(res){
     `<details class="card"><summary>나머지 참고용 보기 (${early.length + late.length + mkt.length}개)</summary>` +
     grp("돈은 들어오는데 RSI가 아직 60 미만", early) + grp("이미 크게 오른 코인 ⚠️", late) + grp("시장 따라 오르는 코인 (거래대금 평소 수준)", mkt) + `</details>`;
 }
-const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan};
+function renderPumpBt(res){
+  const out = $("[data-out]", sec("pumpbt"));
+  if (!res) { out.innerHTML = ""; return; }
+  const w = v => v == null ? "-" : (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
+  const cls = v => v >= 0 ? "up" : "dn";
+  const vs = res.variants || [];
+  const b = vs[res.best] || {};
+  const rows = vs.map((v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${i === res.best ? "⭐ " : ""}${esc(v.name)}</td><td>${v.trades}</td><td>${v.winRate.toFixed(0)}%</td><td class="${cls(v.totalWon)}"><b>${w(v.totalWon)}</b></td><td class="dn">-${Math.round(v.maxDDWon).toLocaleString("ko-KR")}</td><td class="${cls(v.firstWon)}">${w(v.firstWon)}</td><td class="${cls(v.secondWon)}">${w(v.secondWon)}</td></tr>`).join("");
+  const tr = (res.trades || []).slice().reverse().map(t => `<tr><td>${esc(t.name)}</td><td>${tm(t.entryTime)}</td><td><span class="pill p-${esc(t.why)}">${esc(t.why)}</span></td><td class="${cls(t.won)}">${w(t.won)}</td><td>${t.bars}h</td></tr>`).join("");
+  out.innerHTML = `<div class="card"><b>가장 좋았던 파는 방법</b><p class="note" style="margin:4px 0">⭐ ${esc(res.bestName)}<br>(1~6월·7~12월 둘 다 플러스인 것 중 총 손익이 가장 큰 것)</p>
+    <div class="stats"><div class="stat"><b>${b.trades}</b><span>매매 (한 달 ${b.perMonth}번)</span></div><div class="stat"><b class="${cls(b.totalWon)}">${w(b.totalWon)}</b><span>총 손익</span></div><div class="stat"><b>${(b.winRate || 0).toFixed(0)}%</b><span>이긴 비율</span></div></div>
+    <p class="note">코인 ${res.coins}개 · 지정가 안 채워져서 취소 ${b.misses}번 · 가장 크게 잃은 구간 -${Math.round(b.maxDDWon || 0).toLocaleString("ko-KR")}원 · 번 돈/잃은 돈 ${b.pfWon == null ? "-" : b.pfWon.toFixed(2)}</p>
+    <a class="btn2" href="/api/csv/pumpbt">급등주 백테스트 CSV 저장</a></div>
+  <div class="card scroll"><b>파는 방법 비교</b><p class="note">앞쪽 = ${esc(res.mid)} 이전, 뒤쪽 = 이후</p><table><tr><th>파는 방법</th><th>매매</th><th>승률</th><th>총 손익</th><th>최대 손실 구간</th><th>앞쪽</th><th>뒤쪽</th></tr>${rows}</table></div>
+  <div class="card scroll"><b>⭐ 방법 매매 기록 (최근 순)</b><table><tr><th>코인</th><th>산 시각</th><th>결과</th><th>손익</th><th>보유</th></tr>${tr}</table></div>`;
+}
+const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
   const b = e.target.closest("[data-v]"); if (!b) return;
   const k = o.closest("section").dataset.p; view[k] = b.dataset.v; R[k](last[k]);
@@ -449,7 +491,7 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "pumpscan", "bt", "pump"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+["swing", "day", "pumpscan", "pumpbt", "bt", "pump"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
   DEF[k] = d;
   try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
     if (localStorage.getItem("ver_" + k) !== d._ver) {
