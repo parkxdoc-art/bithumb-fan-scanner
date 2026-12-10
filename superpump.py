@@ -80,6 +80,21 @@ def params(body=None):
     return p
 
 
+def _five(m, hour_ts, cache):
+    """그 1시간 동안의 5분봉 12개 (산 봉 안에서 손절이 먼저인지 익절이 먼저인지 가리기)"""
+    if hour_ts in cache:
+        return cache[hour_ts]
+    try:
+        to = (hour_ts + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
+        raw = dt._get("/candles/minutes/5", {"market": m, "count": 12, "to": to}) or []
+        bars = sorted((dt._conv(x) for x in raw), key=lambda b: b["ts"])
+        bars = [b for b in bars if hour_ts <= b["ts"] < hour_ts + timedelta(hours=1)]
+    except Exception:
+        bars = []
+    cache[hour_ts] = bars if len(bars) >= 6 else None
+    return cache[hour_ts]
+
+
 def _coin(cs, p, mid, m, name, btc_at):
     cl = [x["c"] for x in cs]
     vo = [x["v"] for x in cs]
@@ -138,6 +153,7 @@ def _coin(cs, p, mid, m, name, btc_at):
                                dGap=(before / e480[i - 1] - 1) * 100 if e480[i - 1] else None))
 
     out = {}
+    five_cache, five_used = {}, [0]
     for vi, (ek, stop_p, tgt_p, trail_p, max_h, chk_h, chk_p) in enumerate(VARIANTS):
         trades, free_at, misses = [], -1, 0
         for i in sorted(sig):
@@ -155,21 +171,55 @@ def _coin(cs, p, mid, m, name, btc_at):
             tgt = entry * (1 + tgt_p / 100) if tgt_p else None
             peak, why, ex = entry, None, None
             last = min(k + max_h, len(cs) - 1)
+            start_j = k
+            # 산 봉 안: 손절선이나 익절선에 닿았으면 5분봉으로 순서를 확인
+            fb = cs[k]
+            if fb["l"] <= stop or (tgt and fb["h"] >= tgt):
+                five = _five(m, fb["ts"], five_cache) if p.get("useFive", True) else None
+                if five:
+                    filled = False
+                    for b in five:
+                        if not filled:
+                            if b["l"] > limit:
+                                continue
+                            filled = True
+                            entry = min(b["o"], limit) * (1 + slip)
+                            stop = entry * (1 - stop_p / 100)
+                            tgt = entry * (1 + tgt_p / 100) if tgt_p else None
+                            peak = entry
+                            if b["c"] <= stop:          # 산 5분봉 안에서 바로 손절선 아래로 마감
+                                ex, why = stop * (1 - slip), "손절"
+                                break
+                            peak = max(peak, b["c"])
+                            continue
+                        line = max(stop, peak * (1 - trail_p / 100)) if trail_p else stop
+                        if b["l"] <= line:
+                            ex, why = min(b["o"], line) * (1 - slip), ("손절" if line == stop else "추적매도")
+                            break
+                        if tgt and b["h"] >= tgt:
+                            ex, why = tgt, "익절"
+                            break
+                        peak = max(peak, b["h"])
+                    if why:
+                        j = k
+                    start_j = k + 1
+                    five_used[0] += 1
             j = k
-            for j in range(k, last + 1):
-                b = cs[j]
-                line = max(stop, peak * (1 - trail_p / 100)) if trail_p else stop
-                if b["l"] <= line:
-                    ex = (min(b["o"], line) if j > k else line) * (1 - slip)
-                    why = "손절" if line == stop else "추적매도"
-                    break
-                if tgt and b["h"] >= tgt:
-                    ex, why = tgt, "익절"
-                    break
-                peak = max(peak, b["h"])
-                if chk_h and j - k + 1 >= chk_h and peak < entry * (1 + chk_p / 100):
-                    ex, why = b["c"] * (1 - slip), "힘없어정리"
-                    break
+            if why is None:
+                for j in range(start_j, last + 1):
+                    b = cs[j]
+                    line = max(stop, peak * (1 - trail_p / 100)) if trail_p else stop
+                    if b["l"] <= line:
+                        ex = (min(b["o"], line) if j > k else line) * (1 - slip)
+                        why = "손절" if line == stop else "추적매도"
+                        break
+                    if tgt and b["h"] >= tgt:
+                        ex, why = tgt, "익절"
+                        break
+                    peak = max(peak, b["h"])
+                    if chk_h and j - k + 1 >= chk_h and peak < entry * (1 + chk_p / 100):
+                        ex, why = b["c"] * (1 - slip), "힘없어정리"
+                        break
             if why is None:
                 j = last
                 ex, why = cs[j]["c"] * (1 - slip), "시간청산"
