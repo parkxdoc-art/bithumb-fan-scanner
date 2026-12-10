@@ -246,6 +246,32 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <div data-out></div>
 </section>
 
+<section data-p="superbt" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0"><b>초급등 백테스트</b> — 아하토큰·우마·레이처럼 <b>바닥에서 소외돼 있던 코인</b>(7일 -5%↓, 일봉 하락 추세)이 <b>거래량이 갑자기 터지며 양봉</b>을 만든 순간(1시간봉 마감)에 지정가로 샀다면 어땠는지 계산해요. 작은 코인까지 넓게 보고, 호가가 얇은 걸 감안해 슬리피지를 0.3%로 크게 잡아요. 규칙 5가지 × 파는 방법을 12가지로 비교해요.</p>
+  <p class="note">⚠️ 코인이 많아서 5~15분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
+  <details><summary>백테스트 조건</summary>
+    <div class="grid">
+      <div><label>기간(일)</label><input type="number" data-f="days"></div>
+      <div><label>거래대금 순위 상위 코인 수</label><input type="number" data-f="topN"></div>
+      <div><label>신호 때 24h 최소 거래대금(만원)</label><input type="number" data-f="minVal24" data-unit="1e4"></div>
+      <div><label>슬리피지(%) 사고팔 때 각각</label><input type="number" step="0.1" data-f="slipPct"></div>
+      <div><label>한 번 매수 금액(원)</label><input type="number" data-f="invest"></div>
+      <div><label>총 투자금(원)</label><input type="number" data-f="capital"></div>
+      <div><label>지정가 여유(%)</label><input type="number" step="0.1" data-f="limitBuffer"></div>
+      <div><label>지정가 유지 시간</label><input type="number" data-f="limitWait"></div>
+      <div><label>매매 시작 시각</label><input type="number" data-f="hourFrom"></div>
+      <div><label>매매 끝 시각</label><input type="number" data-f="hourTo"></div>
+    </div>
+    <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
+  </details>
+  <button class="btn" data-go>초급등 백테스트 시작</button>
+  <div class="bar"><i></i></div><div class="msg">대기</div>
+</div>
+<div data-out></div>
+</section>
+
 <section data-p="pumpbt" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>급등주 기준 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 +0.5%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법, 비트코인 조건, 실전 확인, 거르기 시험까지 21가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
@@ -302,15 +328,15 @@ const pct = (v, d = 2) => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) +
 const rr = v => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
 const tm = s => s ? String(s).replace("T", " ").slice(5, 16) : "-";
 const sec = k => $(`section[data-p="${k}"]`);
-const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약"};
+const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약", superbt: "요약"};
 const last = {}, timers = {};
 
 function setTab(k){
   $$(".seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.k === k));
-  $$("section[data-p]").forEach(s => s.hidden = !(s.dataset.p === k || (k === "pumpscan" && (s.dataset.p === "pumpbt" || s.dataset.p === "compare"))));
+  $$("section[data-p]").forEach(s => s.hidden = !(s.dataset.p === k || (k === "pumpscan" && ["pumpbt", "compare", "superbt"].includes(s.dataset.p))));
   try { localStorage.setItem("scanTab", k); } catch(e) {}
   poll(k);
-  if (k === "pumpscan") { poll("pumpbt"); poll("compare"); }
+  if (k === "pumpscan") { poll("pumpbt"); poll("compare"); poll("superbt"); }
 }
 $$(".seg button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.k)));
 
@@ -460,8 +486,10 @@ function renderPumpScan(res){
     `<details class="card"><summary>나머지 참고용 보기 (${early.length + late.length + mkt.length}개)</summary>` +
     grp("돈은 들어오는데 RSI가 아직 60 미만", early) + grp("이미 크게 오른 코인 ⚠️", late) + grp("시장 따라 오르는 코인 (거래대금 평소 수준)", mkt) + `</details>`;
 }
-function renderPumpBt(res){
-  const out = $("[data-out]", sec("pumpbt"));
+const renderPumpBt = res => renderBtInto("pumpbt", res);
+const renderSuperBt = res => renderBtInto("superbt", res);
+function renderBtInto(k, res){
+  const out = $("[data-out]", sec(k));
   if (!res) { out.innerHTML = ""; return; }
   const w = v => v == null ? "-" : (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
   const cls = v => v >= 0 ? "up" : "dn";
@@ -472,10 +500,10 @@ function renderPumpBt(res){
   out.innerHTML = `<div class="card"><b>가장 좋았던 파는 방법</b><p class="note" style="margin:4px 0">⭐ ${esc(res.bestName)}<br>(1~6월·7~12월 둘 다 플러스이고, 약한 쪽 절반도 가장 많이 번 것)</p>
     <div class="stats"><div class="stat"><b>${b.trades}</b><span>매매 (한 달 ${b.perMonth}번)</span></div><div class="stat"><b class="${cls(b.totalWon)}">${w(b.totalWon)}</b><span>총 손익</span></div><div class="stat"><b>${(b.winRate || 0).toFixed(0)}%</b><span>이긴 비율</span></div></div>
     <p class="note">코인 ${res.coins}개 · 지정가 안 채워져서 취소 ${b.misses}번 · 가장 크게 잃은 구간 -${Math.round(b.maxDDWon || 0).toLocaleString("ko-KR")}원 · 번 돈/잃은 돈 ${b.pfWon == null ? "-" : b.pfWon.toFixed(2)}</p>
-    <a class="btn2" href="/api/csv/pumpbt">급등주 백테스트 CSV 저장</a></div>
+    <a class="btn2" href="/api/csv/${k}">${k === "superbt" ? "초급등" : "급등주"} 백테스트 CSV 저장</a></div>
   <div class="card scroll"><b>파는 방법 비교</b><p class="note">앞쪽 = ${esc(res.mid)} 이전, 뒤쪽 = 이후</p><table><tr><th>파는 방법</th><th>매매</th><th>승률</th><th>총 손익</th><th>최대 손실 구간</th><th>앞쪽</th><th>뒤쪽</th></tr>${rows}</table></div>
-  <div class="card scroll"><b>믿을 만한지 확인</b><p class="note">3달씩 4구간이 다 플러스면 특정 시기에만 번 게 아니에요. 큰 수익 5번을 빼도 플러스면 운 좋은 몇 번 덕분이 아니에요. 체결이 0.25%씩 더 나빠도 플러스면 실전에서도 버텨요.</p><table><tr><th>파는 방법</th>${(res.quarterNames || []).map(q => `<th>${esc(q.slice(2, 7))}</th>`).join("")}<th>큰5번 빼면</th><th>체결 나쁘면</th></tr>${vs.map((v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${esc(v.name)}</td>${(v.quarters || []).map(q => `<td class="${cls(q)}">${w(q)}</td>`).join("")}<td class="${cls(v.noTop5)}">${w(v.noTop5)}</td><td class="${cls(v.stressWon)}">${w(v.stressWon)}</td></tr>`).join("")}</table></div>
-  ${(() => { const ls = res.lossStudy || {}; const cs = ls.cuts || []; return `<div class="card scroll"><b>손절 원인 찾기</b><p class="note" style="margin:4px 0">${esc(ls.name || "")} · 매매 ${ls.trades || 0}번 · 총 ${w(ls.total)} (앞 ${w(ls.a)} / 뒤 ${w(ls.b)})<br>사는 순간에 이미 보이는 특징 중, 그 구간을 안 샀다면 빠지는 매매가 <b>앞·뒤 절반 모두 손해</b>였던 것만 보여줘요. 위에 있을수록 양쪽 다 크게 좋아져요.</p>${cs.length ? `<table><tr><th>안 샀다면</th><th>빠짐</th><th>빠진 승률</th><th>남는 손익</th><th>앞</th><th>뒤</th></tr>${cs.map(c => `<tr><td style="white-space:normal;min-width:150px">${esc(c.rule)}</td><td>${c.removed}</td><td>${c.removedWin.toFixed(0)}%</td><td class="${cls(c.total)}"><b>${w(c.total)}</b></td><td class="${cls(c.a)}">${w(c.a)}</td><td class="${cls(c.b)}">${w(c.b)}</td></tr>`).join("")}</table>` : `<p class="note">양쪽 모두 손해인 구간이 없어요.</p>`}</div>`; })()}
+  <div class="card scroll"><b>믿을 만한지 확인</b><p class="note">3달씩 4구간이 다 플러스면 특정 시기에만 번 게 아니에요. 큰 수익 5번을 빼도 플러스면 운 좋은 몇 번 덕분이 아니에요. 체결이 0.25%씩 더 나빠도 플러스면 실전에서도 버텨요.</p><table><tr><th>파는 방법</th>${(res.quarterNames || []).map(q => `<th>${esc(q.slice(2, 7))}</th>`).join("")}<th>큰5번 빼면</th><th>${k === "superbt" ? "체결 1% 나쁘면" : "체결 나쁘면"}</th></tr>${vs.map((v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${esc(v.name)}</td>${(v.quarters || []).map(q => `<td class="${cls(q)}">${w(q)}</td>`).join("")}<td class="${cls(v.noTop5)}">${w(v.noTop5)}</td><td class="${cls(v.stressWon)}">${w(v.stressWon)}</td></tr>`).join("")}</table></div>
+  ${(() => { const ls = res.lossStudy || {}; const cs = ls.cuts || []; if (k === "superbt") return ""; return `<div class="card scroll"><b>손절 원인 찾기</b><p class="note" style="margin:4px 0">${esc(ls.name || "")} · 매매 ${ls.trades || 0}번 · 총 ${w(ls.total)} (앞 ${w(ls.a)} / 뒤 ${w(ls.b)})<br>사는 순간에 이미 보이는 특징 중, 그 구간을 안 샀다면 빠지는 매매가 <b>앞·뒤 절반 모두 손해</b>였던 것만 보여줘요. 위에 있을수록 양쪽 다 크게 좋아져요.</p>${cs.length ? `<table><tr><th>안 샀다면</th><th>빠짐</th><th>빠진 승률</th><th>남는 손익</th><th>앞</th><th>뒤</th></tr>${cs.map(c => `<tr><td style="white-space:normal;min-width:150px">${esc(c.rule)}</td><td>${c.removed}</td><td>${c.removedWin.toFixed(0)}%</td><td class="${cls(c.total)}"><b>${w(c.total)}</b></td><td class="${cls(c.a)}">${w(c.a)}</td><td class="${cls(c.b)}">${w(c.b)}</td></tr>`).join("")}</table>` : `<p class="note">양쪽 모두 손해인 구간이 없어요.</p>`}</div>`; })()}
   <div class="card scroll"><b>${esc(res.tradesName || "⭐ 방법")} 매매 기록 (최근 순)</b><table><tr><th>코인</th><th>산 시각</th><th>결과</th><th>손익</th><th>보유</th></tr>${tr}</table></div>`;
 }
 function renderCompare(res){
@@ -494,7 +522,7 @@ function renderCompare(res){
     (ok.length >= 2 ? `<div class="card scroll"><b>공통점 (${same.length}개)</b><p class="note">세 코인 값이 모두 같은 구간에 있던 특징이에요. 단, 코인 몇 개의 공통점은 우연일 수 있어서, 쓸 만해 보이면 1년 백테스트로 확인해요.</p><table>${th}${same.map(tr).join("")}</table></div>
      <div class="card scroll"><details><summary><b>나머지 특징 (${diff.length}개)</b></summary><table>${th}${diff.map(tr).join("")}</table></details></div>` : "");
 }
-const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare};
+const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
   const b = e.target.closest("[data-v]"); if (!b) return;
   const k = o.closest("section").dataset.p; view[k] = b.dataset.v; R[k](last[k]);
@@ -524,7 +552,7 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "pumpscan", "compare", "pumpbt", "bt", "pump"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+["swing", "day", "pumpscan", "compare", "superbt", "pumpbt", "bt", "pump"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
   DEF[k] = d;
   try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
     if (localStorage.getItem("ver_" + k) !== d._ver) {
