@@ -11,7 +11,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,
 main{max-width:560px;margin:0 auto;padding:22px 16px 60px}
 h1{font-size:28px;line-height:1.1;margin:0 0 4px;letter-spacing:-.5px}
 .sub{color:var(--sub);font-size:14px;margin:0 0 14px}
-.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
+.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
 .seg button{border:0;background:none;padding:11px 4px;border-radius:10px;font-size:15px;font-weight:700;color:var(--sub)}
 .seg button[aria-selected=true]{background:#fff;color:var(--g);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
@@ -52,13 +52,14 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <body>
 <main>
 <h1>빗썸 빗각 스캐너</h1>
-<p class="sub">빗썸 KRW · 스윙 · 단타 · 급등주 · 모의매매</p>
+<p class="sub">빗썸 KRW · 스윙 · 단타 · 급등주 · 모의매매 · 백테스트</p>
 
 <div class="seg" role="tablist">
   <button role="tab" data-k="swing" aria-selected="false">스윙</button>
   <button role="tab" data-k="day" aria-selected="true">단타</button>
   <button role="tab" data-k="pumpscan" aria-selected="false">급등주</button>
   <button role="tab" data-k="paper" aria-selected="false">모의</button>
+  <button role="tab" data-k="bt" aria-selected="false">백테</button>
 </div>
 
 <section data-p="swing" hidden>
@@ -186,10 +187,64 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 </div>
 </section>
 
+<section data-p="btnav" hidden>
+<div class="card"><div class="tabs" style="margin:0">
+  <button data-sub="bt">단타</button><button data-sub="pumpbt">급등주</button><button data-sub="sizing">금액 나누기</button>
+</div></div>
+</section>
+
+<section data-p="bt" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0"><b>단타 백테스트</b> — 단타 탭과 <b>같은 규칙(단타 최종본)</b>으로, 과거에 신호가 났을 때 실제로 샀다면 어땠을지 계산해요. 지정가 매수, 수수료 0.04%·슬리피지 포함. 1년 결과와 1~6월 / 7~12월로 나눠서 보여줘요.</p>
+  <details><summary>백테스트 조건</summary>
+    <div class="grid">
+      <div><label>기간(일)</label><input type="number" data-f="days"></div>
+      <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
+      <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
+      <div><label>한 번 매수 금액(원)</label><input type="number" step="10000" data-f="invest"></div>
+      <div><label>좋은 차트일 때 금액(원)</label><input type="number" step="10000" data-f="investBig"></div>
+      <div><label>총 투자금(원)</label><input type="number" step="100000" data-f="capital"></div>
+      <div><label>매수 시작 시각(시)</label><input type="number" data-f="hourFrom"></div>
+      <div><label>매수 끝 시각(시, 이 시각 전까지)</label><input type="number" data-f="hourTo"></div>
+    </div>
+    <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <label class="chk"><input type="checkbox" data-f="limitEntry"> 지정가 매수</label>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
+  </details>
+  <button class="btn" data-go>단타 백테스트 시작</button>
+  <div class="bar"><i></i></div><div class="msg">대기</div>
+</div>
+<div data-out></div>
+</section>
+
+<section data-p="pumpbt" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0"><b>급등주 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 +0.5%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법, 비트코인 조건, 실전 확인, 거르기 시험, 손절필요 시험까지 25가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
+  <details><summary>백테스트 조건</summary>
+    <div class="grid">
+      <div><label>기간(일)</label><input type="number" data-f="days"></div>
+      <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
+      <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
+      <div><label>한 번 매수 금액(원)</label><input type="number" data-f="invest"></div>
+      <div><label>총 투자금(원)</label><input type="number" data-f="capital"></div>
+      <div><label>지정가 여유(%)</label><input type="number" step="0.1" data-f="limitBuffer"></div>
+      <div><label>지정가 유지 시간</label><input type="number" data-f="limitWait"></div>
+      <div><label>같은 코인 다시 사기까지(시간)</label><input type="number" data-f="cooldown"></div>
+      <div><label>매매 시작 시각</label><input type="number" data-f="hourFrom"></div>
+      <div><label>매매 끝 시각</label><input type="number" data-f="hourTo"></div>
+    </div>
+    <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
+  </details>
+  <button class="btn" data-go>급등주 백테스트 시작</button>
+  <div class="bar"><i></i></div><div class="msg">대기</div>
+</div>
+<div data-out></div>
+</section>
+
 <section data-p="sizing" hidden>
 <div class="card">
-  <details><summary>규칙 점검: 금액 나누기 백테스트 (가끔만)</summary>
-  <p class="note">단타 + 급등주를 <b>300만 원 한 통장</b>으로 같이 1년 돌려서, 매수 금액 방식만 바꿔 비교해요. 규칙은 지금 스캐너와 똑같아요. 남은 돈이 한 번 금액보다 적으면 <b>남은 만큼만</b> 사요(5만 원 미만이면 안 삼). <b>복리와 단리</b>를 둘 다 계산해요. 복리는 번 돈을 통장에 더해서 다음 매수 금액을 같이 키워요.</p>
+  <p class="note" style="margin-top:0"><b>금액 나누기 백테스트</b> — 단타 + 급등주를 <b>300만 원 한 통장</b>으로 같이 1년 돌려서, 매수 금액 방식만 바꿔 비교해요. 규칙은 지금 스캐너와 똑같아요. 남은 돈이 한 번 금액보다 적으면 <b>남은 만큼만</b> 사요(5만 원 미만이면 안 삼). <b>복리와 단리</b>를 둘 다 계산해요. 복리는 번 돈을 통장에 더해서 다음 매수 금액을 같이 키워요.</p>
     <div class="grid">
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
       <div><label>총 투자금(원)</label><input type="number" data-f="capital"></div>
@@ -199,7 +254,6 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
     <button class="btn" data-go>금액 나누기 백테스트 시작</button>
     <div class="bar"><i></i></div><div class="msg">대기</div>
-  </details>
 </div>
 <div data-out></div>
 </section>
@@ -222,12 +276,19 @@ const last = {}, timers = {};
 
 function setTab(k){
   $$(".seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.k === k));
-  $$("section[data-p]").forEach(s => s.hidden = !(s.dataset.p === k || (k === "paper" && s.dataset.p === "sizing")));
+  let sub = "bt";
+  try { sub = localStorage.getItem("btSub") || "bt"; } catch(e) {}
+  if (!["bt", "pumpbt", "sizing"].includes(sub)) sub = "bt";
+  $$("section[data-p]").forEach(s => s.hidden = !(k === "bt" ? (s.dataset.p === "btnav" || s.dataset.p === sub) : s.dataset.p === k));
+  if (k === "bt") s_sub(sub);
   try { localStorage.setItem("scanTab", k); } catch(e) {}
-  if (k === "paper") { renderPaper(); paperUpdate(); poll("sizing"); return; }
+  if (k === "paper") { renderPaper(); paperUpdate(); return; }
+  if (k === "bt") { poll(sub); return; }
   poll(k);
 }
 $$(".seg button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.k)));
+function s_sub(sub){ $$("[data-sub]").forEach(b => b.setAttribute("aria-pressed", b.dataset.sub === sub)); }
+$$("[data-sub]").forEach(b => b.addEventListener("click", () => { try { localStorage.setItem("btSub", b.dataset.sub); } catch(e) {} setTab("bt"); }));
 
 function loadForm(k, d){
   let saved = {};
@@ -495,7 +556,7 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "pumpscan", "sizing"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+["swing", "day", "pumpscan", "bt", "pumpbt", "sizing"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
   DEF[k] = d;
   try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
     if (localStorage.getItem("ver_" + k) !== d._ver) {
@@ -678,7 +739,7 @@ function renderPaper(){
 window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, setTab};
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
-if (!["swing", "day", "pumpscan", "paper"].includes(start)) start = "day";
+if (!["swing", "day", "pumpscan", "paper", "bt"].includes(start)) start = "day";
 setTab(start);
 ["swing", "day", "pumpscan"].forEach(k => { if (k !== start) poll(k); });
 }
