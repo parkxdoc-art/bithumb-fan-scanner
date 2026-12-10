@@ -383,6 +383,8 @@ BT_VARIANTS = [
     ("12시간 +3% 정리 + 비트코인 1시간 EMA20 위일 때만", "core_btc", 5, 15, 0, 72, 12, 3),
     ("12시간 +3% 정리 + 비트코인 24시간 -2%보다 덜 빠졌을 때만", "core_btc24", 5, 15, 0, 72, 12, 3),
     ("최종 후보: 12시간 +3% 정리(밤이면 아침에) + 비트코인 24시간 -2%보다 덜 빠졌을 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True),
+    ("확인: 최종 후보를 알림 1시간 늦게 보고 주문했다면", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"delay": 1}),
+    ("확인: 최종 후보 + 그때 24시간 거래대금 10억↑ 코인만", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -442,28 +444,32 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 (c / cl[i - 24] - 1) * 100 >= 10)
         core = rsi_ok and not warn
         b = btc_at(alert)
-        flags[i] = dict(vol=True, nowarn=rsi_ok, core=core, vr=vr,
+        val24 = sum(cs[k]["c"] * vo[k] for k in range(i - 23, i + 1))
+        flags[i] = dict(vol=True, nowarn=rsi_ok, core=core, vr=vr, val24=val24,
                         core_btc=core and b is not None and b[0] > 0,
                         core_btc24=core and b is not None and b[1] > -2)
 
     # 2) 변형마다 매매
     out = {}
     for vi, (vname, rule, stop_p, tgt_p, trail_p, max_h, *chk) in enumerate(BT_VARIANTS):
-        chk_h, chk_p, morning = (list(chk) + [False])[:3] if chk else (0, 0, False)
+        chk = list(chk)
+        opt = chk.pop() if chk and isinstance(chk[-1], dict) else {}
+        chk_h, chk_p, morning = (chk + [False])[:3] if chk else (0, 0, False)
+        delay = opt.get("delay", 0)
         trades, free_at, misses = [], -1, 0
         for i in range(500, len(cs) - 1):
             f = flags[i]
-            if i <= free_at or not f or not f[rule]:
+            if i <= free_at or not f or not f[rule] or f["val24"] < opt.get("minVal", 0):
                 continue
             limit = cl[i] * (1 + p["limitBuffer"] / 100)
             k = None
-            for j in range(i + 1, min(i + 1 + p["limitWait"], len(cs))):
+            for j in range(i + 1 + delay, min(i + 1 + delay + p["limitWait"], len(cs))):
                 if cs[j]["l"] <= limit:
                     k = j
                     break
             if k is None:
                 misses += 1
-                free_at = i + p["limitWait"]
+                free_at = i + delay + p["limitWait"]
                 continue
             entry = min(cs[k]["o"], limit)
             stop = entry * (1 - stop_p / 100)
