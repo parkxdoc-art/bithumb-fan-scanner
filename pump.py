@@ -389,6 +389,7 @@ BT_VARIANTS = [
     ("시험: 최종 규칙 + 거래대금 3배 미만일 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "vrMax": 3}),
     ("시험: 최종 규칙 + 지정가를 종가 -1%로 (조금 눌릴 때 사기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "buf": -1}),
     ("시험: 최종 규칙 + 지정가를 종가 -2%로 (더 눌릴 때 사기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "buf": -2}),
+    ("시험: 최종 규칙 + 낮 12~15시 알림은 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15)}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -534,6 +535,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             if i <= free_at or not f or not f[rule] or f["val24"] < opt.get("minVal", 0):
                 continue
             ft = f.get("feat") or {}
+            if opt.get("skipH") and opt["skipH"][0] <= (cs[i]["ts"] + timedelta(hours=1)).hour < opt["skipH"][1]:
+                continue
             if opt.get("vrMax") and f["vr"] >= opt["vrMax"]:
                 continue
             if opt.get("bbRankMin") and (ft.get("볼린저폭 순위(최근5일중)") is None or ft["볼린저폭 순위(최근5일중)"] < opt["bbRankMin"]):
