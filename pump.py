@@ -379,6 +379,7 @@ BT_VARIANTS = [
     ("손절 -5% · 익절 +15% · 하루 안에 +5% 못 가면 정리", "core", 5, 15, 0, 72, 24, 5),
     ("손절 -5% · 익절 +15% · 12시간 안에 +3% 못 가면 정리", "core", 5, 15, 0, 72, 12, 3),
     ("손절 -7% · 고점 -12% 매도 · 하루 안에 +5% 못 가면 정리", "core", 7, 0, 12, 120, 24, 5),
+    ("손절 -5% · 익절 +15% · 12시간 안에 +3% 못 가면 정리 (밤이면 아침에 확인)", "core", 5, 15, 0, 72, 12, 3, True),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -441,7 +442,7 @@ def _bt_coin(cs, p, mid, m, name):
     # 2) 변형마다 매매
     out = {}
     for vi, (vname, rule, stop_p, tgt_p, trail_p, max_h, *chk) in enumerate(BT_VARIANTS):
-        chk_h, chk_p = chk if chk else (0, 0)
+        chk_h, chk_p, morning = (list(chk) + [False])[:3] if chk else (0, 0, False)
         trades, free_at, misses = [], -1, 0
         for i in range(500, len(cs) - 1):
             f = flags[i]
@@ -475,7 +476,8 @@ def _bt_coin(cs, p, mid, m, name):
                     ex, why = tgt, "익절"
                     break
                 peak = max(peak, b["h"])
-                if chk_h and j - k + 1 >= chk_h and peak < entry * (1 + chk_p / 100):
+                awake = (not morning) or (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"])
+                if chk_h and j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
                     ex, why = b["c"] * (1 - slip), "힘없어정리"
                     break
             if why is None:
