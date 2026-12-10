@@ -159,7 +159,7 @@ def csv_out(kind):
     if kind in ("pumpbt", "superbt"):
         res = (JOBS.get(kind) or {}).get("result") or {}
         p = res.get("params") or {}
-        top = [f"{'초급등' if kind == 'superbt' else '급등주 기준'} 백테스트: 기간 {p.get('days')}일 · 코인 {res.get('coins')}개{(' (큰 코인 ' + str(res.get('skipped')) + '개는 일봉으로 먼저 제외)') if res.get('skipped') else ''} · {'바닥에서 거래량 폭발 + 양봉 · 슬리피지 ' + str(p.get('slipPct')) + '% · 신호 때 24h 거래대금 ' + str(int((p.get('minVal24') or 0) / 1e4)) + '만원↑' if kind == 'superbt' else '거래대금 2배↑+RSI 60↑+경고 없음'} · 지정가 종가+{p.get('limitBuffer')}% {p.get('limitWait')}시간 유지"
+        top = [f"{'초급등' if kind == 'superbt' else '급등주 기준'} 백테스트: 기간 {p.get('days')}일 · {res.get('poolNote') or ''} 중 코인 {res.get('coins')}개{(' (큰 코인 ' + str(res.get('skipped')) + '개는 일봉으로 먼저 제외)') if res.get('skipped') else ''} · {'바닥에서 거래량 폭발 + 양봉 · 슬리피지 ' + str(p.get('slipPct')) + '% · 신호 때 24h 거래대금 ' + str(int((p.get('minVal24') or 0) / 1e4)) + '만원↑' if kind == 'superbt' else '거래대금 2배↑+RSI 60↑+경고 없음'} · 지정가 종가+{p.get('limitBuffer')}% {p.get('limitWait')}시간 유지"
                f" · 한 번 {int(p.get('invest') or 0):,}원 · 총 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 매매시간 {p.get('hourFrom')}~{p.get('hourTo')}시 · 주말 {'쉼' if p.get('weekendOff') else '매매'} · 재매수 대기 {p.get('cooldown')}시간 · 앞뒤 기준일 {res.get('mid')}"]
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]), _r(v["pfWon"]),
                  round(v["firstWon"]), round(v["secondWon"]), v["misses"], " / ".join(f"{k} {n}" for k, n in v["exits"].items()),
@@ -168,19 +168,31 @@ def csv_out(kind):
         rows.append([])
         ls = res.get("lossStudy") or {}
         if kind == "superbt":
+            fk = list(pump.EDGES) + list(pump.EXTRA_EDGES) + list(superpump.SP_EDGES)
+            vs = res.get("variants", [])
+            rows = [r + [v.get("bigWins")] for r, v in zip(rows, vs)]
+            rows.append([])
+            rows.append([f"손절 원인 찾기: {ls.get('name')} · 매매 {ls.get('trades')}번 · 총 {round(ls.get('total') or 0)}원 (앞 {round(ls.get('a') or 0)} / 뒤 {round(ls.get('b') or 0)})"])
+            rows.append(["안 샀다면 (빠지는 매매가 앞·뒤 모두 손해였던 것)", "빠지는 매매", "빠지는 매매 승률%", "빠지는 매매 손익(원)",
+                         "남는 매매", "남는 총 손익(원)", "앞쪽(원)", "뒤쪽(원)"])
+            for c in ls.get("cuts", []):
+                rows.append([c["rule"], c["removed"], _r(c["removedWin"], 1), round(c["removedWon"]), c["left"],
+                             round(c["total"]), round(c["a"]), round(c["b"])])
+            rows.append([])
+            rows.append(["특징별 구간", "구간", "매매", "승률%", "손익(원)", "앞쪽(원)", "뒤쪽(원)"])
+            for b in ls.get("bins", []):
+                rows.append([b["feature"], b["bin"], b["n"], _r(b["win"], 1), round(b["won"]), round(b["a"]), round(b["b"])])
+            rows.append([])
             rows.append([f"매매 기록: {res.get('tradesName')}", "신호봉", "산 시각", "판 시각", "산 가격", "판 가격", "결과", "보유(시간)",
-                         "수익률%", "손익(원)", "보유중 최고%", "거래량배수(이번봉/20봉)", "신호봉 상승%", "그 전 24h 등락%", "그 전 7일 등락%",
-                         "일봉EMA20거리%", "24h거래대금(만원)", "터지기 전 24h 거래대금(만원)"])
+                         "수익률%", "손익(원)", "보유중 최고%"] + fk)
             for t in res.get("trades", []):
-                i = t.get("info") or {}
+                ft = t.get("feat") or {}
                 rows.append([t["name"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"], round(t["exit"], 8), t["why"], t["bars"],
-                             _r(t["pct"]), round(t["won"]), _r(t["peakPct"]), _r(i.get("vm")), _r(i.get("bar")), _r(i.get("up24")),
-                             _r(i.get("d7")), _r(i.get("dGap")), round((i.get("val24") or 0) / 1e4), round((i.get("pre24") or 0) / 1e4)])
+                             _r(t["pct"]), round(t["won"]), _r(t["peakPct"])] + [_r(ft.get(k)) for k in fk])
             return _csv(["파는 방법", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
                          "앞쪽 절반(원)", "뒤쪽 절반(원)", "지정가 취소", "청산 종류", "큰 수익 5번 빼면(원)", "체결 1% 더 나쁘면(원)"]
                         + [f"{q} 구간(원)" for q in res.get("quarterNames", [])] + ["+20%↑ 매매 수"],
-                        [r + ([v.get("bigWins")] if n < len(res.get("variants", [])) else []) for n, (r, v) in enumerate(zip(rows, res.get("variants", []) + [{}] * len(rows)))],
-                        "superpump_backtest.csv", top)
+                        rows, "superpump_backtest.csv", top)
         rows.append([])
         rows.append([f"손절 원인 찾기: {ls.get('name')} · 매매 {ls.get('trades')}번 · 총 {round(ls.get('total') or 0)}원 (앞 {round(ls.get('a') or 0)} / 뒤 {round(ls.get('b') or 0)})"])
         rows.append(["안 샀다면 (빠지는 매매가 앞·뒤 모두 손해였던 것)", "빠지는 매매", "빠지는 매매 승률%", "빠지는 매매 손익(원)",

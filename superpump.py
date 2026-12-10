@@ -10,10 +10,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import daytrade as dt
 import pump
-from scanner import ema
+from scanner import ema, sma
 
 DEFAULTS = dict(
-    days=180, topN=400, minValue=0.0,
+    days=180, topN=100, minValue=0.0,
+    lowest=True,       # 거래대금 낮은 순으로 고르기 (작은 코인만)
     invest=500000, capital=3000000,
     feePct=0.04, slipPct=0.3,
     limitBuffer=0.5, limitWait=2,
@@ -44,6 +45,10 @@ VARIANTS = [
     ("I", 7, 0, 15, 120, 0, 0),
     ("I", 7, 20, 0, 72, 12, 5),
 ]
+
+
+SP_EDGES = {"터지기 전 24h 거래대금(억)": [0.3, 0.5, 1, 2],
+            "거래량 폭발(이번봉/20봉)": [15, 25, 50, 100, 200]}
 
 
 def vname(v):
@@ -92,7 +97,9 @@ def _five(m, hour_ts, cache):
 def _coin(cs, p, mid, m, name, btc_at):
     cl = [x["c"] for x in cs]
     vo = [x["v"] for x in cs]
-    e480 = ema(cl, 480)
+    e20, e50, e480 = ema(cl, 20), ema(cl, 50), ema(cl, 480)
+    va = sma(vo, 20)
+    rs = dt.rsi_series(cl, 14)
     blk = dt.gap_block(cs)
     pv = [0.0]
     for v in vo:
@@ -143,7 +150,14 @@ def _coin(cs, p, mid, m, name, btc_at):
                 continue
             ok.append(key)
         if ok:
-            sig[i] = (ok, dict(vm=vm, bar=bar, up24=up24, d7=d7, val24=val24, pre24=pre24,
+            try:
+                ft = pump.features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at) or {}
+            except Exception:
+                ft = {}
+            ft.update(pump._extra(cs, i, val24))
+            ft["터지기 전 24h 거래대금(억)"] = pre24 / 1e8
+            ft["거래량 폭발(이번봉/20봉)"] = vm
+            sig[i] = (ok, dict(feat=ft, vm=vm, bar=bar, up24=up24, d7=d7, val24=val24, pre24=pre24,
                                dGap=(before / e480[i - 1] - 1) * 100 if e480[i - 1] else None))
 
     out = {}
@@ -222,7 +236,7 @@ def _coin(cs, p, mid, m, name, btc_at):
                                entry=entry, exit=ex, stop=stop, target=tgt or "", why=why, bars=j - k + 1,
                                pct=pct, won=p["invest"] * pct / 100, r=pct / stop_p, amount=p["invest"],
                                volRatio=info["vm"], rsi=None, late=cs[k]["ts"] >= mid,
-                               peakPct=(peak / entry - 1) * 100, info=info))
+                               peakPct=(peak / entry - 1) * 100, info=info, feat=info.get("feat")))
             free_at = j + p["cooldown"]
         out[vi] = (trades, misses)
     return out
@@ -230,7 +244,15 @@ def _coin(cs, p, mid, m, name, btc_at):
 
 def backtest(body=None, progress=lambda d, t, m: None):
     p = params(body)
-    pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
+    if p["lowest"]:
+        progress(0, 0, "코인 목록 불러오는 중")
+        mk = dt.scanner.krw_markets()
+        names = dict(mk)
+        tk = dt.scanner.tickers([m for m, _ in mk])
+        val = {m: float(tk.get(m, {}).get("acc_trade_price_24h") or 0) for m, _ in mk}
+        pool = sorted((m for m in val if val[m] > 0 and m[4:] not in dt.STABLE), key=lambda m: val[m])[:p["topN"]]
+    else:
+        pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
     progress(0, len(pool), "비트코인 1시간봉 불러오는 중")
     btc = dt.fetch("KRW-BTC", 60, p["days"] * 24 + 60)
     bcl = [x["c"] for x in btc]
@@ -312,4 +334,6 @@ def backtest(body=None, progress=lambda d, t, m: None):
     return dict(params=p, coins=used, skipped=skipped[0], mid=mid.strftime("%Y-%m-%d"),
                 quarterNames=[f"{a[:10]}~" for a, _ in qe],
                 variants=variants, best=best, bestName=variants[best]["name"], tradesName=variants[best]["name"],
-                trades=all_trades[best], lossStudy={}, stressNote="체결 1%씩 더 나쁘면")
+                trades=all_trades[best],
+                lossStudy=dict(pump.loss_study(all_trades[best], SP_EDGES), name=variants[best]["name"]),
+                poolNote=("거래대금 낮은 순 " if p["lowest"] else "거래대금 높은 순 ") + str(p["topN"]) + "개")

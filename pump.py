@@ -413,13 +413,13 @@ def _extra(cs, i, val24):
             "24h거래대금(억)": val24 / 1e8}
 
 
-def loss_study(ts):
+def loss_study(ts, extra=None):
     """매수 순간에 이미 알 수 있던 특징으로, 진 매매가 몰린 구간을 찾음.
     'X 이상(또는 미만)은 안 샀다면' 빠지는 매매가 앞·뒤 절반 모두 손해였던 것만 후보로 봄"""
     ts = [t for t in ts if t.get("feat")]
     if not ts:
         return dict(cuts=[], bins=[])
-    allE = dict(EDGES, **EXTRA_EDGES)
+    allE = dict(EDGES, **EXTRA_EDGES, **(extra or {}))
     A = sum(t["won"] for t in ts if not t["late"])
     B = sum(t["won"] for t in ts if t["late"])
     bins, cuts = [], []
