@@ -170,12 +170,12 @@ def csv_out(kind):
         if kind == "superbt":
             rows.append([f"매매 기록: {res.get('tradesName')}", "신호봉", "산 시각", "판 시각", "산 가격", "판 가격", "결과", "보유(시간)",
                          "수익률%", "손익(원)", "보유중 최고%", "거래량배수(이번봉/20봉)", "신호봉 상승%", "그 전 24h 등락%", "그 전 7일 등락%",
-                         "일봉EMA20거리%", "24h거래대금(만원)"])
+                         "일봉EMA20거리%", "24h거래대금(만원)", "터지기 전 24h 거래대금(만원)"])
             for t in res.get("trades", []):
                 i = t.get("info") or {}
                 rows.append([t["name"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"], round(t["exit"], 8), t["why"], t["bars"],
                              _r(t["pct"]), round(t["won"]), _r(t["peakPct"]), _r(i.get("vm")), _r(i.get("bar")), _r(i.get("up24")),
-                             _r(i.get("d7")), _r(i.get("dGap")), round((i.get("val24") or 0) / 1e4)])
+                             _r(i.get("d7")), _r(i.get("dGap")), round((i.get("val24") or 0) / 1e4), round((i.get("pre24") or 0) / 1e4)])
             return _csv(["파는 방법", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
                          "앞쪽 절반(원)", "뒤쪽 절반(원)", "지정가 취소", "청산 종류", "큰 수익 5번 빼면(원)", "체결 1% 더 나쁘면(원)"]
                         + [f"{q} 구간(원)" for q in res.get("quarterNames", [])] + ["+20%↑ 매매 수"],

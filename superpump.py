@@ -13,7 +13,7 @@ import pump
 from scanner import ema
 
 DEFAULTS = dict(
-    days=180, topN=250, minValue=0.0,
+    days=180, topN=400, minValue=0.0,
     invest=500000, capital=3000000,
     feePct=0.04, slipPct=0.3,
     limitBuffer=0.5, limitWait=2,
@@ -24,6 +24,11 @@ DEFAULTS = dict(
 
 # 진입 규칙: bottom(바닥 상태) · vm(이번 봉 거래량 / 직전 20봉 평균) · bar(이번 봉 상승%) · up24(그 전 24h 상승 한도) · btc24
 ENTRIES = {
+    "F": dict(label="[작은 코인] 바닥 + 거래량 10배 + 양봉 5~15% + 그 전 24h 거래대금 3억↓", bottom=True, vm=10, bar=5, barMax=15, up24=15, preMax=3e8),
+    "G": dict(label="[작은 코인] 바닥 + 거래량 5배 + 양봉 3~15% + 그 전 24h 거래대금 3억↓", bottom=True, vm=5, bar=3, barMax=15, up24=15, preMax=3e8),
+    "H": dict(label="[작은 코인] 거래량 10배 + 양봉 5~15% + 그 전 24h 거래대금 3억↓ (바닥 조건 없음)", bottom=False, vm=10, bar=5, barMax=15, up24=15, preMax=3e8),
+    "I": dict(label="[아주 조용한 코인] 바닥 + 거래량 5배 + 양봉 3~15% + 그 전 24h 거래대금 1억↓", bottom=True, vm=5, bar=3, barMax=15, up24=15, preMax=1e8),
+    "J": dict(label="[큰 봉만 뺌] 바닥 + 거래량 10배 + 양봉 5~15% (거래대금 제한 없음)", bottom=True, vm=10, bar=5, barMax=15, up24=15),
     "A": dict(label="바닥 + 거래량 5배 + 양봉 3%↑", bottom=True, vm=5, bar=3, up24=15),
     "B": dict(label="바닥 + 거래량 10배 + 양봉 5%↑", bottom=True, vm=10, bar=5, up24=15),
     "C": dict(label="바닥 + 거래량 3배 + 양봉 2%↑", bottom=True, vm=3, bar=2, up24=15),
@@ -32,18 +37,18 @@ ENTRIES = {
 }
 # (진입, 손절%, 익절%(0=없음), 고점대비 추적%(0=없음), 최대 보유 시간, 확인 시간, 확인 %)
 VARIANTS = [
-    ("A", 7, 30, 0, 72, 0, 0),
-    ("A", 7, 0, 15, 120, 0, 0),
-    ("A", 7, 20, 0, 72, 12, 5),
-    ("A", 10, 50, 0, 120, 0, 0),
+    ("F", 7, 30, 0, 72, 0, 0),
+    ("F", 7, 0, 15, 120, 0, 0),
+    ("F", 7, 20, 0, 72, 12, 5),
+    ("G", 7, 30, 0, 72, 0, 0),
+    ("G", 7, 0, 15, 120, 0, 0),
+    ("G", 7, 20, 0, 72, 12, 5),
+    ("H", 7, 30, 0, 72, 0, 0),
+    ("H", 7, 0, 15, 120, 0, 0),
+    ("I", 7, 30, 0, 72, 0, 0),
+    ("I", 7, 0, 15, 120, 0, 0),
+    ("J", 7, 30, 0, 72, 0, 0),
     ("B", 7, 30, 0, 72, 0, 0),
-    ("B", 7, 0, 15, 120, 0, 0),
-    ("C", 7, 30, 0, 72, 0, 0),
-    ("C", 7, 0, 15, 120, 0, 0),
-    ("D", 7, 30, 0, 72, 0, 0),
-    ("D", 7, 0, 15, 120, 0, 0),
-    ("E", 7, 30, 0, 72, 0, 0),
-    ("E", 7, 0, 15, 120, 0, 0),
 ]
 
 
@@ -109,6 +114,7 @@ def _coin(cs, p, mid, m, name, btc_at):
         val24 = pval[i + 1] - pval[i - 23]
         if val24 < p["minVal24"]:
             continue
+        pre24 = pval[i] - pval[i - 24]          # 터지기 전 24시간 거래대금 (이번 봉 제외)
         before = cl[i - 1]
         up24 = (before / cl[i - 25] - 1) * 100 if cl[i - 25] else 0     # 이번 봉 전까지 24시간
         d7 = (before / cl[i - 169] - 1) * 100 if cl[i - 169] else 0
@@ -118,13 +124,17 @@ def _coin(cs, p, mid, m, name, btc_at):
         for key, e in ENTRIES.items():
             if vm < e["vm"] or bar < e["bar"] or up24 >= e["up24"]:
                 continue
+            if e.get("barMax") and bar > e["barMax"]:
+                continue
+            if e.get("preMax") and pre24 > e["preMax"]:
+                continue
             if e["bottom"] and not bottom:
                 continue
             if e.get("btc24") and not (b and b[1] > -2):
                 continue
             ok.append(key)
         if ok:
-            sig[i] = (ok, dict(vm=vm, bar=bar, up24=up24, d7=d7, val24=val24,
+            sig[i] = (ok, dict(vm=vm, bar=bar, up24=up24, d7=d7, val24=val24, pre24=pre24,
                                dGap=(before / e480[i - 1] - 1) * 100 if e480[i - 1] else None))
 
     out = {}
