@@ -79,6 +79,18 @@ def index():
     return send_from_directory(HERE, "index.html")
 
 
+@app.get("/static/<path:name>")
+def static_file(name):
+    return send_from_directory(os.path.join(HERE, "static"), name)
+
+
+@app.get("/sw.js")
+def service_worker():
+    r = send_from_directory(os.path.join(HERE, "static"), "sw.js")
+    r.headers["Service-Worker-Allowed"] = "/"
+    return r
+
+
 @app.post("/api/run/<kind>")
 def run(kind):
     if kind not in KINDS:

@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>빗썸 빗각 스캐너</title>
+<link rel="manifest" href="/static/manifest.json">
+<meta name="theme-color" content="#2f6b4f">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#f4f6f4;--card:#fff;--ink:#16211b;--sub:#5f6b64;--line:#e2e7e3;--g:#2f6b4f;--gl:#eaf4ee;--up:#1f8f5a;--blue:#1d6fb8;--warn:#c0392b;--amber:#b7791f}
 *{box-sizing:border-box}
@@ -759,6 +764,7 @@ function renderPaper(){
     ACCS.forEach(a => pSave(a.key, [])); armed = false; e.target.textContent = "기록 전체 지우기"; renderPaper();
   });
 })();
+if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js"); } catch(e) {} }
 window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, setTab};
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
