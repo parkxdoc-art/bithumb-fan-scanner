@@ -401,8 +401,15 @@ function renderPumpScan(res){
     <p class="note" style="margin:6px 0">${r.hits.map(h => "✅ " + esc(h)).join("<br>")}</p>
     ${r.warn.length ? `<p class="note dn" style="margin:6px 0">${r.warn.map(w => "⚠️ " + esc(w)).join("<br>")}</p>` : ""}
     <div class="note">거래대금 ${f1(r.volRatio)}배 · RSI ${f1(r.rsi, 0)} · 정배열 ${f1(r.trend)}% · 24h ${pct(r.chg24, 1)} · 7일 ${pct(r.chg7d, 1)} · 현재가 ${num(r.close)}</div></div>`;
+  const vol2 = r => (r.volRatio || 0) >= 2;
+  const early = rows.filter(r => vol2(r) && !r.warn.length);
+  const late = rows.filter(r => vol2(r) && r.warn.length);
+  const mkt = rows.filter(r => !vol2(r));
+  const grp = (title, note, list) => `<div class="card"><b>${title} (${list.length})</b><p class="note" style="margin:4px 0 0">${note}</p></div>` + (list.length ? list.map(card).join("") : `<div class="card empty">없어요.</div>`);
   out.innerHTML = `<div class="card note">${esc(tm(res.time))} 기준 · 코인 ${res.coins}개 확인 · 조건 ${min}개 이상 <b>${rows.length}개</b><br>비트코인 1시간 EMA ${res.btcGap == null ? "-" : pct(res.btcGap)} · 24시간 ${res.btc24 == null ? "-" : pct(res.btc24)}<br>평소 3일 안 +30% 확률 약 3.5% → 거래대금 2배↑ + RSI 60↑ (핵심 조합)일 때 약 10.8%</div>` +
-    (rows.length ? rows.map(card).join("") : `<div class="card empty">지금 조건에 맞는 코인이 없어요.</div>`);
+    grp("① 초기 후보", "거래대금이 2배 넘게 들어오는데 아직 많이 안 오른 코인이에요. 단타 탭 눌림 신호를 같이 확인해요.", early) +
+    grp("② 이미 오른 코인", "돈은 들어왔지만 이미 크게 올랐어요(⚠️). 30% 급등 분석에서 이런 자리는 급락 확률도 높았어요.", late) +
+    grp("③ 시장 따라 오르는 코인", "거래대금은 평소 수준(2배 미만)이에요. 코인 자체 돈보다 시장 전체 흐름이에요.", mkt);
 }
 const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
