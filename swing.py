@@ -14,7 +14,7 @@ import pump
 from scanner import ema, sma, now_kst
 
 BT_DEFAULTS = dict(
-    days=730, topN=80, minValue=1e9,
+    days=730, topN=150, minValue=1e8,   # 코인 목록을 넓게 (지금 거래대금 큰 코인만 보면 결과가 좋게 나올 수 있어서)
     invest=500000, capital=5000000,
     feePct=0.04, slipPct=0.1,
     minVal=1e9,        # 신호 날 하루 거래대금 최소(원)
@@ -23,7 +23,7 @@ BT_DEFAULTS = dict(
     lowLook=10,        # 손절 기준 저점: 최근 며칠 최저가
     lowBuf=1.0,        # 그 저점보다 이 % 아래면 손절
     maxStop=20.0,      # 손절선이 매수가에서 이 %보다 멀면 안 삼 (너무 큰 손실 방지)
-    maxHold=30,        # 최대 보유 일수 (하니엉아: 최고 한 달)
+    maxHold=20,        # 최대 보유 일수 (7·15·20·30일 비교에서 20일이 손익÷최대손실 1등)
     cooldown=5,        # 같은 코인 청산 뒤 며칠 쉼
 )
 
@@ -47,33 +47,24 @@ EXITS = {
 # 옵션: btc=비트코인 일봉이 50일선 위일 때만 · btcMax=비트 50일선 거리 이 % 미만 · trail=최고가 대비 몇 % 빠지면 정리(정리 'T')
 #       hhMin=90일 고점 대비 이 % 이상(너무 무너진 코인 제외) · vrMin/vrMax=거래량 배수 · rsiMin=일봉 RSI · valMin=신호 날 거래대금
 B1 = dict(btc=True)
-M = dict(btc=True, btcMax=10)   # 비트코인 50일선 위 0~10% (너무 과열이면 안 삼)
+M = dict(btc=True, btcMax=10)              # 비트코인 50일선 위 0~10%
+S = dict(M, valMin=3e9)                    # + 신호 날 거래대금 30억↑ (4차까지 1등)
 VARIANTS = [
-    ("2차 ⭐ D ③ + 비트 위 + 고점 -50% 안쪽 (비교용)", "D", "3", dict(B1, hhMin=-50)),
-    ("2차 2등 D ③ + 비트 50일선 위 0~10% (비교용)", "D", "3", M),
-    ("D ③ + 비트 50일선 위 0~8%", "D", "3", dict(B1, btcMax=8)),
-    ("D ③ + 비트 0~10% + 고점 -50% 안쪽", "D", "3", dict(M, hhMin=-50)),
-    ("D ③ + 비트 0~10% + 신호 날 거래대금 30억↑", "D", "3", dict(M, valMin=3e9)),
-    ("D ③ + 비트 0~10% + 7일 등락 +10% 미만", "D", "3", dict(M, chg7Max=10)),
-    ("D ③ + 비트 0~10% + 비트도 20일선 위", "D", "3", dict(M, btc20=True)),
-    ("D ③ + 비트 0~10% + RSI 50↑", "D", "3", dict(M, rsiMin=50)),
-    ("D ③ + 비트 0~10% + 20일선 거리 5% 미만", "D", "3", dict(M, e20Max=5)),
-    ("D ③ + 비트 0~10% + 고점 -50% 안쪽 + 거래대금 30억↑", "D", "3", dict(M, hhMin=-50, valMin=3e9)),
-    ("D + 비트 0~10% · 최고가 -12% 정리", "D", "T", dict(M, trail=12)),
-    ("D + 비트 0~10% + 고점 -50% 안쪽 · 최고가 -12% 정리", "D", "T", dict(M, hhMin=-50, trail=12)),
-    ("A+B+C+D 모두 ③ + 비트 0~10%", "ABCD", "3", M),
-    # 4차: 최대 손실 구간 줄이기 (한꺼번에 여러 개 사서 같이 빠지는 것 막기)
-    ("손실↓ 비트 0~10% + 하루에 새로 사는 건 2개까지", "D", "3", dict(M, perDay=2)),
-    ("손실↓ 비트 0~10% + 하루에 3개까지", "D", "3", dict(M, perDay=3)),
-    ("손실↓ 비트 0~10% + 동시 보유 5개까지", "D", "3", dict(M, maxOpen=5)),
-    ("손실↓ 비트 0~10% + 손절선이 12%보다 멀면 안 삼", "D", "3", dict(M, stopMax=12)),
-    ("손실↓ 비트 0~10% + 손절선이 15%보다 멀면 안 삼", "D", "3", dict(M, stopMax=15)),
-    ("손실↓ 비트 0~10% + 비트코인이 20일선 아래 마감하면 다 정리", "D", "3", dict(M, btcExit20=True)),
-    ("손실↓ 비트 0~10% + 하루 2개 + 손절선 15%↓", "D", "3", dict(M, perDay=2, stopMax=15)),
-    ("손실↓ 비트 0~10% + 하루 2개 + 비트 20일선 아래면 정리", "D", "3", dict(M, perDay=2, btcExit20=True)),
-    ("손실↓ 비트 0~10% + 고점 -50% 안쪽 + 하루 2개", "D", "3", dict(M, hhMin=-50, perDay=2)),
-    ("손실↓ 비트 0~10% + 거래대금 30억↑ + 하루 2개", "D", "3", dict(M, valMin=3e9, perDay=2)),
-    ("손실↓ 비트 0~10% · 최고가 -12% 정리 + 하루 2개", "D", "T", dict(M, trail=12, perDay=2)),
+    ("기준: 비트 0~10% + 거래대금 30억↑ (4차 1등)", "D", "3", S),
+    ("참고: 비트 0~10%만 (거래대금 안 봄)", "D", "3", M),
+    ("참고: 비트 0~10% + 거래대금 10억↑", "D", "3", dict(M, valMin=1e9)),
+    # 승률 올리기 — 사는 순간에 이미 보이는 것만 씀
+    ("승률↑ 기준 + 7일 등락 0~10% (이미 오른 코인·계속 빠지던 코인 빼기)", "D", "3", dict(S, chg7Min=0, chg7Max=10)),
+    ("승률↑ 기준 + 20일선 위 2% 이상 (애매하게 걸친 것 빼기)", "D", "3", dict(S, e20Min=2)),
+    ("승률↑ 기준 + 신호날 +3% 이상 양봉", "D", "3", dict(S, dayChgMin=3)),
+    ("승률↑ 기준 + 다음 날도 오르면 사기 (하루 확인)", "D", "3", dict(S, confirm=True)),
+    ("승률↑ 기준 + 지정가 종가 -2%로 눌릴 때 사기 (3일)", "D", "3", dict(S, buf=-2, wait=3)),
+    ("승률↑ 기준 + +8% 가면 손절선을 매수가로 올림", "D", "3", dict(S, be=8)),
+    ("승률↑ 기준 + 7일 0~10% + 20일선 2%↑", "D", "3", dict(S, chg7Min=0, chg7Max=10, e20Min=2)),
+    ("승률↑ 기준 + 7일 0~10% + +8% 가면 본절", "D", "3", dict(S, chg7Min=0, chg7Max=10, be=8)),
+    ("승률↑ 기준 + 20일선 2%↑ + +8% 가면 본절", "D", "3", dict(S, e20Min=2, be=8)),
+    ("승률↑ 기준 · 최고가 -10% 정리", "D", "T", dict(S, trail=10)),
+    ("승률↑ 기준 + 7일 0~10% · 최고가 -10% 정리", "D", "T", dict(S, chg7Min=0, chg7Max=10, trail=10)),
 ]
 
 SW_EDGES = {
@@ -191,20 +182,32 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                 continue
             if o.get("e20Max") and (cl[i] / I["e20"][i] - 1) * 100 >= o["e20Max"]:
                 continue
+            if "chg7Min" in o and (cl[i] / cl[i - 7] - 1) * 100 < o["chg7Min"]:
+                continue
+            if o.get("e20Min") and (cl[i] / I["e20"][i] - 1) * 100 < o["e20Min"]:
+                continue
+            if o.get("dayChgMin") and (cl[i] / cl[i - 1] - 1) * 100 < o["dayChgMin"]:
+                continue
             if o.get("btc20") and not (bg and bg[1] is not None and bg[1] > 0):
                 continue
-            stop = min(c["l"] for c in cs[i - p["lowLook"] + 1:i + 1]) * (1 - p["lowBuf"] / 100)
-            limit = cl[i] * (1 + p["limitBuffer"] / 100)
+            s0 = i
+            if o.get("confirm"):   # 다음 날 종가가 신호날 종가보다 높게 마감해야 그다음 날 주문
+                if i + 2 >= len(cs) or cl[i + 1] <= cl[i]:
+                    continue
+                s0 = i + 1
+            stop = min(c["l"] for c in cs[s0 - p["lowLook"] + 1:s0 + 1]) * (1 - p["lowBuf"] / 100)
+            limit = cl[s0] * (1 + o.get("buf", p["limitBuffer"]) / 100)
             if (1 - stop / limit) * 100 > o.get("stopMax", p["maxStop"]):
                 continue
+            wait = o.get("wait", p["limitWait"])
             k = None
-            for j in range(i + 1, min(i + 1 + p["limitWait"], len(cs))):
+            for j in range(s0 + 1, min(s0 + 1 + wait, len(cs))):
                 if cs[j]["l"] <= limit:
                     k = j
                     break
             if k is None:
                 misses += 1
-                free_at = i + p["limitWait"]
+                free_at = s0 + wait
                 continue
             entry = min(cs[k]["o"], limit)
             if entry <= stop:
@@ -221,9 +224,11 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                     line = max(line, peak * 0.75)
                 elif ex_k == "T":
                     line = max(line, peak * (1 - o["trail"] / 100))
+                if o.get("be") and peak >= entry * (1 + o["be"] / 100):
+                    line = max(line, entry * 1.003)   # 본절 (수수료만큼 위)
                 if b["l"] <= line:
                     ex = min(b["o"], line) if j > k else line
-                    why = "손절(저점 이탈)" if line == stop else "최고가 대비 하락"
+                    why = "손절(저점 이탈)" if line == stop else ("본절" if o.get("be") and line == entry * 1.003 else "최고가 대비 하락")
                     ex *= (1 - slip)
                     break
                 peak = max(peak, b["h"])
