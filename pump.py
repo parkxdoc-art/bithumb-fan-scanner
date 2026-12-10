@@ -385,6 +385,10 @@ BT_VARIANTS = [
     ("최종 후보: 12시간 +3% 정리(밤이면 아침에) + 비트코인 24시간 -2%보다 덜 빠졌을 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True),
     ("확인: 최종 후보를 알림 1시간 늦게 보고 주문했다면", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"delay": 1}),
     ("최종 규칙: 최종 후보 + 그때 24시간 거래대금 10억↑ (실제 검색과 같음)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9}),
+    ("시험: 최종 규칙 + 볼린저 폭이 최근 5일 중 넓은 편(상위 40%)일 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "bbRankMin": 0.6}),
+    ("시험: 최종 규칙 + 거래대금 3배 미만일 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "vrMax": 3}),
+    ("시험: 최종 규칙 + 지정가를 종가 -1%로 (조금 눌릴 때 사기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "buf": -1}),
+    ("시험: 최종 규칙 + 지정가를 종가 -2%로 (더 눌릴 때 사기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "buf": -2}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -529,7 +533,12 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             f = flags[i]
             if i <= free_at or not f or not f[rule] or f["val24"] < opt.get("minVal", 0):
                 continue
-            limit = cl[i] * (1 + p["limitBuffer"] / 100)
+            ft = f.get("feat") or {}
+            if opt.get("vrMax") and f["vr"] >= opt["vrMax"]:
+                continue
+            if opt.get("bbRankMin") and (ft.get("볼린저폭 순위(최근5일중)") is None or ft["볼린저폭 순위(최근5일중)"] < opt["bbRankMin"]):
+                continue
+            limit = cl[i] * (1 + opt.get("buf", p["limitBuffer"]) / 100)
             k = None
             for j in range(i + 1 + delay, min(i + 1 + delay + p["limitWait"], len(cs))):
                 if cs[j]["l"] <= limit:
