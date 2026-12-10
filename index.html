@@ -189,7 +189,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <section data-p="sizing" hidden>
 <div class="card">
   <details><summary>규칙 점검: 금액 나누기 백테스트 (가끔만)</summary>
-  <p class="note">단타 + 급등주를 <b>300만 원 한 통장</b>으로 같이 1년 돌려서, 매수 금액 방식만 바꿔 비교해요. 규칙은 지금 스캐너와 똑같아요. 남은 돈이 한 번 금액보다 적으면 <b>남은 만큼만</b> 사요(5만 원 미만이면 안 삼). <b>복리 아님</b>: 번 돈을 다시 넣지 않아요.</p>
+  <p class="note">단타 + 급등주를 <b>300만 원 한 통장</b>으로 같이 1년 돌려서, 매수 금액 방식만 바꿔 비교해요. 규칙은 지금 스캐너와 똑같아요. 남은 돈이 한 번 금액보다 적으면 <b>남은 만큼만</b> 사요(5만 원 미만이면 안 삼). <b>복리와 단리</b>를 둘 다 계산해요. 복리는 번 돈을 통장에 더해서 다음 매수 금액을 같이 키워요.</p>
     <div class="grid">
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
       <div><label>총 투자금(원)</label><input type="number" data-f="capital"></div>
@@ -454,13 +454,16 @@ function renderSizing(res){
   if (!res || !res.plans) { out.innerHTML = ""; return; }
   const w = v => (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
   const cls = v => v >= 0 ? "up" : "dn";
-  const pl = res.plans;
-  const ok = pl.filter(v => v.firstWon > 0 && v.secondWon > 0);
-  const best = (ok.length ? ok : pl).reduce((a, b) => (b.totalWon / Math.max(b.maxDDWon, 1)) > (a.totalWon / Math.max(a.maxDDWon, 1)) ? b : a);
-  out.innerHTML = `<div class="card scroll"><b>금액 나누기 결과 (단타+급등주 한 통장)</b><p class="note">${esc(res.time)} · 단타 신호 ${res.dayRaw}번 · 급등주 신호 ${res.pumpRaw}번 · 앞뒤 기준일 ${esc(res.mid)}<br>⭐ = 앞·뒤 절반 모두 플러스 중 <b>번 돈 ÷ 가장 크게 잃은 구간</b>이 가장 좋은 방식</p>
-  <table><tr><th>금액 방식</th><th>매매</th><th>총 손익</th><th>300만 대비</th><th>최대 손실 구간</th><th>앞</th><th>뒤</th></tr>${pl.map(v => `<tr${v === best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${v === best ? "⭐ " : ""}${esc(v.name)}<br><small class="note">큰 금액 ${v.goodTrades}번 · 남은 돈만 ${v.partial}번 · 못 삼 ${v.skipped}번 · 평균 ${Math.round(v.avgAmount / 10000)}만</small></td><td>${v.trades}</td><td class="${cls(v.totalWon)}"><b>${w(v.totalWon)}</b></td><td>${pct(v.retPct, 1)}</td><td class="dn">-${Math.round(v.maxDDWon).toLocaleString("ko-KR")}</td><td class="${cls(v.firstWon)}">${w(v.firstWon)}</td><td class="${cls(v.secondWon)}">${w(v.secondWon)}</td></tr>`).join("")}</table>
-  <p class="note">단타/급등주 나눠 보기: ${pl.map(v => `<br>· ${esc(v.name.split(" (")[0])}: 단타 ${v.dayTrades}번 ${w(v.dayWon)} / 급등주 ${v.pumpTrades}번 ${w(v.pumpWon)}`).join("")}</p>
-  <a class="btn2" href="/api/csv/sizing">금액 나누기 CSV 저장</a></div>`;
+  const table = (pl, title, note) => {
+    const ok = pl.filter(v => v.firstWon > 0 && v.secondWon > 0);
+    const best = (ok.length ? ok : pl).reduce((a, b) => (b.totalWon / Math.max(b.maxDDWon, 1)) > (a.totalWon / Math.max(a.maxDDWon, 1)) ? b : a);
+    return `<div class="card scroll"><b>${title}</b><p class="note">${note}</p>
+    <table><tr><th>금액 방식</th><th>매매</th><th>1년 뒤 통장</th><th>수익률</th><th>최대 손실 구간</th><th>앞</th><th>뒤</th></tr>${pl.map(v => `<tr${v === best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${v === best ? "⭐ " : ""}${esc(v.name)}<br><small class="note">큰 금액 ${v.goodTrades}번 · 남은 돈만 ${v.partial}번 · 못 삼 ${v.skipped}번 · 평균 ${Math.round(v.avgAmount / 10000)}만 · 단타 ${w(v.dayWon)} / 급등주 ${w(v.pumpWon)}</small></td><td>${v.trades}</td><td><b>${Math.round(v.finalBank || 0).toLocaleString("ko-KR")}원</b></td><td class="${cls(v.totalWon)}"><b>${pct(v.retPct, 1)}</b></td><td class="dn">-${Math.round(v.maxDDWon).toLocaleString("ko-KR")}<br><small>(${(v.maxDDPct || 0).toFixed(1)}%)</small></td><td class="${cls(v.firstWon)}">${w(v.firstWon)}</td><td class="${cls(v.secondWon)}">${w(v.secondWon)}</td></tr>`).join("")}</table></div>`;
+  };
+  out.innerHTML = `<div class="card"><b>금액 나누기 결과 (단타+급등주 한 통장)</b><p class="note">${esc(res.time)} · 단타 신호 ${res.dayRaw}번 · 급등주 신호 ${res.pumpRaw}번 · 앞뒤 기준일 ${esc(res.mid)}<br>⭐ = 앞·뒤 절반 모두 플러스 중 <b>번 돈 ÷ 가장 크게 잃은 구간</b>이 가장 좋은 방식</p>
+    <a class="btn2" href="/api/csv/sizing">금액 나누기 CSV 저장</a></div>` +
+    table(res.plansC || [], "복리 (번 돈을 다시 넣음)", "판 손익을 통장에 더하고, 다음 매수 금액과 300만 원 한도를 통장에 맞춰 키우거나 줄여요. 예: 통장이 360만 원이 되면 기본 36만 · 좋은 신호 60만 · 한도 360만") +
+    table(res.plans, "단리 (금액 고정)", "번 돈은 따로 두고 금액·한도는 그대로예요.");
 }
 const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt, sizing: renderSizing};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {

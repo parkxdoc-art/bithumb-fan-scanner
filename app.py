@@ -171,12 +171,12 @@ def csv_out(kind):
     if kind == "sizing":
         res = (JOBS.get("sizing") or {}).get("result") or {}
         p = res.get("params") or {}
-        top = [f"금액 나누기 백테스트 (단타+급등주 한 통장): 기간 {p.get('days')}일 · 총 {int(p.get('capital') or 0):,}원 · 기본 {int(p.get('base') or 0):,}원 · 좋은 신호 {int(p.get('big') or 0):,}원 · 남은 돈이 모자라면 남은 만큼만(5만 원 미만이면 안 삼) · 복리 아님 · 앞뒤 기준일 {res.get('mid')}"]
-        rows = [[v["name"], v["trades"], v["goodTrades"], v["partial"], v["skipped"], round(v["winRate"], 1), round(v["totalWon"]), _r(v["retPct"]),
-                 round(v["maxDDWon"]), round(v["firstWon"]), round(v["secondWon"]), v["dayTrades"], round(v["dayWon"]), v["pumpTrades"], round(v["pumpWon"]), round(v["avgAmount"])]
-                for v in res.get("plans", [])]
-        return _csv(["금액 방식", "매매", "좋은 신호(큰 금액)", "남은 돈만 산 매매", "못 산 신호", "이긴 비율%", "총 손익(원)", "300만 원 대비%",
-                     "가장 크게 잃은 구간(원)", "앞쪽 절반(원)", "뒤쪽 절반(원)", "단타 매매", "단타 손익(원)", "급등주 매매", "급등주 손익(원)", "평균 매수 금액(원)"],
+        top = [f"금액 나누기 백테스트 (단타+급등주 한 통장): 기간 {p.get('days')}일 · 총 {int(p.get('capital') or 0):,}원 · 기본 {int(p.get('base') or 0):,}원 · 좋은 신호 {int(p.get('big') or 0):,}원 · 남은 돈이 모자라면 남은 만큼만(5만 원 미만이면 안 삼) · 단리와 복리(손익을 통장에 더하고 금액을 통장에 비례해 조정) 둘 다 · 앞뒤 기준일 {res.get('mid')}"]
+        rows = [[("[복리] " if v.get("compound") else "[단리] ") + v["name"], v["trades"], v["goodTrades"], v["partial"], v["skipped"], round(v["winRate"], 1), round(v["totalWon"]), _r(v["retPct"]),
+                 round(v.get("finalBank", 0)), round(v["maxDDWon"]), _r(v.get("maxDDPct")), round(v["firstWon"]), round(v["secondWon"]), v["dayTrades"], round(v["dayWon"]), v["pumpTrades"], round(v["pumpWon"]), round(v["avgAmount"])]
+                for v in res.get("plans", []) + res.get("plansC", [])]
+        return _csv(["금액 방식", "매매", "좋은 신호(큰 금액)", "남은 돈만 산 매매", "못 산 신호", "이긴 비율%", "총 손익(원)", "300만 원 대비%", "1년 뒤 통장(원)",
+                     "가장 크게 잃은 구간(원)", "그때 통장 대비%", "앞쪽 절반(원)", "뒤쪽 절반(원)", "단타 매매", "단타 손익(원)", "급등주 매매", "급등주 손익(원)", "평균 매수 금액(원)"],
                     rows, "sizing_backtest.csv", top)
     if kind in ("pumpbt", "superbt"):
         res = (JOBS.get(kind) or {}).get("result") or {}

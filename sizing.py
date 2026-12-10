@@ -3,7 +3,7 @@
 - 단타·급등주 규칙은 지금 스캐너와 똑같음 (급등주: 12~15시 제외 + 비트코인 급락 정리)
 - 금액만 바꿔서 비교: 기본 금액 / 좋은 신호 금액 / 총 300만 원 한도
 - 남은 돈이 한 번 금액보다 적으면 남은 돈만큼만 삼 (5만 원 미만이면 안 삼)
-- 복리 아님: 번 돈을 다시 넣지 않고, 들고 있는 돈 합이 300만 원을 넘지 않게만 함
+- 단리와 복리를 둘 다 계산: 복리는 판 손익을 통장에 더하고, 매수 금액·한도를 통장 잔액에 비례해 키우거나 줄임
 """
 from datetime import datetime, timedelta
 
@@ -49,38 +49,48 @@ def _good(t, rule):
     return False
 
 
-def _run(trades, plan, p, mid):
+def _run(trades, plan, p, mid, compound=False):
+    """compound=True(복리): 판 돈의 손익을 통장에 더하고, 다음 매수 금액과 한도를 통장 잔액에 맞춰 키우거나 줄임
+    (기본·좋은 신호 금액 = 설정 금액 × 지금 통장 ÷ 처음 통장)"""
     name, day_rule, pump_rule, use_base = plan
-    out, opened = [], []        # opened: (청산 시각, 금액, 코인)
+    out, opened = [], []        # opened: (청산 시각, 금액, 코인, 손익)
     skipped = partial = 0
+    bank = float(p["capital"])  # 실현 손익까지 반영한 통장
     for t in sorted(trades, key=lambda t: (t["entryTime"], t["kind"])):
         et = t["entryTime"]
+        for x in [x for x in opened if x[0] <= et]:
+            bank += x[3]
         opened = [x for x in opened if x[0] > et]
         if any(x[2] == t["market"] for x in opened):
             skipped += 1
             continue
         good = _good(t, day_rule if t["kind"] == "day" else pump_rule)
-        want = p["big"] if (good or not use_base) else p["base"]
-        free = p["capital"] - sum(x[1] for x in opened)
+        scale = bank / p["capital"] if compound else 1.0
+        want = (p["big"] if (good or not use_base) else p["base"]) * scale
+        limit = bank if compound else p["capital"]
+        free = limit - sum(x[1] for x in opened)
         amt = min(want, free)
         if amt < p["minLeft"]:
             skipped += 1
             continue
-        if amt < want:
+        if amt < want - 1:
             partial += 1
         won = amt * t["pct"] / 100
         out.append(dict(t, amount=amt, won=won, good=good))
-        opened.append((t["exitTime"], amt, t["market"]))
+        opened.append((t["exitTime"], amt, t["market"], won))
     eq = peak = dd = 0.0
+    ddp = 0.0
     for t in sorted(out, key=lambda t: t["exitTime"]):
         eq += t["won"]
         peak = max(peak, eq)
         dd = max(dd, peak - eq)
+        ddp = max(ddp, (peak - eq) / (p["capital"] + peak) * 100)
     tot = sum(t["won"] for t in out)
     k = lambda kind: [t for t in out if t["kind"] == kind]
     return dict(name=name, trades=len(out), skipped=skipped, partial=partial,
                 goodTrades=sum(1 for t in out if t["good"]),
-                totalWon=tot, maxDDWon=dd, retPct=tot / p["capital"] * 100,
+                totalWon=tot, maxDDWon=dd, maxDDPct=ddp, retPct=tot / p["capital"] * 100,
+                finalBank=p["capital"] + tot, compound=compound,
                 winRate=sum(1 for t in out if t["won"] > 0) / len(out) * 100 if out else 0,
                 firstWon=sum(t["won"] for t in out if t["entryTime"] < mid),
                 secondWon=sum(t["won"] for t in out if t["entryTime"] >= mid),
@@ -109,5 +119,6 @@ def backtest(body=None, progress=lambda d, t, m: None):
     a, b = datetime.fromisoformat(first[:19]), datetime.fromisoformat(last[:19])
     mid = (a + (b - a) / 2).strftime("%Y-%m-%dT%H:%M:%S")
     plans = [_run(trades, pl, p, mid) for pl in PLANS]
-    return dict(params=p, plans=plans, mid=mid[:10], dayRaw=len(day), pumpRaw=len(pmp),
+    plansC = [_run(trades, pl, p, mid, compound=True) for pl in PLANS]
+    return dict(params=p, plans=plans, plansC=plansC, mid=mid[:10], dayRaw=len(day), pumpRaw=len(pmp),
                 pumpRule=pres.get("tradesName"), time=dt.scanner.now_kst())
