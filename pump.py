@@ -384,10 +384,70 @@ BT_VARIANTS = [
     ("12시간 +3% 정리 + 비트코인 24시간 -2%보다 덜 빠졌을 때만", "core_btc24", 5, 15, 0, 72, 12, 3),
     ("최종 후보: 12시간 +3% 정리(밤이면 아침에) + 비트코인 24시간 -2%보다 덜 빠졌을 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True),
     ("확인: 최종 후보를 알림 1시간 늦게 보고 주문했다면", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"delay": 1}),
-    ("확인: 최종 후보 + 그때 24시간 거래대금 10억↑ 코인만", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9}),
+    ("최종 규칙: 최종 후보 + 그때 24시간 거래대금 10억↑ (실제 검색과 같음)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
+
+
+# 손절 원인 찾기용 추가 특징 (신호봉 모양)
+EXTRA_EDGES = {
+    "신호봉 등락%": [-1, 0, 1, 2, 3, 5],
+    "신호봉 윗꼬리%(봉 길이 대비)": [10, 20, 35, 50],
+    "3시간 등락%": [-1, 0, 2, 4, 6, 8],
+    "24h거래대금(억)": [10, 20, 50, 100, 300],
+}
+
+
+def _extra(cs, i, val24):
+    b = cs[i]
+    rng = b["h"] - b["l"]
+    return {"신호봉 등락%": (b["c"] / b["o"] - 1) * 100 if b["o"] else 0,
+            "신호봉 윗꼬리%(봉 길이 대비)": (b["h"] - max(b["o"], b["c"])) / rng * 100 if rng else 0,
+            "3시간 등락%": (b["c"] / cs[i - 3]["c"] - 1) * 100 if cs[i - 3]["c"] else 0,
+            "24h거래대금(억)": val24 / 1e8}
+
+
+def loss_study(ts):
+    """매수 순간에 이미 알 수 있던 특징으로, 진 매매가 몰린 구간을 찾음.
+    'X 이상(또는 미만)은 안 샀다면' 빠지는 매매가 앞·뒤 절반 모두 손해였던 것만 후보로 봄"""
+    ts = [t for t in ts if t.get("feat")]
+    if not ts:
+        return dict(cuts=[], bins=[])
+    allE = dict(EDGES, **EXTRA_EDGES)
+    A = sum(t["won"] for t in ts if not t["late"])
+    B = sum(t["won"] for t in ts if t["late"])
+    bins, cuts = [], []
+    for k, edges in allE.items():
+        if k == "알림시각(시)":
+            continue
+        xs = [(t["feat"].get(k), t) for t in ts if t["feat"].get(k) is not None]
+        if not xs:
+            continue
+        for b in range(len(edges) + 1):
+            g = [t for x, t in xs if _bin(edges, x) == b]
+            if len(g) < 5:
+                continue
+            bins.append(dict(feature=k, bin=_label(edges, b), n=len(g),
+                             win=sum(t["won"] > 0 for t in g) / len(g) * 100,
+                             won=sum(t["won"] for t in g),
+                             a=sum(t["won"] for t in g if not t["late"]),
+                             b=sum(t["won"] for t in g if t["late"])))
+        for e in edges:
+            for side, test in (("이상", lambda x: x >= e), ("미만", lambda x: x < e)):
+                g = [t for x, t in xs if test(x)]
+                if len(g) < 10 or len(g) > len(ts) * 0.5:
+                    continue
+                ga = sum(t["won"] for t in g if not t["late"])
+                gb = sum(t["won"] for t in g if t["late"])
+                if ga < 0 and gb < 0:
+                    cuts.append(dict(rule=f"{k} {e} {side}은 안 삼", removed=len(g),
+                                     removedWin=sum(t["won"] > 0 for t in g) / len(g) * 100,
+                                     removedWon=ga + gb, left=len(ts) - len(g),
+                                     total=A + B - ga - gb, a=A - ga, b=B - gb,
+                                     gainMin=min(-ga, -gb)))
+    cuts.sort(key=lambda c: -c["gainMin"])
+    return dict(trades=len(ts), total=A + B, a=A, b=B, cuts=cuts[:15], bins=bins)
 
 
 def bt_params(body=None):
@@ -413,7 +473,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
     """코인 하나: 매 시간 급등주 기준을 검사하고, 변형마다 매매를 만듦"""
     cl = [x["c"] for x in cs]
     vo = [x["v"] for x in cs]
-    e480 = ema(cl, 480)
+    e20, e50, e480 = ema(cl, 20), ema(cl, 50), ema(cl, 480)
+    va = sma(vo, 20)
     rs = dt.rsi_series(cl, 14)
     blk = dt.gap_block(cs)
     pv = [0.0]
@@ -448,6 +509,13 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
         flags[i] = dict(vol=True, nowarn=rsi_ok, core=core, vr=vr, val24=val24,
                         core_btc=core and b is not None and b[0] > 0,
                         core_btc24=core and b is not None and b[1] > -2)
+        if core:   # 매수 순간에 보이는 특징 (손절 원인 찾기용)
+            try:
+                ft = features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at) or {}
+            except Exception:
+                ft = {}
+            ft.update(_extra(cs, i, val24))
+            flags[i]["feat"] = ft
 
     # 2) 변형마다 매매
     out = {}
@@ -502,7 +570,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                                exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
                                why=why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,
                                amount=p["invest"], volRatio=f["vr"], rsi=rs[i],
-                               late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100))
+                               late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100,
+                               feat=f.get("feat")))
             free_at = j + p["cooldown"]
         out[vi] = (trades, misses)
     return out
@@ -577,7 +646,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
     main = [i for i, v in enumerate(BT_VARIANTS) if not v[0].startswith("참고")]
     ok = [i for i in main if variants[i]["firstWon"] > 0 and variants[i]["secondWon"] > 0]
     best = max(ok or main, key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
+    # 실제 하니엉아 규칙(최종 후보 + 그때 10억↑)으로 손절 원인 찾기
+    real = next((i for i, v in enumerate(BT_VARIANTS) if isinstance(v[-1], dict) and v[-1].get("minVal")), best)
     return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d") if mid else None,
+                lossStudy=dict(loss_study(all_trades[real]), name=variants[real]["name"]),
+                tradesName=variants[real]["name"],
                 quarterNames=[f"{a[:10]}~" for a, _ in quarter_edges],
                 variants=variants, best=best, bestName=variants[best]["name"],
-                trades=all_trades[best])
+                trades=all_trades[real])

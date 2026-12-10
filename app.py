@@ -163,10 +163,27 @@ def csv_out(kind):
                  round(v.get("noTop5", 0)), round(v.get("stressWon", 0))] + list(v.get("quarters", []))
                 for v in res.get("variants", [])]
         rows.append([])
-        rows.append([f"매매 기록: {res.get('bestName')}", "신호봉", "산 시각", "판 시각", "산 가격", "판 가격", "결과", "보유(시간)", "수익률%", "손익(원)", "거래대금배수", "RSI", "보유중 최고%"])
+        ls = res.get("lossStudy") or {}
+        rows.append([])
+        rows.append([f"손절 원인 찾기: {ls.get('name')} · 매매 {ls.get('trades')}번 · 총 {round(ls.get('total') or 0)}원 (앞 {round(ls.get('a') or 0)} / 뒤 {round(ls.get('b') or 0)})"])
+        rows.append(["안 샀다면 (빠지는 매매가 앞·뒤 모두 손해였던 것)", "빠지는 매매", "빠지는 매매 승률%", "빠지는 매매 손익(원)",
+                     "남는 매매", "남는 총 손익(원)", "앞쪽(원)", "뒤쪽(원)"])
+        for c in ls.get("cuts", []):
+            rows.append([c["rule"], c["removed"], _r(c["removedWin"], 1), round(c["removedWon"]), c["left"],
+                         round(c["total"]), round(c["a"]), round(c["b"])])
+        rows.append([])
+        rows.append(["특징별 구간", "구간", "매매", "승률%", "손익(원)", "앞쪽(원)", "뒤쪽(원)"])
+        for b in ls.get("bins", []):
+            rows.append([b["feature"], b["bin"], b["n"], _r(b["win"], 1), round(b["won"]), round(b["a"]), round(b["b"])])
+        rows.append([])
+        fk = list(pump.EDGES) + list(pump.EXTRA_EDGES)
+        rows.append([f"매매 기록: {res.get('tradesName') or res.get('bestName')}", "신호봉", "산 시각", "판 시각", "산 가격", "판 가격", "결과", "보유(시간)",
+                     "수익률%", "손익(원)", "거래대금배수", "RSI", "보유중 최고%"] + fk)
         for t in res.get("trades", []):
+            ft = t.get("feat") or {}
             rows.append([t["name"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"], round(t["exit"], 8), t["why"], t["bars"],
-                         _r(t["pct"]), round(t["won"]), _r(t["volRatio"]), _r(t["rsi"], 1), _r(t["peakPct"])])
+                         _r(t["pct"]), round(t["won"]), _r(t["volRatio"]), _r(t["rsi"], 1), _r(t["peakPct"])]
+                        + [_r(ft.get(k)) for k in fk])
         return _csv(["파는 방법", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
                      "앞쪽 절반(원)", "뒤쪽 절반(원)", "지정가 취소", "청산 종류", "큰 수익 5번 빼면(원)", "체결 0.25% 더 나쁘면(원)"]
                     + [f"{q} 3달(원)" for q in res.get("quarterNames", [])], rows, "pump_backtest.csv", top)
