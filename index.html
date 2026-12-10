@@ -652,6 +652,9 @@ const bankOf = (acc, cfg) => cfg.capital + pLoad(acc).filter(isDone).reduce((s, 
 // 예전(한 가지 방식) 기록이 있으면 두 방식 모두로 옮김 (한 번만)
 (() => { try { const old = localStorage.getItem("paper_v1"); if (old && !localStorage.getItem(pKey("stable"))) { ACCS.forEach(a => localStorage.setItem(pKey(a.key), old)); } localStorage.removeItem("paper_v1"); } catch(e) {} })();
 
+function pNote(kind, time, text){
+  try { const n = JSON.parse(localStorage.getItem("paper_notes") || "{}"); n[kind] = {time, text}; localStorage.setItem("paper_notes", JSON.stringify(n)); } catch(e) {}
+}
 function pAdd(items){
   const cfg = pCfg();
   for (const a of ACCS) {
@@ -678,16 +681,18 @@ function paperAuto(kind, res){
   if (!res || !fresh(res.time)) return;
   if (kind === "pump" && cfg.autoPump) {
     const hr = new Date().getHours(), wd = new Date().getDay();
-    if (hr >= 12 && hr < 15) return;
-    if (wd === 0 || wd === 6) return;
-    if (res.btc24 != null && res.btc24 <= -2) return;
     const top = (res.rows || []).filter(r => r.core && !r.warn.length).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0)).slice(0, res.params.maxShow || 5);
+    const why = hr >= 12 && hr < 15 ? "낮 12~15시 쉬는 시간" : (wd === 0 || wd === 6) ? "주말" :
+                (res.btc24 != null && res.btc24 <= -2) ? `비트코인 24시간 ${pct(res.btc24, 1)} (−2% 이하)` : "";
+    pNote("pump", res.time, top.length ? (why ? `급등주 후보 ${top.length}개(${top.map(r => r.name).join(", ")}) → ${why}라서 안 샀어요` : `급등주 후보 ${top.length}개 → 모의매수에 담았어요`) : "급등주 후보 없음");
+    if (why) return;
     pAdd(top.map(r => ({kind: "pump", market: r.market, name: r.name, signalTime: r.time, limit: r.close * 1.005, ref: r.close,
                         good: (r.rsi || 0) >= 70, wait: 3, stopPct: 5, tgtPct: 15, chkH: 12, chkPct: 3, maxH: 72})));
   }
   if (kind === "day" && cfg.autoDay) {
     const p = res.params || {};
     const sig = (res.rows || []).filter(r => r.status && !r.momo && r.stop && r.signalTime);
+    pNote("day", res.time, sig.length ? `단타 신호 ${sig.length}개 → 모의매수에 담았어요` : "단타 신호 없음");
     pAdd(sig.map(r => ({kind: "day", market: r.market, name: r.name, setup: r.status, signalTime: r.signalTime, trigger: r.entry,
                         good: res.btcGap != null && res.btcGap >= 1.5,
                         stop: r.stop, rr: p.rr || 1.5, buf: p.limitBuffer || 0.5, wait: p.limitWait || 3,
@@ -695,9 +700,11 @@ function paperAuto(kind, res){
   }
 }
 async function paperUpdate(){
-  const msg = $("#pMsg");
+  const msg = $("#pMsg"), btn = $("#pUpdate");
+  const now = new Date().toTimeString().slice(0, 5);
   const todo = ACCS.flatMap(a => pLoad(a.key).filter(x => OPEN.includes(x.status)));
-  if (!todo.length) { msg.textContent = "진행 중인 모의매수가 없어요."; renderPaper(); return; }
+  if (!todo.length) { msg.textContent = `${now} 확인: 진행 중인 모의매수가 없어요. (아래 '최근 검색' 참고)`; renderPaper(); return; }
+  btn.disabled = true; btn.textContent = "확인 중…";
   msg.textContent = `${todo.length}개 확인 중…`;
   try {
     const r = await (await fetch("/api/paper/check", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({trades: todo})})).json();
@@ -709,6 +716,7 @@ async function paperUpdate(){
     }
     msg.textContent = `${r.time} 기준으로 업데이트했어요.`;
   } catch(e) { msg.textContent = "서버에 연결하지 못했어요. 잠들어 있었다면 1분쯤 뒤에 다시 눌러주세요."; }
+  btn.disabled = false; btn.textContent = "상태 업데이트";
   renderPaper();
 }
 function renderPaper(){
@@ -733,7 +741,9 @@ function renderPaper(){
     ${t.note ? `<p class="note" style="margin:6px 0 0">${esc(t.note)}</p>` : ""}${t.error ? `<p class="note dn">${esc(t.error)}</p>` : ""}</div>`;
   const recent = s.done.slice().sort((a, b) => String(b.exitTime || b.signalTime).localeCompare(String(a.exitTime || a.signalTime)));
   const skipped = s.all.filter(x => !OPEN.includes(x.status) && x.won == null);
-  out.innerHTML = cmp + `<div class="card"><div class="tabs" style="margin:0">${ACCS.map(a => `<button data-acc="${a.key}" aria-pressed="${a.key === view}">${esc(a.name)}</button>`).join("")}</div>
+  let notes = {}; try { notes = JSON.parse(localStorage.getItem("paper_notes") || "{}"); } catch(e) {}
+  const noteCard = (notes.pump || notes.day) ? `<div class="card"><b>최근 검색</b>${["pump", "day"].filter(k => notes[k]).map(k => `<p class="note" style="margin:6px 0 0">· ${esc(tm(notes[k].time))} ${esc(notes[k].text)}</p>`).join("")}<p class="note" style="margin:6px 0 0">검색 결과가 1시간 넘게 지난 건 안 담아요.</p></div>` : `<div class="card note">아직 검색 기록이 없어요. 단타·급등주 탭에서 검색하면 신호가 자동으로 담겨요.</div>`;
+  out.innerHTML = cmp + noteCard + `<div class="card"><div class="tabs" style="margin:0">${ACCS.map(a => `<button data-acc="${a.key}" aria-pressed="${a.key === view}">${esc(a.name)}</button>`).join("")}</div>
     <p class="note" style="margin:8px 0 0">${esc(ACCS.find(a => a.key === view).desc)}<br>급등주: ${part("pump")}<br>단타: ${part("day")}<br>보유 중 ${s.live.length}개 (평가 ${w(s.eval)}) · 주문 대기 ${s.wait.length}개</p></div>` +
     (s.live.length + s.wait.length ? `<p class="note" style="margin:10px 4px 4px"><b>진행 중</b></p>` + s.live.concat(s.wait).map(card).join("") : "") +
     (recent.length ? `<p class="note" style="margin:10px 4px 4px"><b>끝난 매매 (최근 순)</b></p>` + recent.map(card).join("") : "") +
