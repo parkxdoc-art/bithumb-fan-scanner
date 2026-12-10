@@ -11,8 +11,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,
 main{max-width:560px;margin:0 auto;padding:22px 16px 60px}
 h1{font-size:28px;line-height:1.1;margin:0 0 4px;letter-spacing:-.5px}
 .sub{color:var(--sub);font-size:14px;margin:0 0 14px}
-.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
-.seg button{border:0;background:none;padding:11px 4px;border-radius:10px;font-size:15px;font-weight:700;color:var(--sub)}
+.seg{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
+.seg button{border:0;background:none;padding:11px 2px;border-radius:10px;font-size:14px;font-weight:700;color:var(--sub)}
 .seg button[aria-selected=true]{background:#fff;color:var(--g);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
 .btn{width:100%;border:0;border-radius:14px;background:var(--g);color:#fff;font-size:17px;font-weight:700;padding:15px;margin-top:12px}
@@ -60,6 +60,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <button role="tab" data-k="pumpscan" aria-selected="false">급등주</button>
   <button role="tab" data-k="bt" aria-selected="false">백테</button>
   <button role="tab" data-k="pump" aria-selected="false">분석</button>
+  <button role="tab" data-k="paper" aria-selected="false">모의</button>
 </div>
 
 <section data-p="swing" hidden>
@@ -298,6 +299,28 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <div data-out></div>
 </section>
 
+<section data-p="paper" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0"><b>모의매수 (가상 테스트)</b> — 단타·급등주 검색에서 신호가 뜨면 <b>자동으로 가상 매수</b>해서 기록해요. 실제 돈은 안 들어가요. <b>상태 업데이트</b>를 누르면 실제 1시간봉으로 규칙대로(지정가·익절·손절·정리) 따라가서 지금 결과를 계산해요.</p>
+  <p class="note">· 기록은 <b>이 폰 브라우저</b>에 저장돼요. 브라우저 기록을 지우면 같이 지워지니 가끔 <b>CSV 저장</b>을 해두세요.<br>· 신호는 <b>검색을 눌렀을 때</b>만 잡혀요. 검색 결과가 1시간 넘게 지난 건 안 담아요.<br>· 같은 코인을 이미 들고 있거나, 총 투자금이 꽉 차면 건너뛰어요(기록은 남겨요).</p>
+  <details><summary>모의매수 설정</summary>
+    <div class="grid">
+      <div><label>한 번 매수 금액(원)</label><input type="number" id="pAmount"></div>
+      <div><label>총 투자금(원)</label><input type="number" id="pCapital"></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="pAutoDay"> 단타 신호 자동 모의매수</label>
+    <label class="chk"><input type="checkbox" id="pAutoPump"> 급등주 후보 자동 모의매수</label>
+  </details>
+  <button class="btn" id="pUpdate">상태 업데이트</button>
+  <div class="msg" id="pMsg">대기</div>
+</div>
+<div id="pOut"></div>
+<div class="card">
+  <button type="button" class="btn2" id="pCsv" style="width:100%">모의매수 기록 CSV 저장</button>
+  <button type="button" class="btn2" id="pClear" style="width:100%;color:var(--warn)">기록 전체 지우기</button>
+</div>
+</section>
+
 <section data-p="pump" hidden>
 <div class="card">
   <p class="note" style="margin-top:0">지난 1년 동안 <b>급등하기 직전</b>의 차트가 평소와 무엇이 달랐는지 찾아요. 거래량, 볼린저 폭, 고점까지 거리, 비트코인 상태 등 19가지를 구간별로 나눠서 "이 구간에서는 급등이 평소보다 몇 배 자주 나왔나"를 계산해요. 1~6월과 7~12월 둘 다 높은 구간이 진짜 공통점이에요.</p>
@@ -336,6 +359,7 @@ function setTab(k){
   $$(".seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.k === k));
   $$("section[data-p]").forEach(s => s.hidden = !(s.dataset.p === k || (k === "pumpscan" && ["pumpbt", "compare", "superbt"].includes(s.dataset.p))));
   try { localStorage.setItem("scanTab", k); } catch(e) {}
+  if (k === "paper") { renderPaper(); paperUpdate(); return; }
   poll(k);
   if (k === "pumpscan") { poll("pumpbt"); poll("compare"); poll("superbt"); }
 }
@@ -381,6 +405,7 @@ function renderSwing(res){
 
 // ── 단타 ──
 function renderDay(res){
+  try { paperAuto("day", res); } catch(e) {}
   const out = $("[data-out]", sec("day"));
   const rows = res.rows || [], sig = rows.filter(r => r.status);
   const sel = view.day === "전체" ? rows : sig;
@@ -459,6 +484,7 @@ function renderPump(res){
   <div class="card scroll"><b>내릴 쪽으로 기운 자리 (앞·뒤 모두 방향 -0.5 이하)</b>${tb(bad)}</div>`;
 }
 function renderPumpScan(res){
+  try { paperAuto("pump", res); } catch(e) {}
   const out = $("[data-out]", sec("pumpscan"));
   if (!res) { out.innerHTML = ""; return; }
   const min = res.params.minScore || 0;
@@ -570,6 +596,115 @@ $$("[data-reset]").forEach(b => b.addEventListener("click", () => {
   b.textContent = "기본값으로 되돌렸어요";
   setTimeout(() => b.textContent = "기본값으로 되돌리기", 1500);
 }));
+
+// ───────── 모의매수 (폰에 저장) ─────────
+const PK = "paper_v1", PC = "paper_cfg";
+const pLoad = () => { try { return JSON.parse(localStorage.getItem(PK) || "[]"); } catch(e) { return []; } };
+const pSave = a => { try { localStorage.setItem(PK, JSON.stringify(a)); } catch(e) {} };
+const pCfg = () => { let c = {}; try { c = JSON.parse(localStorage.getItem(PC) || "{}"); } catch(e) {} return Object.assign({amount: 500000, capital: 3000000, autoDay: true, autoPump: true}, c); };
+const pCfgSave = c => { try { localStorage.setItem(PC, JSON.stringify(c)); } catch(e) {} };
+const OPEN = ["새로 추가", "주문 대기", "보유중"];
+const fresh = t => { if (!t) return false; const d = new Date(String(t).replace(" ", "T")); return !isNaN(d) && Date.now() - d.getTime() < 70 * 60 * 1000; };
+
+function pAdd(items){
+  const cfg = pCfg(), all = pLoad();
+  let added = 0;
+  for (const it of items) {
+    it.id = it.kind + "|" + it.market + "|" + it.signalTime;
+    if (all.some(x => x.id === it.id)) continue;
+    const open = all.filter(x => OPEN.includes(x.status));
+    it.amount = cfg.amount;
+    it.added = new Date().toISOString();
+    if (open.some(x => x.market === it.market)) it.status = "건너뜀(같은 코인 보유)";
+    else if ((open.length + 1) * cfg.amount > cfg.capital) it.status = "건너뜀(자리 없음)";
+    else { it.status = "새로 추가"; added++; }
+    all.push(it);
+  }
+  pSave(all);
+  return added;
+}
+function paperAuto(kind, res){
+  const cfg = pCfg();
+  if (!res || !fresh(res.time)) return;
+  if (kind === "pump" && cfg.autoPump) {
+    const hr = new Date().getHours(), wd = new Date().getDay();
+    if (hr >= 12 && hr < 15) return;
+    if (wd === 0 || wd === 6) return;
+    if (res.btc24 != null && res.btc24 <= -2) return;
+    const top = (res.rows || []).filter(r => r.core && !r.warn.length).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0)).slice(0, res.params.maxShow || 5);
+    pAdd(top.map(r => ({kind: "pump", market: r.market, name: r.name, signalTime: r.time, limit: r.close * 1.005, ref: r.close,
+                        wait: 3, stopPct: 5, tgtPct: 15, chkH: 12, chkPct: 3, maxH: 72})));
+  }
+  if (kind === "day" && cfg.autoDay) {
+    const p = res.params || {};
+    const sig = (res.rows || []).filter(r => r.status && !r.momo && r.stop && r.signalTime);
+    pAdd(sig.map(r => ({kind: "day", market: r.market, name: r.name, setup: r.status, signalTime: r.signalTime, trigger: r.entry,
+                        stop: r.stop, rr: p.rr || 1.5, buf: p.limitBuffer || 0.5, wait: p.limitWait || 3,
+                        triggerBars: p.triggerBars || 2, maxBars: p.maxBars || 16})));
+  }
+}
+async function paperUpdate(){
+  const all = pLoad(), msg = $("#pMsg");
+  const todo = all.filter(x => OPEN.includes(x.status));
+  if (!todo.length) { msg.textContent = "진행 중인 모의매수가 없어요."; renderPaper(); return; }
+  msg.textContent = `${todo.length}개 확인 중…`;
+  try {
+    const r = await (await fetch("/api/paper/check", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({trades: todo})})).json();
+    const by = {}; (r.results || []).forEach(x => by[x.id] = x);
+    for (const t of all) { const u = by[t.id]; if (u) { Object.assign(t, u); t.checked = r.time; } }
+    pSave(all);
+    msg.textContent = `${r.time} 기준으로 업데이트했어요.`;
+  } catch(e) { msg.textContent = "서버에 연결하지 못했어요. 잠들어 있었다면 1분쯤 뒤에 다시 눌러주세요."; }
+  renderPaper();
+}
+function renderPaper(){
+  const all = pLoad(), out = $("#pOut");
+  const w = v => v == null ? "-" : (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
+  const cls = v => v >= 0 ? "up" : "dn";
+  const done = all.filter(x => x.won != null && !OPEN.includes(x.status));
+  const live = all.filter(x => x.status === "보유중");
+  const wait = all.filter(x => ["새로 추가", "주문 대기"].includes(x.status));
+  const sum = a => a.reduce((s, x) => s + (x.won || 0), 0);
+  const part = k => { const d = done.filter(x => x.kind === k); return `${d.length}번 · ${d.length ? Math.round(d.filter(x => x.won > 0).length / d.length * 100) : 0}% · <b class="${cls(sum(d))}">${w(sum(d))}</b>`; };
+  const nm = {pump: "급등주", day: "단타"};
+  const card = t => `<div class="card"><div class="row"><div><b>${esc(t.name || t.market)}</b> <small>${esc(nm[t.kind] || t.kind)}${t.setup ? " · " + esc(t.setup) : ""}</small><br><small>신호 ${esc(tm(t.signalTime))}${t.fillTime ? " · 매수 " + esc(tm(t.fillTime)) : ""}${t.exitTime ? " · 매도 " + esc(tm(t.exitTime)) : ""}</small></div><span class="pill ${t.won > 0 ? "p-익절" : t.won < 0 ? "p-손절" : "p-관망"}">${esc(t.status)}</span></div>
+    <div class="kv">${t.fill ? `<span>매수가</span><span>${num(t.fill)}</span>` : t.kind === "pump" ? `<span>지정가</span><span>${num(t.limit)}</span>` : `<span>돌파 기준</span><span>${num(t.trigger)}</span>`}${t.exit ? `<span>매도가</span><span>${num(t.exit)}</span>` : t.last ? `<span>지금가</span><span>${num(t.last)}</span>` : ""}${t.won != null ? `<span>${t.status === "보유중" ? "평가 손익" : "손익"}</span><span class="${cls(t.won)}"><b>${w(t.won)}</b> (${pct(t.pct)})</span>` : ""}</div>
+    ${t.note ? `<p class="note" style="margin:6px 0 0">${esc(t.note)}</p>` : ""}${t.error ? `<p class="note dn">${esc(t.error)}</p>` : ""}</div>`;
+  const recent = done.slice().sort((a, b) => String(b.exitTime || b.signalTime).localeCompare(String(a.exitTime || a.signalTime)));
+  const skipped = all.filter(x => !OPEN.includes(x.status) && x.won == null);
+  out.innerHTML = `<div class="card"><b>모의매수 성적</b>
+    <div class="stats"><div class="stat"><b>${done.length}</b><span>끝난 매매</span></div><div class="stat"><b class="${cls(sum(done))}">${w(sum(done))}</b><span>총 손익</span></div><div class="stat"><b>${done.length ? Math.round(done.filter(x => x.won > 0).length / done.length * 100) : 0}%</b><span>이긴 비율</span></div></div>
+    <p class="note">급등주: ${part("pump")}<br>단타: ${part("day")}<br>보유 중 ${live.length}개 (평가 ${w(sum(live))}) · 주문 대기 ${wait.length}개</p></div>` +
+    (live.length + wait.length ? `<p class="note" style="margin:10px 4px 4px"><b>진행 중</b></p>` + live.concat(wait).map(card).join("") : "") +
+    (recent.length ? `<p class="note" style="margin:10px 4px 4px"><b>끝난 매매 (최근 순)</b></p>` + recent.map(card).join("") : "") +
+    (skipped.length ? `<details class="card"><summary>안 산 신호 (${skipped.length}개: 미체결 취소·건너뜀)</summary>${skipped.slice().reverse().map(card).join("")}</details>` : "") +
+    (!all.length ? `<div class="card empty">아직 모의매수가 없어요. 단타·급등주 검색에서 신호가 뜨면 자동으로 담겨요.</div>` : "");
+}
+(() => {
+  const c = pCfg();
+  $("#pAmount").value = c.amount; $("#pCapital").value = c.capital;
+  $("#pAutoDay").checked = c.autoDay; $("#pAutoPump").checked = c.autoPump;
+  const save = () => pCfgSave({amount: Number($("#pAmount").value) || 500000, capital: Number($("#pCapital").value) || 3000000,
+                               autoDay: $("#pAutoDay").checked, autoPump: $("#pAutoPump").checked});
+  ["#pAmount", "#pCapital", "#pAutoDay", "#pAutoPump"].forEach(s => $(s).addEventListener("change", save));
+  $("#pUpdate").addEventListener("click", paperUpdate);
+  $("#pCsv").addEventListener("click", () => {
+    const a = pLoad();
+    const cols = ["kind", "name", "market", "setup", "signalTime", "status", "fillTime", "fill", "exitTime", "exit", "pct", "won", "limit", "trigger", "stop", "amount", "note"];
+    const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = "\ufeff" + cols.join(",") + "\n" + a.map(t => cols.map(k => q(t[k])).join(",")).join("\n");
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"}));
+    link.download = "paper_trades.csv";
+    document.body.appendChild(link); link.click(); link.remove();
+  });
+  let armed = false;
+  $("#pClear").addEventListener("click", e => {
+    if (!armed) { armed = true; e.target.textContent = "한 번 더 누르면 전부 지워져요"; setTimeout(() => { armed = false; e.target.textContent = "기록 전체 지우기"; }, 3000); return; }
+    pSave([]); armed = false; e.target.textContent = "기록 전체 지우기"; renderPaper();
+  });
+})();
+window.paperDebug = {paperAuto, pLoad};
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
 setTab(start);

@@ -18,6 +18,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 import daytrade
 import pump
 import superpump
+import paper
 import scanner
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -95,6 +96,15 @@ def status(kind):
         return jsonify(ok=False), 404
     j = JOBS[kind]
     return jsonify({**j, "result": None if j["running"] else j["result"]})
+
+
+@app.post("/api/paper/check")
+def paper_check():
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify(paper.check(body.get("trades") or []))
+    except Exception as e:
+        return jsonify(error=str(e), results=[]), 500
 
 
 @app.get("/api/defaults/<kind>")
