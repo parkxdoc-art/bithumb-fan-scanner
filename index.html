@@ -186,6 +186,25 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 </div>
 </section>
 
+<section data-p="sizing" hidden>
+<div class="card">
+  <details><summary>규칙 점검: 금액 나누기 백테스트 (가끔만)</summary>
+  <p class="note">단타 + 급등주를 <b>300만 원 한 통장</b>으로 같이 1년 돌려서, 매수 금액 방식만 바꿔 비교해요. 규칙은 지금 스캐너와 똑같아요. 남은 돈이 한 번 금액보다 적으면 <b>남은 만큼만</b> 사요(5만 원 미만이면 안 삼). <b>복리 아님</b>: 번 돈을 다시 넣지 않아요.</p>
+    <div class="grid">
+      <div><label>기간(일)</label><input type="number" data-f="days"></div>
+      <div><label>총 투자금(원)</label><input type="number" data-f="capital"></div>
+      <div><label>기본 금액(원)</label><input type="number" data-f="base"></div>
+      <div><label>좋은 신호 금액(원)</label><input type="number" data-f="big"></div>
+    </div>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
+    <button class="btn" data-go>금액 나누기 백테스트 시작</button>
+    <div class="bar"><i></i></div><div class="msg">대기</div>
+  </details>
+</div>
+<div data-out></div>
+</section>
+
+
 </main>
 
 <script>
@@ -198,14 +217,14 @@ const pct = (v, d = 2) => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) +
 const rr = v => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
 const tm = s => s ? String(s).replace("T", " ").slice(5, 16) : "-";
 const sec = k => $(`section[data-p="${k}"]`);
-const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약", superbt: "요약"};
+const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약", superbt: "요약", sizing: "요약"};
 const last = {}, timers = {};
 
 function setTab(k){
   $$(".seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.k === k));
-  $$("section[data-p]").forEach(s => s.hidden = s.dataset.p !== k);
+  $$("section[data-p]").forEach(s => s.hidden = !(s.dataset.p === k || (k === "paper" && s.dataset.p === "sizing")));
   try { localStorage.setItem("scanTab", k); } catch(e) {}
-  if (k === "paper") { renderPaper(); paperUpdate(); return; }
+  if (k === "paper") { renderPaper(); paperUpdate(); poll("sizing"); return; }
   poll(k);
 }
 $$(".seg button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.k)));
@@ -430,7 +449,20 @@ function renderCompare(res){
     (ok.length >= 2 ? `<div class="card scroll"><b>공통점 (${same.length}개)</b><p class="note">세 코인 값이 모두 같은 구간에 있던 특징이에요. 단, 코인 몇 개의 공통점은 우연일 수 있어서, 쓸 만해 보이면 1년 백테스트로 확인해요.</p><table>${th}${same.map(tr).join("")}</table></div>
      <div class="card scroll"><details><summary><b>나머지 특징 (${diff.length}개)</b></summary><table>${th}${diff.map(tr).join("")}</table></details></div>` : "");
 }
-const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt};
+function renderSizing(res){
+  const out = $("[data-out]", sec("sizing"));
+  if (!res || !res.plans) { out.innerHTML = ""; return; }
+  const w = v => (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
+  const cls = v => v >= 0 ? "up" : "dn";
+  const pl = res.plans;
+  const ok = pl.filter(v => v.firstWon > 0 && v.secondWon > 0);
+  const best = (ok.length ? ok : pl).reduce((a, b) => (b.totalWon / Math.max(b.maxDDWon, 1)) > (a.totalWon / Math.max(a.maxDDWon, 1)) ? b : a);
+  out.innerHTML = `<div class="card scroll"><b>금액 나누기 결과 (단타+급등주 한 통장)</b><p class="note">${esc(res.time)} · 단타 신호 ${res.dayRaw}번 · 급등주 신호 ${res.pumpRaw}번 · 앞뒤 기준일 ${esc(res.mid)}<br>⭐ = 앞·뒤 절반 모두 플러스 중 <b>번 돈 ÷ 가장 크게 잃은 구간</b>이 가장 좋은 방식</p>
+  <table><tr><th>금액 방식</th><th>매매</th><th>총 손익</th><th>300만 대비</th><th>최대 손실 구간</th><th>앞</th><th>뒤</th></tr>${pl.map(v => `<tr${v === best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${v === best ? "⭐ " : ""}${esc(v.name)}<br><small class="note">큰 금액 ${v.goodTrades}번 · 남은 돈만 ${v.partial}번 · 못 삼 ${v.skipped}번 · 평균 ${Math.round(v.avgAmount / 10000)}만</small></td><td>${v.trades}</td><td class="${cls(v.totalWon)}"><b>${w(v.totalWon)}</b></td><td>${pct(v.retPct, 1)}</td><td class="dn">-${Math.round(v.maxDDWon).toLocaleString("ko-KR")}</td><td class="${cls(v.firstWon)}">${w(v.firstWon)}</td><td class="${cls(v.secondWon)}">${w(v.secondWon)}</td></tr>`).join("")}</table>
+  <p class="note">단타/급등주 나눠 보기: ${pl.map(v => `<br>· ${esc(v.name.split(" (")[0])}: 단타 ${v.dayTrades}번 ${w(v.dayWon)} / 급등주 ${v.pumpTrades}번 ${w(v.pumpWon)}`).join("")}</p>
+  <a class="btn2" href="/api/csv/sizing">금액 나누기 CSV 저장</a></div>`;
+}
+const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt, sizing: renderSizing};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
   const b = e.target.closest("[data-v]"); if (!b) return;
   const k = o.closest("section").dataset.p; view[k] = b.dataset.v; R[k](last[k]);
@@ -460,7 +492,7 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "pumpscan"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+["swing", "day", "pumpscan", "sizing"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
   DEF[k] = d;
   try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
     if (localStorage.getItem("ver_" + k) !== d._ver) {

@@ -680,6 +680,8 @@ def backtest(body=None, progress=lambda d, t, m: None):
     best = max(ok or main, key=lambda i: min(variants[i]["firstWon"], variants[i]["secondWon"]))
     # 실제 하니엉아 규칙(최종 후보 + 그때 10억↑)으로 손절 원인 찾기
     real = next((i for i, v in enumerate(BT_VARIANTS) if isinstance(v[-1], dict) and v[-1].get("minVal")), best)
+    if (body or {}).get("only"):
+        real = next((i for i, v in enumerate(BT_VARIANTS) if v[0].startswith(body["only"])), real)
     return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d") if mid else None,
                 lossStudy=dict(loss_study(all_trades[real]), name=variants[real]["name"]),
                 tradesName=variants[real]["name"],

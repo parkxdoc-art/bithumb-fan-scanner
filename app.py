@@ -19,6 +19,7 @@ import daytrade
 import pump
 import superpump
 import paper
+import sizing
 import scanner
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,6 +34,7 @@ KINDS = {
     "pumpbt": (pump.backtest, pump.bt_params, pump.BT_DEFAULTS),
     "compare": (pump.compare, pump.cmp_params, pump.CMP_DEFAULTS),
     "superbt": (superpump.backtest, superpump.params, superpump.DEFAULTS),
+    "sizing": (sizing.backtest, sizing.params, sizing.DEFAULTS),
 }
 JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None} for k in KINDS}
 LOCK = threading.Lock()
@@ -59,7 +61,7 @@ def _run(kind, body):
         st.update(done=done, total=total, msg=msg)
     try:
         fn, mk, _ = KINDS[kind]
-        st["result"] = fn(mk(body), progress=prog) if kind in ("bt", "pump", "pumpscan", "pumpbt", "compare", "superbt") else fn(mk(body))
+        st["result"] = fn(mk(body), progress=prog) if kind in ("bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing") else fn(mk(body))
         st.update(msg="완료", error=None)
     except Exception as e:
         st.update(msg="오류", error=str(e))
@@ -166,6 +168,16 @@ def csv_out(kind):
             rows.append(["", e["name"], e["time"], _r(e["gain"]), _r(e["dip"]), e["hours"]])
         return _csv(["특징", "구간", "표본", "급등", "급등확률%", "배수", "앞쪽 배수", "뒤쪽 배수",
                      "급락", "급락확률%", "방향점수(%p)", "앞쪽 방향점수", "뒤쪽 방향점수"], rows, "pump_study.csv", top)
+    if kind == "sizing":
+        res = (JOBS.get("sizing") or {}).get("result") or {}
+        p = res.get("params") or {}
+        top = [f"금액 나누기 백테스트 (단타+급등주 한 통장): 기간 {p.get('days')}일 · 총 {int(p.get('capital') or 0):,}원 · 기본 {int(p.get('base') or 0):,}원 · 좋은 신호 {int(p.get('big') or 0):,}원 · 남은 돈이 모자라면 남은 만큼만(5만 원 미만이면 안 삼) · 복리 아님 · 앞뒤 기준일 {res.get('mid')}"]
+        rows = [[v["name"], v["trades"], v["goodTrades"], v["partial"], v["skipped"], round(v["winRate"], 1), round(v["totalWon"]), _r(v["retPct"]),
+                 round(v["maxDDWon"]), round(v["firstWon"]), round(v["secondWon"]), v["dayTrades"], round(v["dayWon"]), v["pumpTrades"], round(v["pumpWon"]), round(v["avgAmount"])]
+                for v in res.get("plans", [])]
+        return _csv(["금액 방식", "매매", "좋은 신호(큰 금액)", "남은 돈만 산 매매", "못 산 신호", "이긴 비율%", "총 손익(원)", "300만 원 대비%",
+                     "가장 크게 잃은 구간(원)", "앞쪽 절반(원)", "뒤쪽 절반(원)", "단타 매매", "단타 손익(원)", "급등주 매매", "급등주 손익(원)", "평균 매수 금액(원)"],
+                    rows, "sizing_backtest.csv", top)
     if kind in ("pumpbt", "superbt"):
         res = (JOBS.get(kind) or {}).get("result") or {}
         p = res.get("params") or {}
