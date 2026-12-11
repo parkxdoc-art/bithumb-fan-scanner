@@ -14,6 +14,7 @@ kind="day" (단타 최종본)
 from datetime import datetime, timedelta
 
 import daytrade as dt
+import swing
 
 FEE, SLIP = 0.0004, 0.0005
 
@@ -137,7 +138,14 @@ def check(trades):
             btc24 = ch.get
         except Exception:
             pass
+    scache = {}
     for tr in trades[:150]:
+        if tr.get("kind") == "swing":
+            try:
+                out.append(swing.paper_one(tr, scache))
+            except Exception as e:
+                out.append(dict(id=tr.get("id"), status="오류", error=str(e)[:100]))
+            continue
         try:
             m = tr["market"]
             st = datetime.fromisoformat(str(tr["signalTime"])[:19])

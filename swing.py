@@ -6,12 +6,12 @@
 - 같은 날 손절선과 다른 기준이 겹치면 손절선(장중)을 먼저 맞았다고 봄 (보수적)
 - 앞 절반·뒤 절반, 3달씩 4구간, 큰 수익 5번 빼기, 체결 더 나쁘게 확인
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import daytrade as dt
 import pump
-from scanner import ema, sma, now_kst
+from scanner import ema, sma, now_kst, KST
 
 BT_DEFAULTS = dict(
     days=730, topN=150, minValue=1e8,   # 코인 목록을 넓게 (지금 거래대금 큰 코인만 보면 결과가 좋게 나올 수 있어서)
@@ -50,26 +50,13 @@ B1 = dict(btc=True)
 M = dict(btc=True, btcMax=10)              # 비트코인 50일선 위 0~10%
 S = dict(M, valMin=3e9)                    # + 신호 날 거래대금 30억↑
 G = dict(S, chg7Min=0, chg7Max=10, e20Min=2)   # 5차 ⭐: + 7일 등락 0~10% + 20일선 위 2%↑
+FINAL = dict(G, vrMax=8)                   # ✅ 스윙 최종 규칙 (6차 ⭐)
+FINAL_BE = dict(FINAL, be=8)               # 승률형: +8% 가면 본절
 VARIANTS = [
-    ("5차 ⭐ 그대로 (7일 0~10% + 20일선 2%↑)", "D", "3", G),
-    # 승률 올리기: 본절
-    ("⭐ + +6% 가면 본절", "D", "3", dict(G, be=6)),
-    ("⭐ + +8% 가면 본절", "D", "3", dict(G, be=8)),
-    ("⭐ + +10% 가면 본절", "D", "3", dict(G, be=10)),
-    # 약했던 구간 빼기 (5차 ⭐ 매매 기록에서 승률 낮던 곳)
-    ("⭐ + 20일선 위 2~8%만 (너무 뜬 것 빼기)", "D", "3", dict(G, e20Max=8)),
-    ("⭐ + 90일 고점 -50% 안쪽만", "D", "3", dict(G, hhMin=-50)),
-    ("⭐ + 신호날 +10% 미만 (하루에 너무 튄 것 빼기)", "D", "3", dict(G, dayChgMax=10)),
-    ("⭐ + 거래량 8배 미만", "D", "3", dict(G, vrMax=8)),
-    ("⭐ + 본절 8% + 20일선 2~8%", "D", "3", dict(G, be=8, e20Max=8)),
-    # 정리 방법
-    ("⭐ · 최고가 -12% 정리", "D", "T", dict(G, trail=12)),
-    ("⭐ + 본절 8% · 최고가 -12% 정리", "D", "T", dict(G, be=8, trail=12)),
-    # 신호 수 늘리기 (한 달 2번은 적어서)
-    ("신호↑ ⭐ + 7일 -3~10%로 넓힘", "D", "3", dict(G, chg7Min=-3)),
-    ("신호↑ ⭐ + 거래대금 20억↑로 낮춤", "D", "3", dict(G, valMin=2e9)),
-    ("신호↑ ⭐ 조건 + A·B·C 사는 방법도 같이", "ABCD", "3", G),
-    ("신호↑ ⭐ + 7일 -3~10% + 20억↑ + 본절 8%", "D", "3", dict(G, chg7Min=-3, valMin=2e9, be=8)),
+    ("최종 기본형", "D", "3", FINAL),
+    ("최종 승률형 (+8% 가면 본절)", "D", "3", FINAL_BE),
+    ("참고: 5차 ⭐ (거래량 상한 없음)", "D", "3", G),
+    ("참고: 최종 + 7일 -3~10%로 넓힘", "D", "3", dict(FINAL, chg7Min=-3)),
 ]
 
 SW_EDGES = {
@@ -100,10 +87,17 @@ def bt_params(body=None):
     return p
 
 
-def _days(m, n):
+def _now():
+    return datetime.now(KST).replace(tzinfo=None)
+
+
+def _days(m, n, keep_open=False):
+    """일봉. 기본은 마감된 봉만 (봉 시작 + 1일이 지난 것). keep_open=True면 진행 중인 봉도 포함"""
     cs = dt.fetch_days(m, n)
-    today = now_kst()[:10]
-    return [c for c in cs if c["t"][:10] < today]   # 진행 중인 오늘 봉 제외
+    if keep_open:
+        return cs
+    now = _now()
+    return [c for c in cs if c["ts"] + timedelta(days=1) <= now]
 
 
 def _ind(cs):
@@ -365,3 +359,170 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 quarterNames=[f"{a}~" for a, _ in qe],
                 variants=variants, best=best, bestName=variants[best]["name"],
                 tradesName=variants[best]["name"], trades=all_trades[best])
+
+
+# ───────────────────────── 실시간 스윙 검색 (최종 규칙) ─────────────────────────
+LIVE_DEFAULTS = dict(topN=150, minValue=1e8)
+RULE = dict(e20Min=2, vrMin=1.5, vrMax=8, chg7Min=0, chg7Max=10, valMin=3e9, btcMin=0, btcMax=10,
+            buf=1.0, wait=2, lowLook=10, lowBuf=1.0, maxStop=20.0, trail=15, be=8, maxHold=20)
+
+
+def live_params(body=None):
+    p = dict(LIVE_DEFAULTS)
+    for k, v in (body or {}).items():
+        if k in p:
+            try:
+                p[k] = float(v) if isinstance(p[k], float) else int(float(v))
+            except (TypeError, ValueError):
+                pass
+    p["topN"] = max(5, min(int(p["topN"]), 200))
+    return p
+
+
+def _eval(cs, I, i, btc_gap):
+    """마감 일봉 i가 최종 규칙에 맞는지: (20일선 회복 여부, 조건 목록[(통과, 설명)], 숫자들)"""
+    cl, e20, va = I["cl"], I["e20"], I["va"]
+    if i < 60 or not e20[i] or not e20[i - 1] or not va[i - 1]:
+        return False, [], {}
+    cross = cl[i] > e20[i] and cl[i - 1] <= e20[i - 1]
+    vr = I["vo"][i] / va[i - 1]
+    g20 = (cl[i] / e20[i] - 1) * 100
+    c7 = (cl[i] / cl[i - 7] - 1) * 100
+    val = cl[i] * I["vo"][i]
+    stop = min(c["l"] for c in cs[i - RULE["lowLook"] + 1:i + 1]) * (1 - RULE["lowBuf"] / 100)
+    limit = cl[i] * (1 + RULE["buf"] / 100)
+    sp = (1 - stop / limit) * 100
+    R = RULE
+    checks = [
+        (cross, "일봉 종가가 20일선 위로 다시 올라옴"),
+        (g20 >= R["e20Min"], f"20일선보다 {g20:+.1f}% 위 (2% 이상 필요)"),
+        (R["vrMin"] <= vr < R["vrMax"], f"거래량 20일 평균의 {vr:.1f}배 (1.5~8배)"),
+        (R["chg7Min"] <= c7 < R["chg7Max"], f"7일 등락 {c7:+.1f}% (0~10%)"),
+        (val >= R["valMin"], f"신호 날 거래대금 {val / 1e8:,.0f}억 (30억 이상)"),
+        (btc_gap is not None and R["btcMin"] < btc_gap < R["btcMax"],
+         f"비트코인이 50일선보다 {btc_gap:+.1f}% (0~10%)" if btc_gap is not None else "비트코인 정보 없음"),
+        (sp <= R["maxStop"], f"손절선까지 {sp:.1f}% (20% 이하)"),
+    ]
+    info = dict(close=cl[i], limit=limit, stop=stop, stopPct=sp, volRatio=vr, gap20=g20, chg7=c7,
+                value=val, rsi=I["rs"][i], signalTime=cs[i]["t"][:10])
+    return cross, checks, info
+
+
+def live(p, progress=lambda d, t, m: None):
+    pool, names, _ = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
+    progress(0, len(pool), "비트코인 일봉 불러오는 중")
+    b = _days("KRW-BTC", 120)
+    if len(b) < 60:
+        raise RuntimeError("비트코인 일봉을 못 불러왔어요")
+    bcl = [x["c"] for x in b]
+    be = ema(bcl, 50)
+    bmap = {x["t"][:10]: (bcl[k] / be[k] - 1) * 100 for k, x in enumerate(b) if be[k]}
+    btc_now = bmap.get(b[-1]["t"][:10])
+    try:
+        tk = dt.scanner.tickers(pool)
+    except Exception:
+        tk = {}
+    rows, done = [], 0
+
+    def one(m):
+        cs = _days(m, 120)
+        if len(cs) < 70:
+            return []
+        I = _ind(cs)
+        out = []
+        for back, left in ((0, 2), (1, 1)):    # 어제 마감 신호(오늘·내일 주문) / 그제 신호(오늘까지 주문)
+            i = len(cs) - 1 - back
+            cross, checks, info = _eval(cs, I, i, bmap.get(cs[i]["t"][:10]))
+            if not cross:
+                continue
+            ok = all(c for c, _ in checks)
+            filled = back == 1 and cs[-1]["l"] <= info["limit"]
+            out.append(dict(info, market=m, name=names.get(m, m), symbol=m[4:], ok=ok, daysLeft=left,
+                            filledYesterday=filled, now=float((tk.get(m) or {}).get("trade_price") or 0) or None,
+                            checks=[dict(ok=c, text=t) for c, t in checks], failed=sum(not c for c, _ in checks)))
+        return out
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        futs = {ex.submit(one, m): m for m in pool}
+        for fu in as_completed(futs):
+            done += 1
+            progress(done, len(pool), f"{names.get(futs[fu], futs[fu])} 확인 중")
+            try:
+                rows += fu.result()
+            except Exception:
+                pass
+    rows.sort(key=lambda r: (not r["ok"], r["failed"], -r["value"]))
+    last = b[-1]["ts"]
+    return dict(time=now_kst(), params=p, rule=RULE, coins=len(pool), btcGap=btc_now,
+                btcOk=btc_now is not None and RULE["btcMin"] < btc_now < RULE["btcMax"],
+                lastClosed=b[-1]["t"][:10], nextClose=(last + timedelta(days=2)).strftime("%m-%d %H:%M"),
+                rows=rows)
+
+
+def paper_one(tr, cache):
+    """모의·실제 보유 스윙 한 건을 일봉으로 따라가며 지금 상태 계산 (진행 중인 오늘 봉도 봄 → 장중 손절선 이탈도 잡음)"""
+    FEE, SLIP = 0.0004, 0.001
+    m = tr["market"]
+    if m not in cache:
+        cache[m] = _days(m, 60, keep_open=True)
+    cs = cache[m]
+    sig = str(tr["signalTime"])[:10]
+    i = next((k for k, c in enumerate(cs) if c["t"][:10] == sig), None)
+    base = dict(id=tr.get("id"), last=cs[-1]["c"] if cs else None, lastTime=cs[-1]["t"] if cs else None)
+    if i is None and not tr.get("fixedFill"):
+        return dict(base, status="신호 날짜를 못 찾음")
+    amount = float(tr.get("amount") or 500000)
+    stop = float(tr["stop"])
+    be = float(tr.get("be") or 0)
+    trail = float(tr.get("trail") or RULE["trail"])
+    max_hold = int(tr.get("maxHold") or RULE["maxHold"])
+    now = _now()
+    closed = lambda j: cs[j]["ts"] + timedelta(days=1) <= now
+    if tr.get("fixedFill"):            # 실제로 산 코인: 산 날·산 가격을 직접 넣은 경우
+        fd = str(tr.get("fillDate") or sig)[:10]
+        k = next((j for j, c in enumerate(cs) if c["t"][:10] >= fd), len(cs) - 1)
+        entry = float(tr["fixedFill"])
+    else:
+        lim = float(tr["limit"])
+        wait = int(tr.get("wait") or RULE["wait"])
+        k = next((j for j in range(i + 1, min(i + 1 + wait, len(cs))) if cs[j]["l"] <= lim), None)
+        if k is None:
+            if len(cs) - 1 >= i + wait and closed(i + wait):
+                return dict(base, status="미체결 취소")
+            return dict(base, status="주문 대기", note=f"지정가 {lim:,.8g}원 이하로 내려오면 체결 (신호 다음 날부터 {wait}일)")
+        entry = min(cs[k]["o"], lim)
+    peak = entry
+
+    def res(ex, why, j):
+        net = (ex * (1 - FEE) - entry * (1 + FEE)) / (entry * (1 + FEE))
+        return dict(base, status=why, fill=entry, fillTime=cs[k]["t"][:10], exit=ex, exitTime=cs[j]["t"][:10],
+                    pct=net * 100, won=amount * net, peakPct=(peak / entry - 1) * 100)
+
+    for j in range(k, len(cs)):
+        b = cs[j]
+        line, kind = stop, "손절(저점 이탈)"
+        if peak * (1 - trail / 100) > line:
+            line, kind = peak * (1 - trail / 100), f"최고가 대비 -{trail:g}% 정리"
+        if be and peak >= entry * (1 + be / 100) and entry * 1.003 > line:
+            line, kind = entry * 1.003, "본절 정리"
+        if b["l"] <= line:
+            ex = (min(b["o"], line) if j > k else line) * (1 - SLIP)
+            return res(ex, kind, j)
+        peak = max(peak, b["h"])
+        if j - k >= max_hold and closed(j):
+            return res(b["c"] * (1 - SLIP), f"{max_hold}일 정리", j)
+    # 아직 보유 중: 지금 정리선 알려주기
+    line, kind = stop, "손절선(최근 10일 저점 -1%)"
+    if peak * (1 - trail / 100) > line:
+        line, kind = peak * (1 - trail / 100), f"최고가 대비 -{trail:g}% 선"
+    if be and peak >= entry * (1 + be / 100) and entry * 1.003 > line:
+        line, kind = entry * 1.003, "본절선(산 가격)"
+    held = len(cs) - 1 - k
+    end = (cs[k]["ts"] + timedelta(days=max_hold + 1)).strftime("%m-%d")
+    net = (cs[-1]["c"] * (1 - FEE) - entry * (1 + FEE)) / (entry * (1 + FEE))
+    near = cs[-1]["c"] <= line * 1.03
+    return dict(base, status="보유중", fill=entry, fillTime=cs[k]["t"][:10], exit=None, exitTime=None,
+                pct=net * 100, won=amount * net, peakPct=(peak / entry - 1) * 100, line=line, lineKind=kind,
+                heldDays=held, endDate=end, near=near,
+                note=f"정리선 {line:,.8g}원 ({kind}) · 이 값 아래로 내려가면 바로 정리 · {max_hold}일째({end}) 마감에 정리"
+                     + (" · ⚠️ 정리선까지 3% 안 남았어요" if near else ""))

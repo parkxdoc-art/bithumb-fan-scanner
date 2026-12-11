@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, static_folder=None)
 
 KINDS = {
-    "swing": (scanner.scan, scanner.params, scanner.DEFAULTS),
+    "swing": (swing.live, swing.live_params, swing.LIVE_DEFAULTS),
     "day": (daytrade.scan, daytrade.params, daytrade.DEFAULTS),
     "bt": (daytrade.backtest, daytrade.params, daytrade.DEFAULTS),
     "pump": (pump.study, pump.params, pump.DEFAULTS),
@@ -63,7 +63,7 @@ def _run(kind, body):
         st.update(done=done, total=total, msg=msg)
     try:
         fn, mk, _ = KINDS[kind]
-        st["result"] = fn(mk(body), progress=prog) if kind in ("bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt") else fn(mk(body))
+        st["result"] = fn(mk(body), progress=prog) if kind in ("swing", "bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt") else fn(mk(body))
         st.update(msg="완료", error=None)
     except Exception as e:
         st.update(msg="오류", error=str(e))
@@ -308,11 +308,12 @@ def csv_out(kind):
                "저장된 결과가 없어요. 서버가 잠들었거나 다시 배포돼서 결과가 지워졌을 수 있어요. 다시 실행해주세요.")
         return _csv([why], [], f"{kind}_empty.csv")
     if kind == "swing":
-        return _csv(["검색시각", "신호", "신호봉", "코인", "심볼", "종가", "빗각", "빗각거리%", "하락추세선",
-                     "거래량배수", "빗각이탈횟수", "24h거래대금"],
-                    [[res.get("time"), r["status"] or "관망", r["signalTime"] or "", r["name"], r["symbol"],
-                      r["close"], r["fan"] or "", _r(r["dist"]), r["res"] or "", _r(r["volRatio"]),
-                      r["breaks"], round(r["value24h"])] for r in res.get("rows", [])], "swing_scan.csv")
+        return _csv(["검색시각", "신호일", "코인", "심볼", "최종 규칙 통과", "남은 주문일", "신호날 종가", "지정가(진입가)", "손절가", "손절%",
+                     "거래량배수", "20일선거리%", "7일등락%", "거래대금(억)", "RSI", "지금가", "못 맞춘 조건"],
+                    [[res.get("time"), r["signalTime"], r["name"], r["symbol"], "통과" if r["ok"] else "", r["daysLeft"], r["close"],
+                      round(r["limit"], 8), round(r["stop"], 8), _r(r["stopPct"]), _r(r["volRatio"]), _r(r["gap20"]), _r(r["chg7"]),
+                      round(r["value"] / 1e8), _r(r["rsi"], 1), r.get("now") or "",
+                      " / ".join(c["text"] for c in r["checks"] if not c["ok"])] for r in res.get("rows", [])], "swing_scan.csv")
     if kind == "day":
         return _csv(["검색시각", "신호", "신호봉", "코인", "심볼", "종가", "VWAP", "VWAP거리%", "거래량배수",
                      "RSI", "ATR", "매수금액", "손절가", "목표가"],

@@ -69,23 +69,20 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="swing" hidden>
 <div class="card">
+  <p class="note" style="margin-top:0"><b>스윙 최종 규칙 (일봉)</b> — 바닥에서 다시 올라서는 코인을 사서 크게 먹어요. 익절가 없이 <b>정리선</b>에 걸릴 때까지 들고 가요.</p>
+  <p class="note">✅ 일봉 종가가 <b>20일선 위로 다시</b> 올라옴 (20일선보다 <b>2% 이상</b> 위)<br>✅ 거래량 20일 평균의 <b>1.5~8배</b><br>✅ 7일 등락 <b>0~10%</b> (이미 오른 코인·계속 빠지던 코인 빼기)<br>✅ 신호 날 거래대금 <b>30억↑</b><br>✅ 비트코인이 50일선보다 <b>0~10% 위</b><br>· 진입: 신호날 종가 <b>+1% 지정가</b>, 2일 유지 · 손절: 최근 10일 최저가 -1%<br>· 정리: <b>최고가 대비 -15%</b> 또는 <b>20일째</b> 마감 (승률형은 +8% 가면 손절선을 산 가격으로)<br>· 2년 백테스트(코인 150개): 41번, 승률 63%, +151만 원, 가장 크게 잃은 구간 -23만 원 (한 번 50만 원)</p>
+  <p class="note">🕘 일봉 기준이라 <b>하루 한 번</b>, 새 일봉이 마감된 뒤에 검색하면 돼요. 신호는 한 달에 1~2번이라 없는 날이 대부분이에요.</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
-      <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
-      <div><label>강한 거래량 배수</label><input type="number" step="0.1" data-f="volMult"></div>
-      <div><label>근접 거리(%)</label><input type="number" step="0.1" data-f="nearPct"></div>
-      <div><label>최근 신호 범위(15분봉)</label><input type="number" data-f="recent"></div>
+      <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
+      <div><label>24h 최소 거래대금(억)</label><input type="number" step="0.1" data-f="minValue" data-unit="1e8"></div>
     </div>
-    <label class="chk"><input type="checkbox" data-f="useBtc"> 비트코인 일봉 필터</label>
-    <label class="chk"><input type="checkbox" data-f="useD"> 일봉 필터</label>
-    <label class="chk"><input type="checkbox" data-f="use4h"> 4시간봉 필터</label>
-    <label class="chk"><input type="checkbox" data-f="use1h"> 1시간봉 필터</label>
-    <p class="note">필터 = 마지막 마감봉 종가가 20 EMA 위</p>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
-  <button class="btn" data-go>스윙 검색 시작</button>
+  <button class="btn" data-go>스윙 검색</button>
   <div class="bar"><i></i></div><div class="msg">대기</div>
 </div>
+<div id="swHold"></div>
 <div data-out></div>
 </section>
 
@@ -174,14 +171,16 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="paper" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>모의매수 (가상 테스트)</b> — 단타·급등주 검색에서 신호가 뜨면 <b>두 가지 금액 방식(⭐ 안정형 / 수익최대)에 동시에</b> 가상 매수해서 나란히 비교해요. 둘 다 복리예요. 실제 돈은 안 들어가요. <b>상태 업데이트</b>를 누르면 실제 1시간봉으로 규칙대로(지정가·익절·손절·정리) 따라가서 지금 결과를 계산해요.</p>
+  <p class="note" style="margin-top:0"><b>모의매수 (가상 테스트)</b> — 단타·급등주 검색에서 신호가 뜨면 <b>두 가지 금액 방식(⭐ 안정형 / 수익최대)에 동시에</b>, 스윙은 <b>기본형 / 승률형</b>(따로 500만 원)에 가상 매수해서 나란히 비교해요. 둘 다 복리예요. 실제 돈은 안 들어가요. <b>상태 업데이트</b>를 누르면 실제 1시간봉으로 규칙대로(지정가·익절·손절·정리) 따라가서 지금 결과를 계산해요.</p>
   <p class="note">· 기록은 <b>이 폰 브라우저</b>에 저장돼요. 브라우저 기록을 지우면 같이 지워지니 가끔 <b>CSV 저장</b>을 해두세요.<br>· 신호는 <b>검색을 눌렀을 때</b>만 잡혀요. 검색 결과가 1시간 넘게 지난 건 안 담아요.<br>· 같은 코인을 이미 들고 있으면 건너뛰고, 통장이 모자라면 남은 돈만큼만 사요(5만 원 미만이면 건너뜀).</p>
   <details><summary>모의매수 설정</summary>
     <div class="grid">
-      <div><label>시작 통장(원)</label><input type="number" id="pCapital"></div>
+      <div><label>시작 통장(원) — 단타·급등주</label><input type="number" id="pCapital"></div>
+      <div><label>시작 통장(원) — 스윙</label><input type="number" id="pSwCapital"></div>
     </div>
     <label class="chk"><input type="checkbox" id="pAutoDay"> 단타 신호 자동 모의매수</label>
     <label class="chk"><input type="checkbox" id="pAutoPump"> 급등주 후보 자동 모의매수</label>
+    <label class="chk"><input type="checkbox" id="pAutoSwing"> 스윙 신호 자동 모의매수</label>
   </details>
   <button class="btn" id="pUpdate">상태 업데이트</button>
   <div class="msg" id="pMsg">대기</div>
@@ -250,7 +249,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="swingbt" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>스윙 백테스트 (일봉)</b> — 저점에서 사서 크게 먹는 방법을 찾아요. <b>6차:</b> 5차 ⭐ = 20일선 회복(2% 이상 위) + 거래량 1.5배 + 7일 등락 0~10% + 신호 날 거래대금 30억↑ + 비트코인 50일선 위 0~10% · 최고가 -15% 정리 · 최대 20일. 여기에 <b>본절(6·8·10%)</b>, <b>약했던 구간 빼기</b>, <b>신호 수 늘리기</b>를 15가지로 비교해요. 코인 목록은 상위 150개(1억↑). ⭐는 <b>4구간 모두 플러스 · 큰 수익 5번 빼도 플러스</b>인 것 중 <b>총 손익 ÷ 최대 손실</b>이 가장 큰 것이에요.</p>
+  <p class="note" style="margin-top:0"><b>스윙 백테스트 (일봉)</b> — 저점에서 사서 크게 먹는 방법을 찾아요. <b>최종 규칙 확인용:</b> 스윙 최종 기본형 / 승률형(+8% 본절)과 참고 2가지를 지난 2년(코인 150개)으로 다시 돌려요. 최종 규칙은 스윙 탭 위쪽 설명과 같아요.</p>
   <details><summary>백테스트 조건</summary>
     <div class="grid">
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
@@ -317,6 +316,7 @@ function setTab(k){
   try { localStorage.setItem("scanTab", k); } catch(e) {}
   if (k === "paper") { renderPaper(); paperUpdate(); return; }
   if (k === "bt") { poll(sub); return; }
+  if (k === "swing") { renderHold(); holdCheck(); }
   poll(k);
 }
 $$(".seg button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.k)));
@@ -348,18 +348,86 @@ function tabs(k, groups){
 }
 
 // ── 스윙 ──
-function renderSwing(res){
-  const out = $("[data-out]", sec("swing"));
-  const btc = `<div class="card row"><b>비트코인 일봉</b><span class="pill p-${res.btcUp ? "상승" : "약세"}">${res.btcUp ? "상승" : "약세"}</span></div>`;
-  if (res.blocked) { out.innerHTML = btc + `<div class="card empty">비트코인 일봉이 약세라 매수 신호를 껐어요.<br>검색 조건에서 필터를 끄면 그래도 볼 수 있어요.</div>`; return; }
-  const rows = res.rows || [], is = r => r.status === "돌파" || r.status === "눌림";
-  const sel = {신호: rows.filter(is), 근접: rows.filter(r => r.status === "근접"), 이탈: rows.filter(r => r.status === "이탈"), 전체: rows}[view.swing] || rows;
-  out.innerHTML = btc + `<div class="card"><b>${esc(res.time)} 결과</b><div class="note">검사 ${res.scanned}개 · 상위 시간대 통과 ${res.passed}개 · ${res.seconds}초</div>
-   ${tabs("swing", [["신호", rows.filter(is).length], ["근접", rows.filter(r => r.status === "근접").length], ["이탈", rows.filter(r => r.status === "이탈").length], ["전체", rows.length]])}
-   <a class="btn2" href="/api/csv/swing">결과 CSV 저장</a></div>` +
-   (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
-   <div class="kv"><span>종가</span><span>${num(r.close)}</span><span>빗각</span><span>${num(r.fan)} (${pct(r.dist)})</span><span>하락 추세선</span><span>${num(r.res)}</span><span>거래량</span><span>${r.volRatio ? r.volRatio.toFixed(1) + "배" : "-"}</span><span>빗각 이탈</span><span>${r.breaks}회${r.dead ? " · 추세 종료" : ""}</span></div></div>`; }).join("") : `<div class="card empty">해당하는 코인이 없어요.</div>`);
+const SWH = "swing_hold";
+const swLoad = () => { try { return JSON.parse(localStorage.getItem(SWH) || "[]"); } catch(e) { return []; } };
+const swSave = a => { try { localStorage.setItem(SWH, JSON.stringify(a)); } catch(e) {} };
+const swMode = () => { try { return localStorage.getItem("swing_mode") || "base"; } catch(e) { return "base"; } };
+function swingWhy(r){
+  return r.checks.map(c => (c.ok ? "✅ " : "❌ ") + esc(c.text)).concat(r.rsi != null ? [`RSI ${r.rsi.toFixed(0)}`] : []);
 }
+function swingCard(r, res){
+  const exitTxt = `익절가 없음 — <b>최고가 대비 -15%</b>까지 내려오거나 <b>20일째</b> 마감이면 정리 (승률형: +8% 가면 손절선을 산 가격으로) · 정리할 때가 되면 위 <b>내 스윙 보유</b>에서 ⚠️로 알려줘요`;
+  const left = r.daysLeft === 2 ? `신호일 ${esc(r.signalTime)} 마감 → <b>오늘·내일</b> 지정가 유지` : `신호일 ${esc(r.signalTime)} 마감 → <b>오늘까지만</b> 지정가 유지${r.filledYesterday ? " (어제 이미 진입가까지 내려왔었어요)" : ""}`;
+  const nowTxt = r.now ? ` · 지금가 <b>${num(r.now)}</b>원 ${r.now <= r.limit ? "(진입가 이하 ✅)" : `(진입가보다 ${pct((r.now / r.limit - 1) * 100, 1)} — 내려오면 체결)`}` : "";
+  return `<div class="card"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${left}</small></div><span class="pill p-상승">스윙 신호</span></div>
+    <div class="kv" style="margin-top:8px;background:var(--bg);padding:8px 10px;border-radius:12px"><span>진입가</span><span><b>${num(r.limit)}</b>원 이하 (지정가)</span><span>손절가</span><span class="dn"><b>${num(r.stop)}</b>원 (${pct((r.stop / r.limit - 1) * 100, 1)})</span><span>익절가</span><span>없음 (정리선 따라가기)</span></div>
+    <p class="note" style="margin:6px 0 0">${exitTxt}${nowTxt}</p>
+    <p class="note" style="margin:8px 0 0"><b>신호 뜬 이유</b><br>${swingWhy(r).join("<br>")}</p>
+    <button type="button" class="btn2" data-swbuy="${esc(r.market)}|${esc(r.signalTime)}" style="width:100%">✅ 실제로 샀어요 (정리 알림 받기)</button></div>`;
+}
+function renderSwing(res){
+  if (res) last.swing = res;
+  try { paperAuto("swing", res); } catch(e) {}
+  const out = $("[data-out]", sec("swing"));
+  if (!res || !res.rows) { out.innerHTML = ""; return; }
+  const ok = res.rows.filter(r => r.ok), near = res.rows.filter(r => !r.ok && r.failed === 1);
+  const head = `<div class="card"><b>스윙 검색 결과</b><p class="note" style="margin:6px 0 0">${esc(tm(res.time))} 기준 · 마지막 마감 일봉 ${esc(res.lastClosed)} · 다음 일봉 마감 ${esc(res.nextClose)}<br>코인 ${res.coins}개 확인 · 비트코인 50일선 대비 ${res.btcGap == null ? "-" : pct(res.btcGap, 1)} ${res.btcOk ? "✅" : "❌ (0~10% 밖)"}</p><a class="btn2" href="/api/csv/swing">결과 CSV 저장</a></div>`;
+  let body;
+  if (!res.btcOk) body = `<div class="card" style="border-color:var(--warn);background:#fdf1f0"><b class="dn" style="font-size:18px">🚫 지금은 스윙 사지 않아요</b><p class="note" style="margin:6px 0 0">비트코인이 50일선보다 <b>${res.btcGap == null ? "-" : pct(res.btcGap, 1)}</b>예요. 0~10% 밖이면(약세거나 너무 과열) 2년 백테스트에서 손절이 몰렸어요.</p></div>`
+    + (ok.length || near.length ? `<details class="card"><summary>참고용 ${res.rows.length}개 보기 (지금은 안 사요)</summary>${res.rows.map(r => `<p class="note" style="margin:8px 0 0"><b>${esc(r.name)}</b> ${esc(r.symbol)} · ${esc(r.signalTime)}<br>${swingWhy(r).join(" · ")}</p>`).join("")}</details>` : "");
+  else body = (ok.length ? ok.map(r => swingCard(r, res)).join("") : `<div class="card empty">오늘은 조건에 맞는 코인이 없어요. 스윙 신호는 한 달에 1~2번이라 없는 날이 대부분이에요. 쉬는 것도 규칙이에요.</div>`)
+    + (near.length ? `<details class="card"><summary>아깝게 빠진 코인 ${near.length}개 (조건 1개 부족 — 사지 않아요)</summary>${near.map(r => `<p class="note" style="margin:8px 0 0"><b>${esc(r.name)}</b> ${esc(r.symbol)} · ${esc(r.signalTime)}<br>${r.checks.filter(c => !c.ok).map(c => "❌ " + esc(c.text)).join("<br>")}</p>`).join("")}</details>` : "");
+  out.innerHTML = head + body;
+}
+function renderHold(){
+  const box = $("#swHold"); if (!box) return;
+  const a = swLoad(), mode = swMode();
+  const won = v => (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
+  const card = t => {
+    const done = t.status && t.status !== "보유중" && t.exit;
+    const warn = done ? `<p style="margin:8px 0 0;color:var(--warn)"><b>⚠️ 지금 정리하세요 — ${esc(t.status)}</b><br><small>${esc(t.exitTime || "")} ${num(t.exit)}원에 정리 기준에 걸렸어요. 남은 수량을 파세요.</small></p>` : "";
+    return `<div class="card" style="${done ? "border-color:var(--warn);background:#fdf1f0" : t.near ? "border-color:var(--amber)" : ""}"><div class="row"><div><b>${esc(t.name)}</b> <small>${esc(t.symbol || "")}</small><br><small>산 날 ${esc(t.fillDate)} · 산 가격 ${num(t.fixedFill)}원</small></div><span class="pill ${done ? "p-손절" : "p-상승"}">${esc(done ? "정리하세요" : t.status || "확인 전")}</span></div>
+      ${t.last ? `<div class="kv"><span>지금가</span><span>${num(t.last)}</span>${t.pct != null ? `<span>${done ? "정리 기준 손익" : "평가"}</span><span class="${t.pct >= 0 ? "up" : "dn"}"><b>${pct(t.pct, 1)}</b>${t.amount ? " (" + won(t.won || 0) + ")" : ""}</span>` : ""}${t.line ? `<span>정리선</span><span class="dn"><b>${num(t.line)}</b>원</span>` : ""}${t.peakPct != null ? `<span>산 뒤 최고</span><span>${pct(t.peakPct, 1)}</span>` : ""}</div>` : ""}
+      ${t.note && !done ? `<p class="note" style="margin:6px 0 0">${esc(t.note)}</p>` : ""}${warn}${t.error ? `<p class="note dn">${esc(t.error)}</p>` : ""}
+      <button type="button" class="btn2" data-swdel="${esc(t.id)}" style="width:100%">${done ? "정리했어요 (목록에서 빼기)" : "목록에서 빼기"}</button></div>`;
+  };
+  box.innerHTML = `<div class="card"><b>내 스윙 보유 (${a.length})</b><p class="note" style="margin:6px 0 0">실제로 산 스윙 코인이에요. 탭을 열 때마다 일봉으로 확인해서, 정리선에 걸리면 <b>⚠️ 지금 정리하세요</b>로 알려줘요.</p>
+    <div class="tabs" style="margin:8px 0 0"><button data-swmode="base" aria-pressed="${mode === "base"}">기본형</button><button data-swmode="be" aria-pressed="${mode === "be"}">승률형 (+8% 본절)</button></div>
+    ${a.length ? `<button type="button" class="btn2" id="swCheck" style="width:100%">지금 상태 확인</button><div class="msg" id="swMsg"></div>` : `<p class="note">아직 없어요. 신호 카드에서 <b>✅ 실제로 샀어요</b>를 누르면 여기에 담겨요.</p>`}</div>` + a.map(card).join("");
+}
+async function holdCheck(){
+  const a = swLoad(); if (!a.length) { renderHold(); return; }
+  const be = swMode() === "be" ? 8 : 0;
+  const msg = $("#swMsg"); if (msg) msg.textContent = "확인 중…";
+  try {
+    const r = await (await fetch("/api/paper/check", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({trades: a.map(t => Object.assign({}, t, {be}))})})).json();
+    const by = {}; (r.results || []).forEach(x => by[x.id] = x);
+    const keep = ["id", "kind", "market", "name", "symbol", "signalTime", "stop", "fixedFill", "fillDate", "amount"];
+    const next = a.map(t => { const u = by[t.id]; if (!u) return t; const base = {}; keep.forEach(k => base[k] = t[k]); return Object.assign(base, u, {fixedFill: t.fixedFill}); });
+    swSave(next); renderHold();
+    const m2 = $("#swMsg"); if (m2) m2.textContent = `${r.time} 기준으로 확인했어요.`;
+  } catch(e) { const m2 = $("#swMsg"); if (m2) m2.textContent = "서버에 연결하지 못했어요. 잠들어 있었다면 1분쯤 뒤에 다시 눌러주세요."; }
+}
+document.addEventListener("click", e => {
+  const buy = e.target.closest("[data-swbuy]");
+  if (buy) {
+    const [m, sd] = buy.dataset.swbuy.split("|");
+    const r = ((last.swing || {}).rows || []).find(x => x.market === m && x.signalTime === sd); if (!r) return;
+    const p = prompt(`${r.name}: 실제로 산 가격(원)을 넣어주세요`, String(+r.limit.toPrecision(6)));
+    if (p == null) return;
+    const price = Number(String(p).replace(/,/g, "")); if (!(price > 0)) return;
+    const amt = prompt("산 금액(원) — 몰라도 비워두면 돼요", "500000");
+    const a = swLoad().filter(x => !(x.market === m && x.signalTime === sd));
+    a.push({id: "hold|" + m + "|" + sd, kind: "swing", market: m, name: r.name, symbol: r.symbol, signalTime: sd, stop: r.stop,
+            fixedFill: price, fillDate: new Date().toISOString().slice(0, 10), amount: Number(amt) || 0, status: "보유중"});
+    swSave(a); buy.textContent = "✅ 내 스윙 보유에 담았어요"; renderHold(); holdCheck(); return;
+  }
+  const del = e.target.closest("[data-swdel]");
+  if (del) { swSave(swLoad().filter(x => x.id !== del.dataset.swdel)); renderHold(); return; }
+  const md = e.target.closest("[data-swmode]");
+  if (md) { try { localStorage.setItem("swing_mode", md.dataset.swmode); } catch(_) {} renderHold(); holdCheck(); return; }
+  if (e.target.id === "swCheck") holdCheck();
+});
 
 // ── 단타 ──
 function renderDay(res){
@@ -728,32 +796,39 @@ function dayWhy(r, res){
 const ACCS = [
   {key: "stable", name: "⭐ 안정형", desc: "기본 30만 · 좋은 신호 50만 (단타: 비트 1시간 +1.5%↑ / 급등주: RSI 70↑) · 복리", base: 300000, big: 500000},
   {key: "max", name: "수익최대", desc: "전부 50만 · 복리", base: 500000, big: 500000}];
+const SACCS = [
+  {key: "swA", name: "스윙 기본형", desc: "한 번 50만 · 최고가 -15% 또는 20일째 정리 · 복리", base: 500000, big: 500000, be: 0},
+  {key: "swB", name: "스윙 승률형", desc: "한 번 50만 · 기본형 + 산 뒤 +8% 가면 손절선을 산 가격으로 · 복리", base: 500000, big: 500000, be: 8}];
+const ALLACC = ACCS.concat(SACCS);
 const PC = "paper_cfg2";
 const pKey = acc => "paper_acc_" + acc;
 const pLoad = acc => {
   if (!acc) return ACCS.flatMap(a => pLoad(a.key));
+  if (acc === "all") return ALLACC.flatMap(a => pLoad(a.key));
   try { return JSON.parse(localStorage.getItem(pKey(acc)) || "[]"); } catch(e) { return []; } };
 const pSave = (acc, a) => { try { localStorage.setItem(pKey(acc), JSON.stringify(a)); } catch(e) {} };
-const pCfg = () => { let c = {}; try { c = JSON.parse(localStorage.getItem(PC) || "{}"); } catch(e) {} return Object.assign({capital: 3000000, autoDay: true, autoPump: true, view: "stable"}, c); };
+const pCfg = () => { let c = {}; try { c = JSON.parse(localStorage.getItem(PC) || "{}"); } catch(e) {} return Object.assign({capital: 3000000, swCapital: 5000000, autoDay: true, autoPump: true, autoSwing: true, view: "stable"}, c); };
 const pCfgSave = c => { try { localStorage.setItem(PC, JSON.stringify(c)); } catch(e) {} };
 const OPEN = ["새로 추가", "주문 대기", "보유중"];
 const fresh = t => { if (!t) return false; const d = new Date(String(t).replace(" ", "T")); return !isNaN(d) && Date.now() - d.getTime() < 70 * 60 * 1000; };
 const isDone = x => x.won != null && !OPEN.includes(x.status);
-const bankOf = (acc, cfg) => cfg.capital + pLoad(acc).filter(isDone).reduce((s, x) => s + (x.won || 0), 0);
+const capOf = (acc, cfg) => SACCS.some(a => a.key === acc) ? cfg.swCapital : cfg.capital;
+const bankOf = (acc, cfg) => capOf(acc, cfg) + pLoad(acc).filter(isDone).reduce((s, x) => s + (x.won || 0), 0);
 // 예전(한 가지 방식) 기록이 있으면 두 방식 모두로 옮김 (한 번만)
 (() => { try { const old = localStorage.getItem("paper_v1"); if (old && !localStorage.getItem(pKey("stable"))) { ACCS.forEach(a => localStorage.setItem(pKey(a.key), old)); } localStorage.removeItem("paper_v1"); } catch(e) {} })();
 
 function pNote(kind, time, text){
   try { const n = JSON.parse(localStorage.getItem("paper_notes") || "{}"); n[kind] = {time, text}; localStorage.setItem("paper_notes", JSON.stringify(n)); } catch(e) {}
 }
-function pAdd(items){
+function pAdd(items, accs = ACCS){
   const cfg = pCfg();
-  for (const a of ACCS) {
+  for (const a of accs) {
     const all = pLoad(a.key);
     for (const src of items) {
       const it = Object.assign({}, src, {id: a.key + "|" + src.kind + "|" + src.market + "|" + src.signalTime, acc: a.key});
       if (all.some(x => x.id === it.id)) continue;
-      const bank = bankOf(a.key, cfg), scale = bank / cfg.capital;
+      const bank = bankOf(a.key, cfg), scale = bank / capOf(a.key, cfg);
+      if (a.be != null) it.be = a.be;
       const open = all.filter(x => OPEN.includes(x.status));
       const want = (src.good ? a.big : a.base) * scale;
       const free = bank - open.reduce((s, x) => s + (x.amount || 0), 0);
@@ -769,7 +844,9 @@ function pAdd(items){
 }
 function paperAuto(kind, res){
   const cfg = pCfg();
-  if (!res || !fresh(res.time)) return;
+  if (!res) return;
+  if (kind === "swing") { if (String(res.time || "").slice(0, 10) !== new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)) return; }   // 스윙은 일봉이라 같은 날 검색이면 담음
+  else if (!fresh(res.time)) return;
   if (kind === "pump" && cfg.autoPump) {
     const hr = new Date().getHours(), wd = new Date().getDay();
     const top = (res.rows || []).filter(r => r.core && !r.warn.length).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0)).slice(0, res.params.maxShow || 5);
@@ -779,6 +856,12 @@ function paperAuto(kind, res){
     if (why) return;
     pAdd(top.map(r => ({kind: "pump", market: r.market, name: r.name, signalTime: r.time, limit: r.close * 1.005, ref: r.close,
                         good: (r.rsi || 0) >= 70, wait: 3, stopPct: 5, tgtPct: 15, chkH: 12, chkPct: 3, maxH: 72})));
+  }
+  if (kind === "swing" && cfg.autoSwing) {
+    const ok = (res.rows || []).filter(r => r.ok);
+    pNote("swing", res.time, !res.btcOk ? `비트코인이 50일선 0~10% 밖(${res.btcGap == null ? "-" : pct(res.btcGap, 1)})이라 스윙 안 샀어요` : ok.length ? `스윙 신호 ${ok.length}개(${ok.map(r => r.name).join(", ")}) → 모의매수에 담았어요` : "스윙 신호 없음");
+    if (!res.btcOk) return;
+    pAdd(ok.map(r => ({kind: "swing", market: r.market, name: r.name, signalTime: r.signalTime, limit: r.limit, stop: r.stop, wait: r.daysLeft === 2 ? 2 : 2, trail: 15, maxHold: 20})), SACCS);
   }
   if (kind === "day" && cfg.autoDay) {
     const p = res.params || {};
@@ -794,14 +877,14 @@ function paperAuto(kind, res){
 async function paperUpdate(){
   const msg = $("#pMsg"), btn = $("#pUpdate");
   const now = new Date().toTimeString().slice(0, 5);
-  const todo = ACCS.flatMap(a => pLoad(a.key).filter(x => OPEN.includes(x.status)));
+  const todo = ALLACC.flatMap(a => pLoad(a.key).filter(x => OPEN.includes(x.status)));
   if (!todo.length) { msg.textContent = `${now} 확인: 진행 중인 모의매수가 없어요. (아래 '최근 검색' 참고)`; renderPaper(); return; }
   btn.disabled = true; btn.textContent = "확인 중…";
   msg.textContent = `${todo.length}개 확인 중…`;
   try {
     const r = await (await fetch("/api/paper/check", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({trades: todo})})).json();
     const by = {}; (r.results || []).forEach(x => by[x.id] = x);
-    for (const a of ACCS) {
+    for (const a of ALLACC) {
       const all = pLoad(a.key);
       for (const t of all) { const u = by[t.id]; if (u) { Object.assign(t, u); t.checked = r.time; } }
       pSave(a.key, all);
@@ -817,44 +900,48 @@ function renderPaper(){
   const won = v => Math.round(v).toLocaleString("ko-KR") + "원";
   const cls = v => v >= 0 ? "up" : "dn";
   const sum = a => a.reduce((s, x) => s + (x.won || 0), 0);
-  const nm = {pump: "급등주", day: "단타"};
-  const st = a => { const all = pLoad(a.key), done = all.filter(isDone), live = all.filter(x => x.status === "보유중");
-    return {all, done, live, wait: all.filter(x => ["새로 추가", "주문 대기"].includes(x.status)), bank: cfg.capital + sum(done), real: sum(done), eval: sum(live),
+  const nm = {pump: "급등주", day: "단타", swing: "스윙"};
+  const st = a => { const all = pLoad(a.key), done = all.filter(isDone), live = all.filter(x => x.status === "보유중"), cap = capOf(a.key, cfg);
+    return {all, done, live, cap, wait: all.filter(x => ["새로 추가", "주문 대기"].includes(x.status)), bank: cap + sum(done), real: sum(done), eval: sum(live),
             win: done.length ? Math.round(done.filter(x => x.won > 0).length / done.length * 100) : 0}; };
-  const S = Object.fromEntries(ACCS.map(a => [a.key, st(a)]));
+  const S = Object.fromEntries(ALLACC.map(a => [a.key, st(a)]));
+  const cmpSw = `<div class="card scroll"><b>스윙 두 방식 비교 (시작 ${won(cfg.swCapital)}, 단타·급등주와 따로)</b><table><tr><th>방식</th><th>통장</th><th>실현 손익</th><th>끝난 매매</th><th>승률</th><th>보유 평가</th></tr>${SACCS.map(a => { const s = S[a.key];
+    return `<tr><td style="white-space:normal;min-width:110px"><b>${esc(a.name)}</b><br><small class="note">${esc(a.desc)}</small></td><td><b>${won(s.bank)}</b><br><small>${pct((s.bank / s.cap - 1) * 100, 1)}</small></td><td class="${cls(s.real)}">${w(s.real)}</td><td>${s.done.length}</td><td>${s.win}%</td><td class="${cls(s.eval)}">${w(s.eval)}<br><small>${s.live.length}개</small></td></tr>`; }).join("")}</table></div>`;
   const cmp = `<div class="card scroll"><b>두 방식 비교 (시작 ${won(cfg.capital)})</b><table><tr><th>방식</th><th>통장</th><th>실현 손익</th><th>끝난 매매</th><th>승률</th><th>보유 평가</th></tr>${ACCS.map(a => { const s = S[a.key];
     return `<tr><td style="white-space:normal;min-width:110px"><b>${esc(a.name)}</b><br><small class="note">${esc(a.desc)}</small></td><td><b>${won(s.bank)}</b><br><small>${pct((s.bank / cfg.capital - 1) * 100, 1)}</small></td><td class="${cls(s.real)}">${w(s.real)}</td><td>${s.done.length}</td><td>${s.win}%</td><td class="${cls(s.eval)}">${w(s.eval)}<br><small>${s.live.length}개</small></td></tr>`; }).join("")}</table>
     <p class="note">통장 = 시작 금액 + 끝난 매매 손익(복리: 다음 매수 금액이 통장에 맞춰 커지거나 줄어요).</p></div>`;
-  const view = ACCS.some(a => a.key === cfg.view) ? cfg.view : "stable";
+  const view = ALLACC.some(a => a.key === cfg.view) ? cfg.view : "stable";
   const s = S[view];
   const part = k => { const d = s.done.filter(x => x.kind === k); return `${d.length}번 · ${d.length ? Math.round(d.filter(x => x.won > 0).length / d.length * 100) : 0}% · <b class="${cls(sum(d))}">${w(sum(d))}</b>`; };
   const card = t => `<div class="card"><div class="row"><div><b>${esc(t.name || t.market)}</b> <small>${esc(nm[t.kind] || t.kind)}${t.setup ? " · " + esc(t.setup) : ""}${t.good ? " · 좋은 신호" : ""}</small><br><small>신호 ${esc(tm(t.signalTime))}${t.fillTime ? " · 매수 " + esc(tm(t.fillTime)) : ""}${t.exitTime ? " · 매도 " + esc(tm(t.exitTime)) : ""}</small></div><span class="pill ${t.won > 0 ? "p-익절" : t.won < 0 ? "p-손절" : "p-관망"}">${esc(t.status)}</span></div>
-    <div class="kv">${t.amount ? `<span>매수 금액</span><span>${won(t.amount)}${t.partial ? " (남은 돈만)" : ""}</span>` : ""}${t.fill ? `<span>매수가</span><span>${num(t.fill)}</span>` : t.kind === "pump" ? `<span>지정가</span><span>${num(t.limit)}</span>` : `<span>돌파 기준</span><span>${num(t.trigger)}</span>`}${t.exit ? `<span>매도가</span><span>${num(t.exit)}</span>` : t.last ? `<span>지금가</span><span>${num(t.last)}</span>` : ""}${t.won != null ? `<span>${t.status === "보유중" ? "평가 손익" : "손익"}</span><span class="${cls(t.won)}"><b>${w(t.won)}</b> (${pct(t.pct)})</span>` : ""}</div>
+    <div class="kv">${t.amount ? `<span>매수 금액</span><span>${won(t.amount)}${t.partial ? " (남은 돈만)" : ""}</span>` : ""}${t.fill ? `<span>매수가</span><span>${num(t.fill)}</span>` : t.kind === "pump" || t.kind === "swing" ? `<span>지정가</span><span>${num(t.limit)}</span>` : `<span>돌파 기준</span><span>${num(t.trigger)}</span>`}${t.exit ? `<span>매도가</span><span>${num(t.exit)}</span>` : t.last ? `<span>지금가</span><span>${num(t.last)}</span>` : ""}${t.won != null ? `<span>${t.status === "보유중" ? "평가 손익" : "손익"}</span><span class="${cls(t.won)}"><b>${w(t.won)}</b> (${pct(t.pct)})</span>` : ""}</div>
     ${t.note ? `<p class="note" style="margin:6px 0 0">${esc(t.note)}</p>` : ""}${t.error ? `<p class="note dn">${esc(t.error)}</p>` : ""}</div>`;
   const recent = s.done.slice().sort((a, b) => String(b.exitTime || b.signalTime).localeCompare(String(a.exitTime || a.signalTime)));
   const skipped = s.all.filter(x => !OPEN.includes(x.status) && x.won == null);
   let notes = {}; try { notes = JSON.parse(localStorage.getItem("paper_notes") || "{}"); } catch(e) {}
-  const noteCard = (notes.pump || notes.day) ? `<div class="card"><b>최근 검색</b>${["pump", "day"].filter(k => notes[k]).map(k => `<p class="note" style="margin:6px 0 0">· ${esc(tm(notes[k].time))} ${esc(notes[k].text)}</p>`).join("")}<p class="note" style="margin:6px 0 0">검색 결과가 1시간 넘게 지난 건 안 담아요.</p></div>` : `<div class="card note">아직 검색 기록이 없어요. 단타·급등주 탭에서 검색하면 신호가 자동으로 담겨요.</div>`;
-  out.innerHTML = cmp + noteCard + `<div class="card"><div class="tabs" style="margin:0">${ACCS.map(a => `<button data-acc="${a.key}" aria-pressed="${a.key === view}">${esc(a.name)}</button>`).join("")}</div>
-    <p class="note" style="margin:8px 0 0">${esc(ACCS.find(a => a.key === view).desc)}<br>급등주: ${part("pump")}<br>단타: ${part("day")}<br>보유 중 ${s.live.length}개 (평가 ${w(s.eval)}) · 주문 대기 ${s.wait.length}개</p></div>` +
+  const noteCard = (notes.pump || notes.day || notes.swing) ? `<div class="card"><b>최근 검색</b>${["swing", "pump", "day"].filter(k => notes[k]).map(k => `<p class="note" style="margin:6px 0 0">· ${esc(tm(notes[k].time))} ${esc(notes[k].text)}</p>`).join("")}<p class="note" style="margin:6px 0 0">검색 결과가 1시간 넘게 지난 건 안 담아요.</p></div>` : `<div class="card note">아직 검색 기록이 없어요. 단타·급등주 탭에서 검색하면 신호가 자동으로 담겨요.</div>`;
+  const isSw = SACCS.some(a => a.key === view);
+  out.innerHTML = cmp + cmpSw + noteCard + `<div class="card"><div class="tabs" style="margin:0;flex-wrap:wrap">${ALLACC.map(a => `<button data-acc="${a.key}" aria-pressed="${a.key === view}">${esc(a.name)}</button>`).join("")}</div>
+    <p class="note" style="margin:8px 0 0">${esc(ALLACC.find(a => a.key === view).desc)}<br>${isSw ? "스윙: " + part("swing") : "급등주: " + part("pump") + "<br>단타: " + part("day")}<br>보유 중 ${s.live.length}개 (평가 ${w(s.eval)}) · 주문 대기 ${s.wait.length}개</p></div>` +
     (s.live.length + s.wait.length ? `<p class="note" style="margin:10px 4px 4px"><b>진행 중</b></p>` + s.live.concat(s.wait).map(card).join("") : "") +
     (recent.length ? `<p class="note" style="margin:10px 4px 4px"><b>끝난 매매 (최근 순)</b></p>` + recent.map(card).join("") : "") +
     (skipped.length ? `<details class="card"><summary>안 산 신호 (${skipped.length}개: 미체결 취소·건너뜀)</summary>${skipped.slice().reverse().map(card).join("")}</details>` : "") +
-    (!s.all.length ? `<div class="card empty">아직 모의매수가 없어요. 단타·급등주 검색에서 신호가 뜨면 두 방식 모두에 자동으로 담겨요.</div>` : "");
+    (!s.all.length ? `<div class="card empty">아직 모의매수가 없어요. ${isSw ? "스윙" : "단타·급등주"} 검색에서 신호가 뜨면 두 방식 모두에 자동으로 담겨요.</div>` : "");
   $$("[data-acc]", out).forEach(b => b.addEventListener("click", () => { const c = pCfg(); c.view = b.dataset.acc; pCfgSave(c); renderPaper(); }));
 }
 (() => {
   const c = pCfg();
   $("#pCapital").value = c.capital;
-  $("#pAutoDay").checked = c.autoDay; $("#pAutoPump").checked = c.autoPump;
-  const save = () => { const o = pCfg(); pCfgSave(Object.assign(o, {capital: Number($("#pCapital").value) || 3000000, autoDay: $("#pAutoDay").checked, autoPump: $("#pAutoPump").checked})); renderPaper(); };
-  ["#pCapital", "#pAutoDay", "#pAutoPump"].forEach(s => $(s).addEventListener("change", save));
+  $("#pSwCapital").value = c.swCapital;
+  $("#pAutoDay").checked = c.autoDay; $("#pAutoPump").checked = c.autoPump; $("#pAutoSwing").checked = c.autoSwing;
+  const save = () => { const o = pCfg(); pCfgSave(Object.assign(o, {capital: Number($("#pCapital").value) || 3000000, swCapital: Number($("#pSwCapital").value) || 5000000, autoDay: $("#pAutoDay").checked, autoPump: $("#pAutoPump").checked, autoSwing: $("#pAutoSwing").checked})); renderPaper(); };
+  ["#pCapital", "#pSwCapital", "#pAutoDay", "#pAutoPump", "#pAutoSwing"].forEach(s => $(s).addEventListener("change", save));
   $("#pUpdate").addEventListener("click", paperUpdate);
   $("#pCsv").addEventListener("click", () => {
-    const a = pLoad();
+    const a = pLoad("all");
     const cols = ["acc", "kind", "name", "market", "setup", "good", "signalTime", "status", "amount", "fillTime", "fill", "exitTime", "exit", "pct", "won", "limit", "trigger", "stop", "note"];
     const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csv = "﻿" + cols.join(",") + "\n" + a.map(t => cols.map(k => q(k === "acc" ? (ACCS.find(x => x.key === t.acc) || {}).name : t[k])).join(",")).join("\n");
+    const csv = "﻿" + cols.join(",") + "\n" + a.map(t => cols.map(k => q(k === "acc" ? (ALLACC.find(x => x.key === t.acc) || {}).name : t[k])).join(",")).join("\n");
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"}));
     link.download = "paper_trades.csv";
@@ -862,12 +949,12 @@ function renderPaper(){
   });
   let armed = false;
   $("#pClear").addEventListener("click", e => {
-    if (!armed) { armed = true; e.target.textContent = "한 번 더 누르면 두 방식 기록이 전부 지워져요"; setTimeout(() => { armed = false; e.target.textContent = "기록 전체 지우기"; }, 3000); return; }
-    ACCS.forEach(a => pSave(a.key, [])); armed = false; e.target.textContent = "기록 전체 지우기"; renderPaper();
+    if (!armed) { armed = true; e.target.textContent = "한 번 더 누르면 모의매수 기록(스윙 포함)이 전부 지워져요"; setTimeout(() => { armed = false; e.target.textContent = "기록 전체 지우기"; }, 3000); return; }
+    ALLACC.forEach(a => pSave(a.key, [])); armed = false; e.target.textContent = "기록 전체 지우기"; renderPaper();
   });
 })();
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js"); } catch(e) {} }
-window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, setTab};
+window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, renderSwing, renderHold, setTab};
 setTimeout(() => { dayGate(); pumpGate(); }, 0);
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
