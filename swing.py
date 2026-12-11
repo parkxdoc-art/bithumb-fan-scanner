@@ -48,23 +48,28 @@ EXITS = {
 #       hhMin=90일 고점 대비 이 % 이상(너무 무너진 코인 제외) · vrMin/vrMax=거래량 배수 · rsiMin=일봉 RSI · valMin=신호 날 거래대금
 B1 = dict(btc=True)
 M = dict(btc=True, btcMax=10)              # 비트코인 50일선 위 0~10%
-S = dict(M, valMin=3e9)                    # + 신호 날 거래대금 30억↑ (4차까지 1등)
+S = dict(M, valMin=3e9)                    # + 신호 날 거래대금 30억↑
+G = dict(S, chg7Min=0, chg7Max=10, e20Min=2)   # 5차 ⭐: + 7일 등락 0~10% + 20일선 위 2%↑
 VARIANTS = [
-    ("기준: 비트 0~10% + 거래대금 30억↑ (4차 1등)", "D", "3", S),
-    ("참고: 비트 0~10%만 (거래대금 안 봄)", "D", "3", M),
-    ("참고: 비트 0~10% + 거래대금 10억↑", "D", "3", dict(M, valMin=1e9)),
-    # 승률 올리기 — 사는 순간에 이미 보이는 것만 씀
-    ("승률↑ 기준 + 7일 등락 0~10% (이미 오른 코인·계속 빠지던 코인 빼기)", "D", "3", dict(S, chg7Min=0, chg7Max=10)),
-    ("승률↑ 기준 + 20일선 위 2% 이상 (애매하게 걸친 것 빼기)", "D", "3", dict(S, e20Min=2)),
-    ("승률↑ 기준 + 신호날 +3% 이상 양봉", "D", "3", dict(S, dayChgMin=3)),
-    ("승률↑ 기준 + 다음 날도 오르면 사기 (하루 확인)", "D", "3", dict(S, confirm=True)),
-    ("승률↑ 기준 + 지정가 종가 -2%로 눌릴 때 사기 (3일)", "D", "3", dict(S, buf=-2, wait=3)),
-    ("승률↑ 기준 + +8% 가면 손절선을 매수가로 올림", "D", "3", dict(S, be=8)),
-    ("승률↑ 기준 + 7일 0~10% + 20일선 2%↑", "D", "3", dict(S, chg7Min=0, chg7Max=10, e20Min=2)),
-    ("승률↑ 기준 + 7일 0~10% + +8% 가면 본절", "D", "3", dict(S, chg7Min=0, chg7Max=10, be=8)),
-    ("승률↑ 기준 + 20일선 2%↑ + +8% 가면 본절", "D", "3", dict(S, e20Min=2, be=8)),
-    ("승률↑ 기준 · 최고가 -10% 정리", "D", "T", dict(S, trail=10)),
-    ("승률↑ 기준 + 7일 0~10% · 최고가 -10% 정리", "D", "T", dict(S, chg7Min=0, chg7Max=10, trail=10)),
+    ("5차 ⭐ 그대로 (7일 0~10% + 20일선 2%↑)", "D", "3", G),
+    # 승률 올리기: 본절
+    ("⭐ + +6% 가면 본절", "D", "3", dict(G, be=6)),
+    ("⭐ + +8% 가면 본절", "D", "3", dict(G, be=8)),
+    ("⭐ + +10% 가면 본절", "D", "3", dict(G, be=10)),
+    # 약했던 구간 빼기 (5차 ⭐ 매매 기록에서 승률 낮던 곳)
+    ("⭐ + 20일선 위 2~8%만 (너무 뜬 것 빼기)", "D", "3", dict(G, e20Max=8)),
+    ("⭐ + 90일 고점 -50% 안쪽만", "D", "3", dict(G, hhMin=-50)),
+    ("⭐ + 신호날 +10% 미만 (하루에 너무 튄 것 빼기)", "D", "3", dict(G, dayChgMax=10)),
+    ("⭐ + 거래량 8배 미만", "D", "3", dict(G, vrMax=8)),
+    ("⭐ + 본절 8% + 20일선 2~8%", "D", "3", dict(G, be=8, e20Max=8)),
+    # 정리 방법
+    ("⭐ · 최고가 -12% 정리", "D", "T", dict(G, trail=12)),
+    ("⭐ + 본절 8% · 최고가 -12% 정리", "D", "T", dict(G, be=8, trail=12)),
+    # 신호 수 늘리기 (한 달 2번은 적어서)
+    ("신호↑ ⭐ + 7일 -3~10%로 넓힘", "D", "3", dict(G, chg7Min=-3)),
+    ("신호↑ ⭐ + 거래대금 20억↑로 낮춤", "D", "3", dict(G, valMin=2e9)),
+    ("신호↑ ⭐ 조건 + A·B·C 사는 방법도 같이", "ABCD", "3", G),
+    ("신호↑ ⭐ + 7일 -3~10% + 20억↑ + 본절 8%", "D", "3", dict(G, chg7Min=-3, valMin=2e9, be=8)),
 ]
 
 SW_EDGES = {
@@ -187,6 +192,8 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
             if o.get("e20Min") and (cl[i] / I["e20"][i] - 1) * 100 < o["e20Min"]:
                 continue
             if o.get("dayChgMin") and (cl[i] / cl[i - 1] - 1) * 100 < o["dayChgMin"]:
+                continue
+            if o.get("dayChgMax") and (cl[i] / cl[i - 1] - 1) * 100 >= o["dayChgMax"]:
                 continue
             if o.get("btc20") and not (bg and bg[1] is not None and bg[1] > 0):
                 continue
