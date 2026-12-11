@@ -21,8 +21,6 @@ import superpump
 import paper
 import sizing
 import swing
-import rotation
-import revert
 import scanner
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,7 +37,6 @@ KINDS = {
     "superbt": (superpump.backtest, superpump.params, superpump.DEFAULTS),
     "sizing": (sizing.backtest, sizing.params, sizing.DEFAULTS),
     "swingbt": (swing.backtest, swing.bt_params, swing.BT_DEFAULTS),
-    "rotbt": (revert.backtest, revert.params, revert.DEFAULTS),
 }
 JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None} for k in KINDS}
 LOCK = threading.Lock()
@@ -66,7 +63,7 @@ def _run(kind, body):
         st.update(done=done, total=total, msg=msg)
     try:
         fn, mk, _ = KINDS[kind]
-        st["result"] = fn(mk(body), progress=prog) if kind in ("swing", "bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt", "rotbt") else fn(mk(body))
+        st["result"] = fn(mk(body), progress=prog) if kind in ("swing", "bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt") else fn(mk(body))
         st.update(msg="완료", error=None)
     except Exception as e:
         st.update(msg="오류", error=str(e))
@@ -195,22 +192,6 @@ def csv_out(kind):
         return _csv(["금액 방식", "매매", "좋은 신호(큰 금액)", "남은 돈만 산 매매", "못 산 신호", "이긴 비율%", "총 손익(원)", "300만 원 대비%", "1년 뒤 통장(원)",
                      "가장 크게 잃은 구간(원)", "그때 통장 대비%", "앞쪽 절반(원)", "뒤쪽 절반(원)", "단타 매매", "단타 손익(원)", "급등주 매매", "급등주 손익(원)", "평균 매수 금액(원)"],
                     rows, "sizing_backtest.csv", top)
-    if kind == "rotbt":
-        res = (JOBS.get("rotbt") or {}).get("result") or {}
-        p = res.get("params") or {}
-        top = [f"D 눌림 줍기 백테스트 (일봉): {res.get('start')} ~ {res.get('end')} · 코인 {res.get('coins')}개(지금 거래대금 상위 {p.get('topN')}) · "
-               f"그날 20일 평균 거래대금 상위 N개만 · 비트코인 50일선 위일 때만 매수 · 마감 판단 → 다음 날 시가 매매 · 동시 5개, 한 자리 = 통장의 1/5 복리 · "
-               f"시작 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}% · 앞뒤 기준일 {res.get('mid')}"]
-        rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["finalBank"]), _r(v["retPct"]), round(v["maxDDWon"]), _r(v["maxDDPct"]),
-                 _r(v["retDD"]), round(v["firstWon"]), round(v["secondWon"]), "" if v["noTop5"] is None else round(v["noTop5"]),
-                 round(v["stressWon"]), v["avgDays"]] + list(v["quarters"]) for v in res.get("variants", [])]
-        rows.append([])
-        rows.append([f"매매 기록: {res.get('bestName')}", "산 날", "판 날", "산 가격", "판 가격", "산 금액(원)", "손익(원)", "수익률%", "이유"])
-        for t in res.get("trades", []):
-            rows.append([t["name"], t["entryTime"], t["exitTime"], t["entry"], round(t["exit"], 8), round(t["amount"]), round(t["won"]), _r(t["pct"]), t["why"]])
-        return _csv(["방법", "매매", "이긴 비율%", "끝 통장(원)", "수익률%", "가장 크게 잃은 구간(원)", "가장 크게 잃은 구간%", "수익÷최대손실",
-                     "앞쪽 절반(원)", "뒤쪽 절반(원)", "큰 수익 5번 빼면(원)", "체결 1% 더 나쁘면(원)", "평균 보유(일)"]
-                    + [f"{q} 구간(원)" for q in res.get("quarterNames", [])], rows, "dip_backtest.csv", top)
     if kind == "swingbt":
         res = (JOBS.get("swingbt") or {}).get("result") or {}
         p = res.get("params") or {}

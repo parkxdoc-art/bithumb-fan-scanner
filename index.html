@@ -194,7 +194,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="btnav" hidden>
 <div class="card"><div class="tabs" style="margin:0">
-  <button data-sub="bt">단타</button><button data-sub="pumpbt">급등주</button><button data-sub="sizing">금액 나누기</button><button data-sub="swingbt">스윙</button><button data-sub="rotbt">눌림줍기</button>
+  <button data-sub="bt">단타</button><button data-sub="pumpbt">급등주</button><button data-sub="sizing">금액 나누기</button><button data-sub="swingbt">스윙</button>
 </div></div>
 </section>
 
@@ -274,25 +274,6 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <div data-out></div>
 </section>
 
-<section data-p="rotbt" hidden>
-<div class="card">
-  <p class="note" style="margin-top:0"><b>D. 상승장 속 잠깐 빠진 메이저 코인 줍기 (Claude 방식)</b> — 빗썸 알트는 "튀면 꺼지고, 빠지면 돌아오는" 성질이 강했어요. 그래서 반대로, <b>상승 추세인 메이저 코인이 2~3일 급하게 빠졌을 때</b> 사서 <b>5일선 위로 돌아오면</b> 짧게 먹고 나와요.</p>
-  <p class="note">✅ 비트코인 일봉 50일선 위일 때만<br>✅ 그날 20일 평균 거래대금 <b>상위 30개</b> 메이저만 · 코인도 자기 50일선 위<br>✅ 일봉 RSI(2) <b>10 아래</b> (단기 과매도) → 다음 날 시가에 매수<br>· 정리: 종가가 <b>5일선 위로 마감</b>하면 다음 날 시가 · 최대 7일<br>· 동시 5개, 한 자리 = 통장의 1/5 (복리) · 수수료 0.04% + 슬리피지 0.1%<br>· 비교 기준 A(비트 그냥 보유)·B(비트 50일선 추세)를 <b>못 이기면 버려요.</b></p>
-  <details><summary>백테스트 조건</summary>
-    <div class="grid">
-      <div><label>기간(일)</label><input type="number" data-f="days"></div>
-      <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
-      <div><label>지금 24h 최소 거래대금(억)</label><input type="number" step="0.1" data-f="minValue" data-unit="1e8"></div>
-      <div><label>시작 통장(원)</label><input type="number" data-f="capital"></div>
-    </div>
-    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
-  </details>
-  <button class="btn" data-go>눌림줍기 백테스트 시작</button>
-  <div class="bar"><i></i></div><div class="msg">대기</div>
-</div>
-<div data-out></div>
-</section>
-
 <section data-p="sizing" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>금액 나누기 백테스트</b> — 단타 + 급등주를 <b>300만 원 한 통장</b>으로 같이 1년 돌려서, 매수 금액 방식만 바꿔 비교해요. 규칙은 지금 스캐너와 똑같아요. 남은 돈이 한 번 금액보다 적으면 <b>남은 만큼만</b> 사요(5만 원 미만이면 안 삼). <b>복리와 단리</b>를 둘 다 계산해요. 복리는 번 돈을 통장에 더해서 다음 매수 금액을 같이 키워요.</p>
@@ -322,14 +303,14 @@ const pct = (v, d = 2) => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) +
 const rr = v => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
 const tm = s => s ? String(s).replace("T", " ").slice(5, 16) : "-";
 const sec = k => $(`section[data-p="${k}"]`);
-const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약", superbt: "요약", sizing: "요약", swingbt: "요약", rotbt: "요약"};
+const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약", superbt: "요약", sizing: "요약", swingbt: "요약"};
 const last = {}, timers = {};
 
 function setTab(k){
   $$(".seg button").forEach(b => b.setAttribute("aria-selected", b.dataset.k === k));
   let sub = "bt";
   try { sub = localStorage.getItem("btSub") || "bt"; } catch(e) {}
-  if (!["bt", "pumpbt", "sizing", "swingbt", "rotbt"].includes(sub)) sub = "bt";
+  if (!["bt", "pumpbt", "sizing", "swingbt"].includes(sub)) sub = "bt";
   $$("section[data-p]").forEach(s => s.hidden = !(k === "bt" ? (s.dataset.p === "btnav" || s.dataset.p === sub) : s.dataset.p === k));
   if (k === "bt") s_sub(sub);
   try { localStorage.setItem("scanTab", k); } catch(e) {}
@@ -608,18 +589,6 @@ function renderPumpScan(res){
 const renderPumpBt = res => renderBtInto("pumpbt", res);
 const renderSuperBt = res => renderBtInto("superbt", res);
 const renderSwingBt = res => renderBtInto("swingbt", res);
-function renderRot(res){
-  const out = $("[data-out]", sec("rotbt"));
-  if (!res || !res.variants) { out.innerHTML = ""; return; }
-  const w = v => v == null ? "-" : (v >= 0 ? "+" : "") + Math.round(v / 10000).toLocaleString("ko-KR") + "만";
-  const cls = v => v >= 0 ? "up" : "dn";
-  const vs = res.variants, b = vs[res.best], A = vs[0], B = vs[1];
-  const beat = (x, y) => x.retPct > y.retPct && x.maxDDPct < y.maxDDPct ? "수익도 더 크고 손실도 더 작아요 ✅" : x.retDD > y.retDD ? "같은 손실 대비 더 벌었어요 ✅" : "못 이겼어요 ❌";
-  const row = (v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : v.bench ? ' style="background:var(--bg)"' : ""}><td style="white-space:normal;min-width:150px">${i === res.best ? "⭐ " : ""}${esc(v.name)}</td><td class="${cls(v.retPct)}"><b>${pct(v.retPct, 0)}</b><br><small>${Math.round(v.finalBank / 10000).toLocaleString("ko-KR")}만</small></td><td class="dn">-${v.maxDDPct.toFixed(0)}%<br><small>-${Math.round(v.maxDDWon / 10000).toLocaleString("ko-KR")}만</small></td><td><b>${v.retDD == null ? "-" : v.retDD.toFixed(1)}</b></td><td>${v.trades}</td><td>${v.winRate.toFixed(0)}%</td></tr>`;
-  out.innerHTML = `<div class="card"><b>결과 요약</b><p class="note" style="margin:6px 0 0">${esc(res.start)} ~ ${esc(res.end)} · 코인 ${res.coins}개 · 시작 ${Math.round(res.params.capital / 10000)}만 원<br>⭐ ${esc(res.bestName)}<br>· A(비트 그냥 보유) 대비: ${beat(b, A)}<br>· B(비트 50일선 추세) 대비: ${beat(b, B)}<br>지금 비트코인 50일선 ${res.btcNow ? "위 → 코인 들고 있을 때" : "아래 → 현금으로 쉴 때"}</p><a class="btn2" href="/api/csv/rotbt">눌림줍기 백테스트 CSV 저장</a></div>
-  <div class="card scroll"><b>방법 비교</b><p class="note">⭐ = 3달씩 4구간 모두 플러스 · 매매 20번↑ 중에서 수익 ÷ 최대 손실이 가장 큰 것. 회색 줄은 비교 기준이에요.</p><table><tr><th>방법</th><th>2년 수익</th><th>최대 손실</th><th>수익÷손실</th><th>매매</th><th>승률</th></tr>${vs.map(row).join("")}</table></div>
-  <div class="card scroll"><b>믿을 만한지 확인</b><table><tr><th>방법</th>${(res.quarterNames || []).map(q => `<th>${esc(q.slice(2, 7))}</th>`).join("")}<th>큰5번 빼면</th><th>체결 1% 나쁘면</th></tr>${vs.map((v, i) => `<tr${i === res.best ? ' style="background:var(--gl)"' : ""}><td style="white-space:normal;min-width:150px">${esc(v.name)}</td>${v.quarters.map(q => `<td class="${cls(q)}">${w(q)}</td>`).join("")}<td class="${cls(v.noTop5 || 0)}">${w(v.noTop5)}</td><td class="${cls(v.stressWon)}">${w(v.stressWon)}</td></tr>`).join("")}</table></div>`;
-}
 function renderBtInto(k, res){
   const out = $("[data-out]", sec(k));
   if (!res) { out.innerHTML = ""; return; }
@@ -672,7 +641,7 @@ function renderSizing(res){
     table(res.plansC || [], "복리 (번 돈을 다시 넣음)", "판 손익을 통장에 더하고, 다음 매수 금액과 300만 원 한도를 통장에 맞춰 키우거나 줄여요. 예: 통장이 360만 원이 되면 기본 36만 · 좋은 신호 60만 · 한도 360만") +
     table(res.plans, "단리 (금액 고정)", "번 돈은 따로 두고 금액·한도는 그대로예요.");
 }
-const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt, sizing: renderSizing, swingbt: renderSwingBt, rotbt: renderRot};
+const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt, sizing: renderSizing, swingbt: renderSwingBt};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
   const b = e.target.closest("[data-v]"); if (!b) return;
   const k = o.closest("section").dataset.p; view[k] = b.dataset.v; R[k](last[k]);
@@ -705,7 +674,7 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "pumpscan", "bt", "pumpbt", "sizing", "swingbt", "rotbt"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+["swing", "day", "pumpscan", "bt", "pumpbt", "sizing", "swingbt"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
   DEF[k] = d;
   try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
     if (localStorage.getItem("ver_" + k) !== d._ver) {
