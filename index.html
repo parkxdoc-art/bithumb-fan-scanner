@@ -69,8 +69,8 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="swing" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>스윙 최종 규칙 (일봉)</b> — 바닥에서 다시 올라서는 코인을 사서 크게 먹어요. 익절가 없이 <b>정리선</b>에 걸릴 때까지 들고 가요.</p>
-  <p class="note">✅ 일봉 종가가 <b>20일선 위로 다시</b> 올라옴 (20일선보다 <b>2% 이상</b> 위)<br>✅ 거래량 20일 평균의 <b>1.5~8배</b><br>✅ 7일 등락 <b>0~10%</b> (이미 오른 코인·계속 빠지던 코인 빼기)<br>✅ 신호 날 거래대금 <b>30억↑</b><br>✅ 비트코인이 50일선보다 <b>0~10% 위</b><br>· 진입: 신호날 종가 <b>+1% 지정가</b>, 2일 유지 · 손절: 최근 10일 최저가 -1%<br>· 정리: <b>최고가 대비 -15%</b> 또는 <b>20일째</b> 마감 (승률형은 +8% 가면 손절선을 산 가격으로)<br>· 2년 백테스트(코인 150개): 41번, 승률 63%, +151만 원, 가장 크게 잃은 구간 -23만 원 (한 번 50만 원)</p>
+  <p class="note" style="margin-top:0"><b>스윙 최종 규칙 (일봉 · ⭐ 승률형)</b> — 바닥에서 다시 올라서는 코인을 사서 크게 먹어요. 익절가 없이 <b>정리선</b>에 걸릴 때까지 들고 가요.</p>
+  <p class="note">✅ 일봉 종가가 <b>20일선 위로 다시</b> 올라옴 (20일선보다 <b>2% 이상</b> 위)<br>✅ 거래량 20일 평균의 <b>1.5~8배</b><br>✅ 7일 등락 <b>0~10%</b> (이미 오른 코인·계속 빠지던 코인 빼기)<br>✅ 신호 날 거래대금 <b>30억↑</b><br>✅ 비트코인이 50일선보다 <b>0~10% 위</b><br>· 진입: 신호날 종가 <b>+1% 지정가</b>, 2일 유지 · 손절: 최근 10일 최저가 -1%<br>· 정리: 산 뒤 <b>+8% 가면 손절선을 산 가격으로</b> 올리고, <b>최고가 대비 -15%</b> 또는 <b>20일째</b> 마감에 정리<br>· 2년 백테스트(코인 150개): 42번, 승률 79% (진짜 수익 26 · 본전 7 · 손실 9), +159만 원, 가장 크게 잃은 구간 -15만 원 (한 번 50만 원)</p>
   <p class="note">🕘 일봉 기준이라 <b>하루 한 번</b>, 새 일봉이 마감된 뒤에 검색하면 돼요. 신호는 한 달에 1~2번이라 없는 날이 대부분이에요.</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
@@ -351,12 +351,12 @@ function tabs(k, groups){
 const SWH = "swing_hold";
 const swLoad = () => { try { return JSON.parse(localStorage.getItem(SWH) || "[]"); } catch(e) { return []; } };
 const swSave = a => { try { localStorage.setItem(SWH, JSON.stringify(a)); } catch(e) {} };
-const swMode = () => { try { return localStorage.getItem("swing_mode") || "base"; } catch(e) { return "base"; } };
+const swMode = () => { try { return localStorage.getItem("swing_mode") || "be"; } catch(e) { return "be"; } };
 function swingWhy(r){
   return r.checks.map(c => (c.ok ? "✅ " : "❌ ") + esc(c.text)).concat(r.rsi != null ? [`RSI ${r.rsi.toFixed(0)}`] : []);
 }
 function swingCard(r, res){
-  const exitTxt = `익절가 없음 — <b>최고가 대비 -15%</b>까지 내려오거나 <b>20일째</b> 마감이면 정리 (승률형: +8% 가면 손절선을 산 가격으로) · 정리할 때가 되면 위 <b>내 스윙 보유</b>에서 ⚠️로 알려줘요`;
+  const exitTxt = `익절가 없음 — 산 뒤 <b>${num(r.limit * 1.08)}</b>원(+8%)을 넘으면 손절선을 <b>산 가격</b>으로 올려요 · <b>최고가 대비 -15%</b>까지 내려오거나 <b>20일째</b> 마감이면 정리 · 정리할 때가 되면 위 <b>내 스윙 보유</b>에서 ⚠️로 알려줘요`;
   const left = r.daysLeft === 2 ? `신호일 ${esc(r.signalTime)} 마감 → <b>오늘·내일</b> 지정가 유지` : `신호일 ${esc(r.signalTime)} 마감 → <b>오늘까지만</b> 지정가 유지${r.filledYesterday ? " (어제 이미 진입가까지 내려왔었어요)" : ""}`;
   const nowTxt = r.now ? ` · 지금가 <b>${num(r.now)}</b>원 ${r.now <= r.limit ? "(진입가 이하 ✅)" : `(진입가보다 ${pct((r.now / r.limit - 1) * 100, 1)} — 내려오면 체결)`}` : "";
   return `<div class="card"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${left}</small></div><span class="pill p-상승">스윙 신호</span></div>
@@ -392,7 +392,7 @@ function renderHold(){
       <button type="button" class="btn2" data-swdel="${esc(t.id)}" style="width:100%">${done ? "정리했어요 (목록에서 빼기)" : "목록에서 빼기"}</button></div>`;
   };
   box.innerHTML = `<div class="card"><b>내 스윙 보유 (${a.length})</b><p class="note" style="margin:6px 0 0">실제로 산 스윙 코인이에요. 탭을 열 때마다 일봉으로 확인해서, 정리선에 걸리면 <b>⚠️ 지금 정리하세요</b>로 알려줘요.</p>
-    <div class="tabs" style="margin:8px 0 0"><button data-swmode="base" aria-pressed="${mode === "base"}">기본형</button><button data-swmode="be" aria-pressed="${mode === "be"}">승률형 (+8% 본절)</button></div>
+    <div class="tabs" style="margin:8px 0 0"><button data-swmode="be" aria-pressed="${mode === "be"}">⭐ 승률형 (최종)</button><button data-swmode="base" aria-pressed="${mode === "base"}">기본형</button></div>
     ${a.length ? `<button type="button" class="btn2" id="swCheck" style="width:100%">지금 상태 확인</button><div class="msg" id="swMsg"></div>` : `<p class="note">아직 없어요. 신호 카드에서 <b>✅ 실제로 샀어요</b>를 누르면 여기에 담겨요.</p>`}</div>` + a.map(card).join("");
 }
 async function holdCheck(){
@@ -798,7 +798,7 @@ const ACCS = [
   {key: "max", name: "수익최대", desc: "전부 50만 · 복리", base: 500000, big: 500000}];
 const SACCS = [
   {key: "swA", name: "스윙 기본형", desc: "한 번 50만 · 최고가 -15% 또는 20일째 정리 · 복리", base: 500000, big: 500000, be: 0},
-  {key: "swB", name: "스윙 승률형", desc: "한 번 50만 · 기본형 + 산 뒤 +8% 가면 손절선을 산 가격으로 · 복리", base: 500000, big: 500000, be: 8}];
+  {key: "swB", name: "⭐ 스윙 승률형", desc: "한 번 50만 · 기본형 + 산 뒤 +8% 가면 손절선을 산 가격으로 · 복리", base: 500000, big: 500000, be: 8}];
 const ALLACC = ACCS.concat(SACCS);
 const PC = "paper_cfg2";
 const pKey = acc => "paper_acc_" + acc;
