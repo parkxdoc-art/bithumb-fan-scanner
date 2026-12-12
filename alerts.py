@@ -154,10 +154,11 @@ def pump_alerts(st, now):
     for r in top[:res.get("params", {}).get("maxShow", 5)]:
         if not once(st, f"pump|{r['market']}|{now.strftime('%Y-%m-%d')}"):   # 같은 코인은 하루 한 번만
             continue
-        buy = r["close"] * 1.005
+        buf = res.get("buf", 0.5)
+        buy = r["close"] * (1 + buf / 100)
         msgs.append(
             f"🚀 <b>급등주 후보 · {coin(r)}</b> ({r['symbol']})\n"
-            f"· 진입가 <b>{n(buy)}</b>원 이하 (지정가, 3시간 유지)\n"
+            f"· 진입가 <b>{n(buy)}</b>원 이하 (지정가 = 종가 {buf:+g}%, 3시간 유지)\n"
             f"· 손절가 {n(buy * 0.95)}원 (-5%) · 익절가 {n(buy * 1.15)}원 (+15%)\n"
             f"· 12시간 안에 {n(buy * 1.03)}원(+3%) 못 넘으면 정리 · 3일 지나면 정리\n"
             f"거래대금 7일 평균의 {r.get('volRatio') or 0:.1f}배 · RSI {r.get('rsi') or 0:.0f} · 비트 24시간 {b24 or 0:+.1f}%")

@@ -94,9 +94,14 @@ def _upbit_page():
     h = h.replace("--g:#2f6b4f", "--g:#093687").replace("--gl:#eaf4ee", "--gl:#e8eef9")
     h = h.replace('content="#2f6b4f"', 'content="#093687"')
     h = h.replace("/static/icon-", "/static/upbit-icon-")
+    h = h.replace("<b>급등주 최종 규칙</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + 24h 거래대금 10억↑인 코인을 찾아요.",
+                  "<b>급등주 업비트 규칙</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + 24h 거래대금 10억↑ + <b>볼린저폭 12% 미만</b>인 코인을 "
+                  "<b>지정가 종가 -2%</b>(눌릴 때)로 사요. 업비트 1년: 172번 · 승률 42% · +92만 · 4구간 모두 플러스.", 1)
+    h = h.replace("지정가(신호봉 종가 +0.5%)", "지정가(신호봉 종가 -2%, 업비트 규칙)")
     note = ('<div class="card" style="border-color:#093687;background:#e8eef9"><b style="color:#093687">업비트 버전 (시험 중)</b>'
-            '<p class="note" style="margin:6px 0 0">규칙과 화면 속 백테스트 숫자는 <b>빗썸 데이터로 만든 것</b>이에요. '
-            '<b>백테</b> 탭에서 업비트 데이터로 다시 확인하기 전까지는 실제 매수 말고 <b>모의매수</b>로만 지켜봐요.</p></div>')
+            '<p class="note" style="margin:6px 0 0"><b>급등주</b>는 업비트 데이터로 다시 맞춘 규칙(종가 -2% 지정가 + 볼린저폭 12 미만)이에요. '
+            '<b>단타</b>는 빗썸 규칙 그대로 업비트에서도 통과했어요. <b>스윙</b>은 아직 업비트 확인 중이에요. '
+            '2~4주 동안은 실제 매수 말고 <b>모의매수</b>로만 지켜봐요.</p></div>')
     h = h.replace('<div class="seg" role="tablist">', note + '\n<div class="seg" role="tablist">', 1)
     return h
 

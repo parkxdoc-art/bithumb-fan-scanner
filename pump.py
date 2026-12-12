@@ -270,6 +270,9 @@ def study(body=None, progress=lambda d, t, m: None):
 
 # ───────── 급등주 검색 (실시간, 단타 검색과 따로) ─────────
 LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
+# 지정가 = 신호봉 종가 × (1 + LIVE_BUF%). 업비트 백테(2차)에서 '종가 -2% + 볼린저폭 12 미만'만 엄격 기준 통과
+LIVE_BUF = -2.0 if dt.scanner.UPBIT else 0.5
+UPBIT_BBW_MAX = 12
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
 LIVE_RULES = [
@@ -330,11 +333,13 @@ def live(body=None, progress=lambda d, t, m: None):
             warn.append("일봉 과열")
         if f["24h등락%"] >= 10:
             warn.append("24시간 +10%↑ 추격 주의")
+        if dt.scanner.UPBIT and f.get("볼린저폭%") is not None and f["볼린저폭%"] >= UPBIT_BBW_MAX:
+            warn.append(f"볼린저폭 {f['볼린저폭%']:.0f}% (12↑ 너무 출렁임)")
         return dict(market=m, symbol=m[4:], name=names.get(m, m), time=cs[i]["t"], close=cl[i],
                     score=len(hits), core=core, hits=hits, warn=warn,
                     volRatio=f["24h거래대금/7일평균"], rsi=f["RSI"], trend=f["EMA20-50거리%"],
                     chg24=f["24h등락%"], chg7d=f["7일등락%"], dGap=f["일봉EMA20거리%"],
-                    toHigh20=f["20봉고점거리%"], value24h=val.get(m, 0))
+                    toHigh20=f["20봉고점거리%"], bbw=f.get("볼린저폭%"), value24h=val.get(m, 0))
 
     rows, done = [], 0
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -352,7 +357,7 @@ def live(body=None, progress=lambda d, t, m: None):
     b = btc_at(btc[-1]["ts"] + timedelta(hours=1)) if btc else None
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool),
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
-                rules=[n for n, _ in LIVE_RULES])
+                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF)
 
 
 # ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
@@ -408,7 +413,7 @@ UPBIT_VARIANTS = [
     ("업비트 2차: 3시간 +4% 미만 + 지정가 -2%", *_U, dict(_UC, fmax={"3시간 등락%": 4}, buf=-2)),
     ("업비트 2차: 3시간 +4% 미만 + 지정가 -1%", *_U, dict(_UC, fmax={"3시간 등락%": 4}, buf=-1)),
     ("업비트 2차: 3시간 +4% 미만 + 볼린저폭 12 미만", *_U, dict(_UC, fmax={"3시간 등락%": 4, "볼린저폭%": 12})),
-    ("업비트 2차: 지정가 -2% + 볼린저폭 12 미만", *_U, dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)),
+    ("업비트 최종: 지정가 종가 -2% + 볼린저폭 12 미만", *_U, dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)),
     ("업비트 2차: 3시간 4%↓ + 지정가 -2% + 볼린저폭 12↓", *_U, dict(_UC, fmax={"3시간 등락%": 4, "볼린저폭%": 12}, buf=-2)),
     ("업비트 2차: 3시간 4%↓ + 지정가 -2% + 24h변동폭 12↓", *_U, dict(_UC, fmax={"3시간 등락%": 4, "24h변동폭%": 12}, buf=-2)),
 ]
