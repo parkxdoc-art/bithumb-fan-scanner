@@ -759,10 +759,11 @@ def cap_open(trades, k, rank=None):
     rank = rank or {}
     out, opened = [], []
     for t in sorted(trades, key=lambda t: (t["entryTime"], -rank.get(t["market"], 0))):
-        opened = [x for x in opened if x > t["entryTime"]]
-        if len(opened) < k:
+        opened = [x for x in opened if x[0] > t["entryTime"]]
+        w = t.get("slots", 1)          # 금액 2배 매매는 자리 2개 차지
+        if sum(x[1] for x in opened) + w <= k:
             out.append(t)
-            opened.append(t["exitTime"])
+            opened.append((t["exitTime"], w))
     return out
 
 

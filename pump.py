@@ -406,16 +406,17 @@ BT_VARIANTS = [
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
 _U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
+_UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
 UPBIT_VARIANTS = [
-    ("최종 규칙: 빗썸 최종(손절필요 C) 그대로", *_U, dict(_UC)),
-    ("업비트 1차: 3시간 +4% 미만", *_U, dict(_UC, fmax={"3시간 등락%": 4})),
-    ("업비트 1차: 지정가 종가 -2%", *_U, dict(_UC, buf=-2)),
-    ("업비트 2차: 3시간 +4% 미만 + 지정가 -2%", *_U, dict(_UC, fmax={"3시간 등락%": 4}, buf=-2)),
-    ("업비트 2차: 3시간 +4% 미만 + 지정가 -1%", *_U, dict(_UC, fmax={"3시간 등락%": 4}, buf=-1)),
-    ("업비트 2차: 3시간 +4% 미만 + 볼린저폭 12 미만", *_U, dict(_UC, fmax={"3시간 등락%": 4, "볼린저폭%": 12})),
-    ("업비트 최종: 지정가 종가 -2% + 볼린저폭 12 미만", *_U, dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)),
-    ("업비트 2차: 3시간 4%↓ + 지정가 -2% + 볼린저폭 12↓", *_U, dict(_UC, fmax={"3시간 등락%": 4, "볼린저폭%": 12}, buf=-2)),
-    ("업비트 2차: 3시간 4%↓ + 지정가 -2% + 24h변동폭 12↓", *_U, dict(_UC, fmax={"3시간 등락%": 4, "24h변동폭%": 12}, buf=-2)),
+    ("업비트 최종: 지정가 종가 -2% + 볼린저폭 12 미만 (익절 +15%)", *_U, dict(_UF)),
+    ("수익 키우기: 익절 +20%", "core_btc24", 5, 20, 0, 72, 12, 3, True, dict(_UF)),
+    ("수익 키우기: 익절 +25%", "core_btc24", 5, 25, 0, 72, 12, 3, True, dict(_UF)),
+    ("수익 키우기: 익절 없이 최고가 -7% 내려오면 팔기", "core_btc24", 5, 0, 7, 72, 12, 3, True, dict(_UF)),
+    ("수익 키우기: 익절 없이 최고가 -10% 내려오면 팔기", "core_btc24", 5, 0, 10, 72, 12, 3, True, dict(_UF)),
+    ("수익 키우기: 익절 +25% + 최대 5일 보유", "core_btc24", 5, 25, 0, 120, 12, 3, True, dict(_UF)),
+    ("수익 키우기: 힘없어정리 12시간 → 24시간으로 여유", "core_btc24", 5, 15, 0, 72, 24, 3, True, dict(_UF)),
+    ("금액 키우기: RSI 70↑ 강한 신호는 100만 원", *_U, dict(_UF, bigRsi=70)),
+    ("금액 키우기: 거래대금 3배↑ 강한 신호는 100만 원", *_U, dict(_UF, bigVr=3)),
 ]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
@@ -623,11 +624,15 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 j = last
                 ex, why = cs[j]["c"] * (1 - slip), "시간청산"
             pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
-            won = p["invest"] * pct / 100
+            amt = p["invest"]
+            if (opt.get("bigRsi") and rs[i] is not None and rs[i] >= opt["bigRsi"]) or \
+               (opt.get("bigVr") and f["vr"] >= opt["bigVr"]):
+                amt *= 2      # 강한 신호면 금액 2배
+            won = amt * pct / 100
             trades.append(dict(market=m, name=name, signalTime=cs[i]["t"], entryTime=cs[k]["t"],
                                exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
                                why=why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,
-                               amount=p["invest"], volRatio=f["vr"], rsi=rs[i],
+                               amount=amt, slots=round(amt / p["invest"]), volRatio=f["vr"], rsi=rs[i],
                                late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100,
                                feat=f.get("feat")))
             free_at = j + p["cooldown"]
@@ -698,7 +703,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
                              # 가장 크게 번 5번을 빼도 남는 손익 (큰 급등 몇 번 덕분인지 확인)
                              noTop5=sum(sorted(t["won"] for t in ts)[:-5]) if len(ts) > 5 else 0,
                              # 실제 체결이 0.25%씩 더 나쁘게 됐다면 (사고팔 때 각각)
-                             stressWon=sum(t["won"] for t in ts) - len(ts) * p["invest"] * 0.005))
+                             stressWon=sum(t["won"] for t in ts) - sum(t.get("amount", p["invest"]) for t in ts) * 0.005))
         all_trades[vi] = ts
     # 앞·뒤 절반 모두 플러스인 것 중 '약한 쪽 절반'이 가장 큰 변형 (한쪽만 좋은 건 우연일 수 있어서)
     main = [i for i, v in enumerate(BT_VARIANTS) if not v[0].startswith("참고")]
