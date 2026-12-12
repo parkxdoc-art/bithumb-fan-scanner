@@ -14,6 +14,9 @@
   - 정해진 봉 수 안에 결판이 안 나면 그 봉 종가에 청산
   - 수수료(매수·매도 각각)와 슬리피지 반영
 """
+import json
+import os
+import threading
 import time
 from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -104,28 +107,81 @@ def _conv(x):
                 t=t, ts=datetime.fromisoformat(t[:19]))
 
 
+# ───────── 캔들 저장소: 한 번 받은 과거 봉은 서버 디스크에 두고, 다음엔 새 봉만 받음 ─────────
+_CDIR = os.environ.get("CANDLE_CACHE", "/tmp/candles")
+_KEYS = ("candle_date_time_kst", "opening_price", "high_price", "low_price", "trade_price", "candle_acc_trade_volume")
+_clocks, _clock_all = {}, threading.Lock()
+
+
+def _cpath(market, unit):
+    return os.path.join(_CDIR, f"{scanner.EXCHANGE}_{market}_{unit}.json")
+
+
+def _cload(market, unit):
+    try:
+        with open(_cpath(market, unit), encoding="utf-8") as f:
+            d = json.load(f)
+        return {r[0]: dict(zip(_KEYS, r)) for r in d["rows"]}, bool(d.get("start"))
+    except Exception:
+        return {}, False
+
+
+def _csave(market, unit, got, start):
+    try:
+        os.makedirs(_CDIR, exist_ok=True)
+        rows = [[x[k] for k in _KEYS] for _, x in sorted(got.items())]
+        tmp = _cpath(market, unit) + f".{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"rows": rows, "start": start}, f, separators=(",", ":"))
+        os.replace(tmp, _cpath(market, unit))
+    except Exception:
+        pass
+
+
+def _cached(market, unit, path, need):
+    """need개 이상 봉을 돌려줌. 저장된 봉이 있으면 최신 쪽만 받아 이어 붙이고,
+    모자랄 때만 과거 쪽을 더 받음. 마지막(진행 중) 봉은 항상 새로 받은 값으로 덮어씀."""
+    with _clock_all:
+        lk = _clocks.setdefault((market, unit), threading.Lock())
+    with lk:
+        got, start = _cload(market, unit)
+        top = max(got) if got else None
+        to, pages = None, 0
+        # 1) 최신 → 저장된 마지막 봉까지
+        while True:
+            q = {"market": market, "count": 200}
+            if to:
+                q["to"] = to
+            raw = _get(path, q)
+            pages += 1
+            if not raw:
+                break
+            for x in raw:
+                got[x["candle_date_time_kst"]] = {k: x[k] for k in _KEYS}
+            old = min(x["candle_date_time_kst"] for x in raw)
+            if len(raw) < 200:
+                start = True
+                break
+            if (top and old <= top) or len(got) >= need + 1 or pages > need // 200 + 3:
+                break
+            to = old[:19].replace("T", " ")
+        # 2) 모자라면 과거 쪽으로 더
+        while len(got) < need + 1 and not start and pages < need // 200 + 6:
+            to = min(got)[:19].replace("T", " ")
+            raw = _get(path, {"market": market, "count": 200, "to": to})
+            pages += 1
+            n0 = len(got)
+            for x in raw or []:
+                got.setdefault(x["candle_date_time_kst"], {k: x[k] for k in _KEYS})
+            if not raw or len(raw) < 200 or len(got) == n0:
+                start = True
+        _csave(market, unit, got, start)
+        return [got[k] for k in sorted(got)]
+
+
 def fetch(market, unit, bars):
     """분봉을 bars개까지 과거로 이어서 불러옴 (마감된 봉만, 오래된 것부터)"""
-    got, to = {}, None
-    for _ in range(bars // 200 + 3):
-        q = {"market": market, "count": 200}
-        if to:
-            q["to"] = to
-        raw = _get(f"/candles/minutes/{unit}", q)
-        if not raw:
-            break
-        new = 0
-        for x in raw:
-            k = x["candle_date_time_kst"]
-            if k not in got:
-                got[k] = x
-                new += 1
-        if new == 0 or len(got) >= bars + 1 or len(raw) < 200:
-            break
-        # 빗썸은 to를 한국 시간으로 읽음 (UTC로 보내면 9시간씩 빠짐)
-        old = min(raw, key=lambda x: x["candle_date_time_kst"])
-        to = old["candle_date_time_kst"][:19].replace("T", " ")
-    rows = [_conv(x) for x in sorted(got.values(), key=lambda x: x["candle_date_time_kst"])]
+    rows = [_conv(x) for x in _cached(market, unit, f"/candles/minutes/{unit}", bars)]
     return continuous(rows[:-1], unit)[-bars:]  # 진행 중인 마지막 봉 제외
 
 
@@ -244,25 +300,7 @@ def htf_lookup(cs, step, n=20):
 def fetch_days(market, count=200):
     """일봉을 count개까지 과거로 이어서 불러옴 (오래된 것부터). 진행 중인 오늘 봉은
     htf_lookup에서 '마감 시각' 기준으로 자연히 제외됨."""
-    got, to = {}, None
-    for _ in range(count // 200 + 3):
-        q = {"market": market, "count": 200}
-        if to:
-            q["to"] = to
-        raw = _get("/candles/days", q)
-        if not raw:
-            break
-        new = 0
-        for x in raw:
-            k = x["candle_date_time_kst"]
-            if k not in got:
-                got[k] = x
-                new += 1
-        if new == 0 or len(got) >= count or len(raw) < 200:
-            break
-        old = min(raw, key=lambda x: x["candle_date_time_kst"])
-        to = old["candle_date_time_kst"][:19].replace("T", " ")
-    return [_conv(x) for x in sorted(got.values(), key=lambda x: x["candle_date_time_kst"])][-count:]
+    return [_conv(x) for x in _cached(market, "D", "/candles/days", count)][-count:]
 
 
 def _up(look, t):
