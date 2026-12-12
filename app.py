@@ -93,6 +93,7 @@ def _upbit_page():
     h = h.replace("빗썸", "업비트").replace("빗각 스캐너", "업비트 빗각 스캐너").replace("업비트 업비트", "업비트")
     h = h.replace("--g:#2f6b4f", "--g:#093687").replace("--gl:#eaf4ee", "--gl:#e8eef9")
     h = h.replace('content="#2f6b4f"', 'content="#093687"')
+    h = h.replace("/static/icon-", "/static/upbit-icon-")
     note = ('<div class="card" style="border-color:#093687;background:#e8eef9"><b style="color:#093687">업비트 버전 (시험 중)</b>'
             '<p class="note" style="margin:6px 0 0">규칙과 화면 속 백테스트 숫자는 <b>빗썸 데이터로 만든 것</b>이에요. '
             '<b>백테</b> 탭에서 업비트 데이터로 다시 확인하기 전까지는 실제 매수 말고 <b>모의매수</b>로만 지켜봐요.</p></div>')
@@ -106,6 +107,8 @@ def static_file(name):
         with open(os.path.join(HERE, "static", name), encoding="utf-8") as f:
             m = json.load(f)
         m.update(name="업비트 빗각 스캐너", short_name="업비트스캐너", theme_color="#093687")
+        for ic in m.get("icons", []):
+            ic["src"] = ic["src"].replace("/static/icon-", "/static/upbit-icon-")
         return Response(json.dumps(m, ensure_ascii=False), mimetype="application/manifest+json")
     return send_from_directory(os.path.join(HERE, "static"), name)
 
