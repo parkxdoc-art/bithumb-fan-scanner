@@ -134,8 +134,9 @@ def _csave(market, unit, got, start):
         os.makedirs(_CDIR, exist_ok=True)
         rows = [[x[k] for k in _KEYS] for _, x in sorted(got.items())]
         tmp = _cpath(market, unit) + f".{threading.get_ident()}.tmp"
+        data = json.dumps({"rows": rows, "start": start}, separators=(",", ":"))   # dumps(C 인코더)가 dump보다 훨씬 빠름
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"rows": rows, "start": start}, f, separators=(",", ":"))
+            f.write(data)
         os.replace(tmp, _cpath(market, unit))
     except Exception:
         pass
@@ -148,6 +149,7 @@ def _cached(market, unit, path, need):
         lk = _clocks.setdefault((market, unit), threading.Lock())
     with lk:
         got, start = _cload(market, unit)
+        n0, start0 = len(got), start
         top = max(got) if got else None
         to, pages = None, 0
         # 1) 최신 → 저장된 마지막 봉까지
@@ -178,7 +180,8 @@ def _cached(market, unit, path, need):
                 got.setdefault(x["candle_date_time_kst"], {k: x[k] for k in _KEYS})
             if not raw or len(raw) < 200 or len(got) == n0:
                 start = True
-        _csave(market, unit, got, start)
+        if len(got) - n0 >= 3 or start != start0:     # 새로 마감된 봉이 몇 개 쌓였을 때만 저장 (매번 쓰면 느림)
+            _csave(market, unit, got, start)
         return [got[k] for k in sorted(got)]
 
 
@@ -336,6 +339,22 @@ def _mid_ok(p, btc_gap, da):
         return False
     g = btc_gap(da)
     return g is not None and g[1] >= p["midBtc"]
+
+
+TIME_KEYS = {"hourFrom", "hourTo", "weekendOff", "skipFrom", "skipTo", "midBtc"}
+_OPEN = dict(hourFrom=0, hourTo=24, weekendOff=False, skipFrom=0, skipTo=0, midBtc=0.0)
+
+
+def _time_ok(p, da, btc_gap):
+    """signals 안의 매수 시간 조건과 똑같은 판정 (시간만 다른 실험은 신호를 한 번만 계산하고 이걸로 거름)"""
+    return not ((p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"])
+                or (p.get("skipFrom", 0) < p.get("skipTo", 0) and p["skipFrom"] <= da.hour < p["skipTo"]
+                    and not _mid_ok(p, btc_gap, da)))
+
+
+def _time_filter(raw, cs, p, btc_gap):
+    step = timedelta(minutes=p["tf"])
+    return [k if k and _time_ok(p, cs[i]["ts"] + step, btc_gap) else None for i, k in enumerate(raw)]
 
 
 def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, cache=None):
@@ -859,7 +878,14 @@ def backtest(body=None, progress=lambda d, t, m: None):
         except Exception:
             d_at = lambda t: None
         cache = {}
-        sig, ind = signals(cs, p, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
+        fast = not p["useMomo"]     # 급등추종이 꺼져 있으면 시간 조건은 신호 계산 뒤에 걸러도 결과가 같음
+        if fast:
+            raw, ind = signals(cs, {**p, **_OPEN}, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
+            for k in range(min(warm, len(raw))):
+                raw[k] = None
+            sig = _time_filter(raw, cs, p, btc_h1)
+        else:
+            sig, ind = signals(cs, p, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
         for k in range(min(warm, len(sig))):
             sig[k] = None           # 지표가 자리 잡기 전 구간은 매매 안 함
         def gap_at(i):
@@ -871,7 +897,9 @@ def backtest(body=None, progress=lambda d, t, m: None):
         for vn, ov in EXIT_VARIANTS:
             pv = {**p, **ov}
             vs = sig
-            if any(k in ov for k in SIGNAL_KEYS):
+            if fast and set(ov) & set(SIGNAL_KEYS) and set(ov) & set(SIGNAL_KEYS) <= TIME_KEYS and not pv["useMomo"]:
+                vs = _time_filter(raw, cs, pv, btc_h1)          # 시간만 다른 실험: 신호 다시 계산 안 함
+            elif any(k in ov for k in SIGNAL_KEYS):
                 vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
                 for k in range(min(warm, len(vs))):
                     vs[k] = None
