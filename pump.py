@@ -274,7 +274,7 @@ LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 LIVE_BUF = -2.0 if dt.scanner.UPBIT else 0.5
 UPBIT_BBW_MAX = 12
 # 업비트 3차: RSI 70↑ 강한 신호는 금액 2배일 때만 엄격 기준 통과 + 효율(번 돈 ÷ 최대 손실)도 가장 좋음
-LIVE_BIG_RSI = None   # 금액 2배는 실력 개선이 아니라서 보류 (참고용 백테만 남김)
+LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None   # 업비트: RSI 70↑ 강한 신호는 100만 원 (모의매수로 지켜보는 중)
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
 LIVE_RULES = [
