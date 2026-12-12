@@ -274,7 +274,7 @@ LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 LIVE_BUF = -2.0 if dt.scanner.UPBIT else 0.5
 UPBIT_BBW_MAX = 12
 # 업비트 3차: RSI 70↑ 강한 신호는 금액 2배일 때만 엄격 기준 통과 + 효율(번 돈 ÷ 최대 손실)도 가장 좋음
-LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None
+LIVE_BIG_RSI = None   # 금액 2배는 실력 개선이 아니라서 보류 (참고용 백테만 남김)
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
 LIVE_RULES = [
@@ -411,14 +411,13 @@ _U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
 _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
 UPBIT_VARIANTS = [
     ("업비트 최종: 지정가 종가 -2% + 볼린저폭 12 미만 (익절 +15%)", *_U, dict(_UF)),
-    ("수익 키우기: 익절 +20%", "core_btc24", 5, 20, 0, 72, 12, 3, True, dict(_UF)),
-    ("수익 키우기: 익절 +25%", "core_btc24", 5, 25, 0, 72, 12, 3, True, dict(_UF)),
-    ("수익 키우기: 익절 없이 최고가 -7% 내려오면 팔기", "core_btc24", 5, 0, 7, 72, 12, 3, True, dict(_UF)),
-    ("수익 키우기: 익절 없이 최고가 -10% 내려오면 팔기", "core_btc24", 5, 0, 10, 72, 12, 3, True, dict(_UF)),
-    ("수익 키우기: 익절 +25% + 최대 5일 보유", "core_btc24", 5, 25, 0, 120, 12, 3, True, dict(_UF)),
-    ("수익 키우기: 힘없어정리 12시간 → 24시간으로 여유", "core_btc24", 5, 15, 0, 72, 24, 3, True, dict(_UF)),
-    ("⭐ 업비트 최종 금액: RSI 70↑ 강한 신호는 100만 원", *_U, dict(_UF, bigRsi=70)),
-    ("금액 키우기: 거래대금 3배↑ 강한 신호는 100만 원", *_U, dict(_UF, bigVr=3)),
+    ("승률 올리기: +3% 오르면 손절가를 매수가로 (본절)", *_U, dict(_UF, be=3)),
+    ("승률 올리기: +5% 오르면 본절", *_U, dict(_UF, be=5)),
+    ("승률 올리기: +8% 오르면 본절", *_U, dict(_UF, be=8)),
+    ("승률 올리기: 익절 +10%", "core_btc24", 5, 10, 0, 72, 12, 3, True, dict(_UF)),
+    ("승률 올리기: 익절 +12%", "core_btc24", 5, 12, 0, 72, 12, 3, True, dict(_UF)),
+    ("승률 올리기: +5% 본절 + 익절 +12%", "core_btc24", 5, 12, 0, 72, 12, 3, True, dict(_UF, be=5)),
+    ("참고: RSI 70↑ 강한 신호는 100만 원 (금액만 키운 것)", *_U, dict(_UF, bigRsi=70)),
 ]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
@@ -592,10 +591,11 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             for j in range(k, last + 1):
                 b = cs[j]
                 tr = peak * (1 - trail_p / 100) if trail_p else 0
-                line = max(stop, tr)
+                bel = entry * 1.001 if opt.get("be") and peak >= entry * (1 + opt["be"] / 100) else 0   # 본절 잠금
+                line = max(stop, tr, bel)
                 if b["l"] <= line:
                     ex = min(b["o"], line) if j > k else line
-                    why = "손절" if line == stop else "추적매도"
+                    why = "손절" if line == stop else "본절" if line == bel else "추적매도"
                     ex *= (1 - slip)
                     break
                 if tgt and b["h"] >= tgt:
