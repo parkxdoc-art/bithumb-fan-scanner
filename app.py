@@ -191,15 +191,33 @@ def settings_line(p, coins=None, data_from=None):
             f" · 실제 검사 코인 {coins}개 · 매매 가능 시작 {data_from}"]
 
 
-def _csv(header, rows, name, top=None):
+def _csv(header, rows, name, top=None, pre=None):
     buf = io.StringIO()
     w = csv.writer(buf)
     if top:
         w.writerow(top)
+    if pre:                      # 앞에 붙이는 요약 표 (예: 단타 실험 비교)
+        w.writerows(pre)
+        w.writerow([])
     w.writerow(header)
     w.writerows(rows)
     return Response("﻿" + buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+CMP_HEAD = ["실험(청산 방식)", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
+            "앞쪽 절반(원)", "뒤쪽 절반(원)", "큰 수익 5번 빼면(원)", "체결 0.25% 더 나쁘면(원)",
+            "1구간 3달(원)", "2구간 3달(원)", "3구간 3달(원)", "4구간 3달(원)"]
+
+
+def _cmp_rows(res):
+    v = res.get("exitCompare") or []
+    if not v:
+        return None
+    return [CMP_HEAD] + [[x["name"], x["trades"], round(x["winRate"], 1), round(x["totalWon"]), round(x["maxDDWon"]),
+                          _r(x["pfWon"]), round(x["firstWon"]), round(x["secondWon"]),
+                          round(x.get("noTop5", 0)), round(x.get("stressWon", 0))] + list(x.get("quarters", []))
+                         for x in v]
 
 
 def _r(v, n=2):
@@ -383,7 +401,7 @@ def csv_out(kind):
                       t.get("weekday", ""), t.get("alertHour", ""), _r(t.get("rsBtc")), _r(t.get("breadth"), 1),
                       _r(t.get("bbWidth")), _r(t.get("toHigh20")), _r(t.get("volTrend"))]
                      for t in res.get("trades", [])], "backtest_trades.csv",
-                    settings_line(res.get("params"), res.get("coins"), res.get("dataFrom")))
+                    settings_line(res.get("params"), res.get("coins"), res.get("dataFrom")), pre=_cmp_rows(res))
     return jsonify(ok=False), 404
 
 
