@@ -1,0 +1,45 @@
+name: 텔레그램 신호 알림
+
+on:
+  schedule:
+    - cron: "3 * * * *"      # 매시 3분 (GitHub 사정으로 5~15분 늦을 수 있음)
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "테스트 메시지도 보내기"
+        type: boolean
+        default: true
+
+concurrency:
+  group: alerts
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 보낸 기록 불러오기
+        uses: actions/cache/restore@v4
+        with:
+          path: alerts_state.json
+          key: alerts-state-${{ github.run_id }}
+          restore-keys: alerts-state-
+      - name: 신호 확인하고 보내기
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
+        run: python alerts.py
+      - name: 보낸 기록 저장
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: alerts_state.json
+          key: alerts-state-${{ github.run_id }}

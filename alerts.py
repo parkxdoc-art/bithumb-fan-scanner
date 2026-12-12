@@ -1,0 +1,202 @@
+"""텔레그램 신호 알림 — GitHub Actions가 매시 정각 직후에 실행
+
+- 단타·급등주: 방금 마감된 1시간봉 기준 신호를 스캐너와 똑같은 규칙으로 찾아서 보냄
+- 스윙: 새 일봉이 마감된 뒤 첫 실행에서 신호를 보냄 (같은 신호는 한 번만)
+- 비트코인 24시간 -2% 이하로 처음 내려가면 "급등주 정리" 경고를 한 번 보냄
+- 보낸 기록은 alerts_state.json (GitHub Actions 캐시)에 남겨서 같은 알림을 두 번 안 보냄
+
+환경 변수: TELEGRAM_TOKEN (필수), TELEGRAM_CHAT_ID (없으면 봇에 말 건 채팅을 찾아서 알려줌)
+"""
+import json
+import os
+import sys
+import traceback
+from datetime import datetime
+
+import requests
+
+import daytrade as dt
+import pump
+import swing
+from scanner import KST
+
+STATE = "alerts_state.json"
+TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
+CHAT = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+APP = "https://bithumb-fan-scanner.onrender.com"
+
+
+def tg(method, **data):
+    r = requests.post(f"https://api.telegram.org/bot{TOKEN}/{method}", data=data, timeout=20)
+    return r.json()
+
+
+def send(text, chat=None):
+    out = tg("sendMessage", chat_id=chat or CHAT, text=text, parse_mode="HTML", disable_web_page_preview="true")
+    if not out.get("ok"):
+        print("텔레그램 전송 실패:", out)
+    return out
+
+
+def n(v):
+    if v is None:
+        return "-"
+    v = float(v)
+    if v >= 100:
+        return f"{v:,.0f}"
+    if v >= 1:
+        return f"{v:,.2f}".rstrip("0").rstrip(".")
+    return f"{v:.6g}"
+
+
+def pct(a, b):
+    return f"{(a / b - 1) * 100:+.1f}%"
+
+
+def load():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save(st):
+    sent = st.get("sent", {})
+    if len(sent) > 400:   # 오래된 기록 정리
+        st["sent"] = dict(sorted(sent.items(), key=lambda kv: kv[1])[-300:])
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False)
+
+
+def once(st, key):
+    sent = st.setdefault("sent", {})
+    if key in sent:
+        return False
+    sent[key] = datetime.now(KST).strftime("%Y-%m-%d %H:%M")
+    return True
+
+
+def find_chat():
+    """TELEGRAM_CHAT_ID가 없을 때: 봇에게 말을 건 채팅을 찾아서 그 채팅에 ID를 알려줌"""
+    ups = tg("getUpdates").get("result", [])
+    chats = [u.get("message", {}).get("chat", {}).get("id") for u in ups if u.get("message")]
+    chats = [c for c in chats if c]
+    if not chats:
+        print("봇에게 먼저 아무 메시지나 보내주세요 (예: 안녕). 그다음 다시 실행하면 채팅 ID를 알려줘요.")
+        return
+    cid = chats[-1]
+    send(f"✅ 연결됐어요!\n\n채팅 ID: <code>{cid}</code>\n\n이 숫자를 GitHub Secrets에 <b>TELEGRAM_CHAT_ID</b> 이름으로 저장하면 알림이 시작돼요.", chat=cid)
+    print("채팅 ID:", cid)
+
+
+# ───────────── 단타 ─────────────
+def day_alerts(st, now):
+    if now.isoweekday() >= 6 or not (6 <= now.hour < 20):
+        return []
+    res = dt.scan({})
+    p = res.get("params") or {}
+    rr, buf, tb = p.get("rr", 1.5), p.get("limitBuffer", 0.5), p.get("triggerBars", 2)
+    msgs = []
+    for r in res.get("rows", []):
+        if not (r.get("status") and not r.get("momo") and r.get("stop") and r.get("signalTime")):
+            continue
+        if (r.get("barsAfter") or 0) > 1:      # 최근 마감 봉(1~2시간 안)에서 뜬 신호만 — 돌파 대기 시간 안
+            continue
+        if not once(st, f"day|{r['market']}|{r['signalTime']}"):
+            continue
+        trig = r["entry"]
+        lim = trig * (1 + buf / 100)
+        stop = r["stop"]
+        tgt = lim + (lim - stop) * rr
+        msgs.append(
+            f"⚡ <b>단타 신호 · {r['name']}</b> ({r['symbol']}) — {r['status']}\n"
+            f"신호봉 {str(r['signalTime'])[5:16].replace('T', ' ')}\n"
+            f"· 조건: {tb}시간 안에 고가 <b>{n(trig)}</b>원 돌파하면\n"
+            f"· 진입가 <b>{n(lim)}</b>원 이하 (지정가)\n"
+            f"· 손절가 {n(stop)}원 ({pct(stop, lim)})\n"
+            f"· 익절가 {n(tgt)}원 ({pct(tgt, lim)})\n"
+            f"비트 1시간 EMA20 대비 {res.get('btcGap', 0) or 0:+.1f}%")
+    return msgs
+
+
+# ───────────── 급등주 ─────────────
+def pump_alerts(st, now):
+    msgs = []
+    res = pump.live({})
+    b24 = res.get("btc24")
+    # 비트코인 급락 경고 (처음 -2% 아래로 내려갈 때 한 번)
+    bad = b24 is not None and b24 <= -2
+    if bad and not st.get("btcBad"):
+        msgs.append(f"🚨 <b>비트코인 24시간 {b24:+.1f}%</b> (−2% 이하)\n급등주로 산 코인이 있으면 지금 정리하세요. 급등주 신규 매수도 쉬어요.")
+    if not bad and st.get("btcBad"):
+        msgs.append(f"✅ 비트코인 24시간 {b24:+.1f}% — −2% 위로 회복했어요. 급등주 매수 다시 가능해요.")
+    st["btcBad"] = bad
+    if bad or now.isoweekday() >= 6 or not (6 <= now.hour < 12 or 15 <= now.hour < 23):
+        return msgs
+    top = [r for r in res.get("rows", []) if r.get("core") and not r.get("warn")]
+    top.sort(key=lambda r: -(r.get("volRatio") or 0))
+    for r in top[:res.get("params", {}).get("maxShow", 5)]:
+        if not once(st, f"pump|{r['market']}|{now.strftime('%Y-%m-%d')}"):   # 같은 코인은 하루 한 번만
+            continue
+        buy = r["close"] * 1.005
+        msgs.append(
+            f"🚀 <b>급등주 후보 · {r['name']}</b> ({r['symbol']})\n"
+            f"· 진입가 <b>{n(buy)}</b>원 이하 (지정가, 3시간 유지)\n"
+            f"· 손절가 {n(buy * 0.95)}원 (-5%) · 익절가 {n(buy * 1.15)}원 (+15%)\n"
+            f"· 12시간 안에 {n(buy * 1.03)}원(+3%) 못 넘으면 정리 · 3일 지나면 정리\n"
+            f"거래대금 7일 평균의 {r.get('volRatio') or 0:.1f}배 · RSI {r.get('rsi') or 0:.0f} · 비트 24시간 {b24 or 0:+.1f}%")
+    return msgs
+
+
+# ───────────── 스윙 ─────────────
+def swing_alerts(st, now):
+    res = swing.live(swing.live_params({}))
+    key = f"swingday|{res.get('lastClosed')}"
+    first = once(st, key)          # 새 일봉 마감 뒤 첫 실행
+    msgs = []
+    if not res.get("btcOk"):
+        if first:
+            print(f"스윙: 비트코인 50일선 대비 {res.get('btcGap')} → 쉬는 날")
+        return msgs
+    for r in res.get("rows", []):
+        if not r.get("ok") or not once(st, f"swing|{r['market']}|{r['signalTime']}"):
+            continue
+        msgs.append(
+            f"📈 <b>스윙 신호 · {r['name']}</b> ({r['symbol']}) — 신호일 {r['signalTime']}\n"
+            f"· 진입가 <b>{n(r['limit'])}</b>원 이하 (지정가, {'오늘·내일' if r['daysLeft'] == 2 else '오늘까지'})\n"
+            f"· 손절가 {n(r['stop'])}원 ({pct(r['stop'], r['limit'])})\n"
+            f"· 익절가 없음 — 산 뒤 {n(r['limit'] * 1.08)}원(+8%) 넘으면 손절선을 산 가격으로, 최고가 -15% 또는 20일째 정리\n"
+            f"거래량 {r['volRatio']:.1f}배 · 20일선 {r['gap20']:+.1f}% · 7일 {r['chg7']:+.1f}%\n"
+            f"산 뒤 스캐너 스윙 탭에서 <b>✅ 실제로 샀어요</b>를 눌러 두세요 (정리 알림)")
+    return msgs
+
+
+def main():
+    if not TOKEN:
+        print("TELEGRAM_TOKEN이 없어요. GitHub Secrets에 저장해 주세요.")
+        sys.exit(1)
+    if not CHAT:
+        find_chat()
+        return
+    now = datetime.now(KST).replace(tzinfo=None)
+    st = load()
+    test = os.environ.get("ALERT_TEST") == "1"
+    msgs, errs = [], []
+    for name, fn in (("급등주", pump_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
+        try:
+            msgs += fn(st, now)
+        except Exception as e:
+            traceback.print_exc()
+            errs.append(f"{name}: {str(e)[:80]}")
+    save(st)
+    for m in msgs:
+        send(m + f"\n\n<a href=\"{APP}\">스캐너 열기</a>")
+    if test:
+        send(f"🔔 알림 테스트 ({now:%m-%d %H:%M})\n새 신호 {len(msgs)}개를 보냈어요."
+             + ("\n⚠️ 오류: " + " / ".join(errs) if errs else "\n검색 모두 정상이에요."))
+    print(f"{now:%Y-%m-%d %H:%M} 신호 {len(msgs)}개 전송, 오류 {len(errs)}개")
+
+
+if __name__ == "__main__":
+    main()
