@@ -332,7 +332,9 @@ def csv_out(kind):
     if kind == "btexits":
         res = (JOBS.get("bt") or {}).get("result") or {}
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]),
-                 _r(v["pfWon"]), round(v["firstWon"]), round(v["secondWon"])] for v in res.get("exitCompare", [])]
+                 _r(v["pfWon"]), round(v["firstWon"]), round(v["secondWon"]),
+                 round(v.get("noTop5", 0)), round(v.get("stressWon", 0))] + list(v.get("quarters", []))
+                for v in res.get("exitCompare", [])]
         top = settings_line(res.get("params"), res.get("coins"), res.get("dataFrom"))
         rows.append([])
         rows.append(["시간대·요일 (시간·요일·비트강도 제한 없이 돌린 결과)", "매매", "10만원당 평균(원)", "총 손익(원)",
@@ -340,7 +342,8 @@ def csv_out(kind):
         for v in res.get("hourTable", []) + res.get("dayTable", []):
             rows.append([v["label"], v["trades"], _r(v["per100k"], 0), round(v["won"]), _r(v["btcAvg"], 3), _r(v["btcUp"], 1)])
         return _csv(["청산 방식", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
-                     "앞쪽 절반(원)", "뒤쪽 절반(원)"], rows, "exit_compare.csv", top)
+                     "앞쪽 절반(원)", "뒤쪽 절반(원)", "큰 수익 5번 빼면(원)", "체결 0.25% 더 나쁘면(원)",
+                     "1구간 3달(원)", "2구간 3달(원)", "3구간 3달(원)", "4구간 3달(원)"], rows, "exit_compare.csv", top)
     job = JOBS.get(kind) or {}
     res = job.get("result") or {}
     if not res:

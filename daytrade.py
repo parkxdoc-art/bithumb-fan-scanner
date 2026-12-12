@@ -87,6 +87,7 @@ DEFAULTS = dict(
     hourFrom=6,       # 매수 알림 시각(신호봉 마감) 시작 - 이 시각부터
     hourTo=19,        # 이 시각 전까지 (6~19 = 아침 6시 ~ 저녁 6시 59분 알림). 저녁 7~11시 알림은 10만 원당 평균 손실이라 뺌
     weekendOff=True,  # True: 토·일 매수 안 함
+    skipFrom=0, skipTo=0,   # 이 시각 사이 알림은 안 삼 (같으면 끔). 업비트 실험: 낮 12~16시
     flatHour=0,       # 이 시각이 되면 들고 있는 코인을 정리 (0이면 끔, 23이면 밤 11시에 정리)
 )
 
@@ -379,7 +380,8 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
             kind = None
         if kind:
             da = cs[i]["ts"] + timedelta(minutes=p["tf"])     # 신호봉 마감 = 매수 알림 시각
-            if (p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"]):
+            if (p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"]) \
+                    or (p.get("skipFrom", 0) < p.get("skipTo", 0) and p["skipFrom"] <= da.hour < p["skipTo"]):
                 kind = None
         if kind and p["maxDGap"] > 0 and coin_d is not None:
             g = coin_d(done_at)
@@ -699,7 +701,22 @@ EXIT_VARIANTS = [
     ("지금 설정 + 코인 거래대금 1.3배↑ (더 엄격)", dict(minVolRatio=1.3)),
     ("참고: 비트 강도 끔", dict(minBtcGap=0.0)),
 ]
-SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening")
+# 업비트 전용 실험 (업비트 1년 매매기록: 비트 1시간 강도 1.3% 미만·낮 12~16시 알림이 앞·뒤 모두 손해,
+#  익절 뒤에도 더 오른 매매가 많음)
+UPBIT_DAY_VARIANTS = [
+    ("업비트: 비트 강도 1.3%↑", dict(minBtcGap=1.3)),
+    ("업비트: 비트 강도 1.5%↑", dict(minBtcGap=1.5)),
+    ("업비트: 낮 12~16시 알림은 안 삼", dict(skipFrom=12, skipTo=16)),
+    ("업비트: 비트 강도 1.3%↑ + 12~16시 뺌", dict(minBtcGap=1.3, skipFrom=12, skipTo=16)),
+    ("업비트: 손익비 2.0 (목표 더 멀리)", dict(rr=2.0)),
+    ("업비트: 최대 보유 24봉 (6시간 → 24시간)", dict(maxBars=24)),
+    ("업비트: 비트 1.3%↑ + 12~16시 뺌 + 손익비 2.0", dict(minBtcGap=1.3, skipFrom=12, skipTo=16, rr=2.0)),
+    ("업비트: 저녁 7~11시도 삼 + 12~16시 뺌", dict(hourTo=23, skipFrom=12, skipTo=16)),
+    ("참고: 비트 강도 끔", dict(minBtcGap=0.0)),
+]
+if scanner.UPBIT:
+    EXIT_VARIANTS = UPBIT_DAY_VARIANTS
+SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening", "skipFrom", "skipTo")
 
 
 def size_trade(t, gap, p):
@@ -882,12 +899,22 @@ def backtest(body=None, progress=lambda d, t, m: None):
     trades.sort(key=lambda t: t["entryTime"], reverse=True)
     mid = sorted(t["entryTime"] for t in trades)[len(trades) // 2] if trades else ""
 
+    q_end = datetime.utcnow() + timedelta(hours=9)
+    q_start = q_end - timedelta(days=p["days"])
+    q_edges = [(q_start + timedelta(days=p["days"] * k / 4)).strftime("%Y-%m-%dT%H:%M:%S") for k in range(5)]
+    q_edges[0], q_edges[-1] = "0", "9999"
+
     def vrow(vn, ts):
         sm = summarize(ts)
+        ws = sorted(t["won"] for t in ts)
         return dict(name=vn, trades=sm.get("trades", 0), winRate=sm.get("winRate", 0),
                     totalWon=sm.get("totalWon", 0), maxDDWon=sm.get("maxDDWon", 0), pfWon=sm.get("pfWon"),
                     firstWon=sum(t["won"] for t in ts if t["entryTime"] < mid),
-                    secondWon=sum(t["won"] for t in ts if t["entryTime"] >= mid))
+                    secondWon=sum(t["won"] for t in ts if t["entryTime"] >= mid),
+                    # 엄격 확인: 3달씩 4구간 · 큰 수익 5번 빼기 · 체결 0.25%씩 더 나쁘면
+                    quarters=[round(sum(t["won"] for t in ts if a <= t["entryTime"] < b)) for a, b in zip(q_edges, q_edges[1:])],
+                    noTop5=sum(ws[:-5]) if len(ws) > 5 else 0,
+                    stressWon=sum(ws) - sum(t.get("amount", p["invest"]) for t in ts) * 0.005)
     exit_cmp = [vrow("지금 설정", trades)] + [vrow(vn, var.get(vn, [])) for vn, _ in EXIT_VARIANTS]
     man = lambda w: f"{w / 10000:,.0f}만"
     if p["capital"]:
