@@ -38,6 +38,12 @@ def send(text, chat=None):
     return out
 
 
+def coin(r):
+    """코인 이름을 빗썸 거래 화면 링크로"""
+    sym = r.get("symbol") or str(r.get("market", "")).replace("KRW-", "")
+    return f'<a href="https://www.bithumb.com/react/trade/order/{sym}-KRW">{r["name"]}</a>'
+
+
 def n(v):
     if v is None:
         return "-"
@@ -117,7 +123,7 @@ def day_alerts(st, now):
         stop = r["stop"]
         tgt = lim + (lim - stop) * rr
         msgs.append(
-            f"⚡ <b>단타 신호 · {r['name']}</b> ({r['symbol']}) — {r['status']}\n"
+            f"⚡ <b>단타 신호 · {coin(r)}</b> ({r['symbol']}) — {r['status']}\n"
             f"신호봉 {str(r['signalTime'])[5:16].replace('T', ' ')}\n"
             f"· 조건: {tb}시간 안에 고가 <b>{n(trig)}</b>원 돌파하면\n"
             f"· 진입가 <b>{n(lim)}</b>원 이하 (지정가)\n"
@@ -148,7 +154,7 @@ def pump_alerts(st, now):
             continue
         buy = r["close"] * 1.005
         msgs.append(
-            f"🚀 <b>급등주 후보 · {r['name']}</b> ({r['symbol']})\n"
+            f"🚀 <b>급등주 후보 · {coin(r)}</b> ({r['symbol']})\n"
             f"· 진입가 <b>{n(buy)}</b>원 이하 (지정가, 3시간 유지)\n"
             f"· 손절가 {n(buy * 0.95)}원 (-5%) · 익절가 {n(buy * 1.15)}원 (+15%)\n"
             f"· 12시간 안에 {n(buy * 1.03)}원(+3%) 못 넘으면 정리 · 3일 지나면 정리\n"
@@ -170,7 +176,7 @@ def swing_alerts(st, now):
         if not r.get("ok") or not once(st, f"swing|{r['market']}|{r['signalTime']}"):
             continue
         msgs.append(
-            f"📈 <b>스윙 신호 · {r['name']}</b> ({r['symbol']}) — 신호일 {r['signalTime']}\n"
+            f"📈 <b>스윙 신호 · {coin(r)}</b> ({r['symbol']}) — 신호일 {r['signalTime']}\n"
             f"· 진입가 <b>{n(r['limit'])}</b>원 이하 (지정가, {'오늘·내일' if r['daysLeft'] == 2 else '오늘까지'})\n"
             f"· 손절가 {n(r['stop'])}원 ({pct(r['stop'], r['limit'])})\n"
             f"· 익절가 없음 — 산 뒤 {n(r['limit'] * 1.08)}원(+8%) 넘으면 손절선을 산 가격으로, 최고가 -15% 또는 20일째 정리\n"

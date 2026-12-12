@@ -347,6 +347,12 @@ function tabs(k, groups){
   return `<div class="tabs">${groups.map(([g, n]) => `<button data-v="${esc(g)}" aria-pressed="${g === view[k]}">${esc(g)}${n != null ? " " + n : ""}</button>`).join("")}</div>`;
 }
 
+// ── 빗썸 바로가기: 코인 이름 → 빗썸 거래 화면 / 📲 버튼 → 빗썸 앱 열기(심볼은 복사) ──
+const bUrl = sym => `https://www.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || "").replace(/^KRW-/, ""))}-KRW`;
+const bApp = sym => `intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.btckorea.bithumb;S.browser_fallback_url=${encodeURIComponent(bUrl(sym))};end`;
+const bName = (name, sym) => `<a href="${bUrl(sym)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><b>${esc(name)}</b> <small style="color:var(--blue)">↗</small></a> <a href="${bApp(sym)}" data-bcopy="${esc(String(sym || "").replace(/^KRW-/, ""))}" class="pill" style="background:#fff3e0;color:#e65100;text-decoration:none;font-size:12px;padding:2px 8px">📲 빗썸</a>`;
+document.addEventListener("click", e => { const a = e.target.closest("[data-bcopy]"); if (!a) return; try { navigator.clipboard && navigator.clipboard.writeText(a.dataset.bcopy); } catch(_) {} });
+
 // ── 스윙 ──
 const SWH = "swing_hold";
 const swLoad = () => { try { return JSON.parse(localStorage.getItem(SWH) || "[]"); } catch(e) { return []; } };
@@ -359,7 +365,7 @@ function swingCard(r, res){
   const exitTxt = `익절가 없음 — 산 뒤 <b>${num(r.limit * 1.08)}</b>원(+8%)을 넘으면 손절선을 <b>산 가격</b>으로 올려요 · <b>최고가 대비 -15%</b>까지 내려오거나 <b>20일째</b> 마감이면 정리 · 정리할 때가 되면 위 <b>내 스윙 보유</b>에서 ⚠️로 알려줘요`;
   const left = r.daysLeft === 2 ? `신호일 ${esc(r.signalTime)} 마감 → <b>오늘·내일</b> 지정가 유지` : `신호일 ${esc(r.signalTime)} 마감 → <b>오늘까지만</b> 지정가 유지${r.filledYesterday ? " (어제 이미 진입가까지 내려왔었어요)" : ""}`;
   const nowTxt = r.now ? ` · 지금가 <b>${num(r.now)}</b>원 ${r.now <= r.limit ? "(진입가 이하 ✅)" : `(진입가보다 ${pct((r.now / r.limit - 1) * 100, 1)} — 내려오면 체결)`}` : "";
-  return `<div class="card"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${left}</small></div><span class="pill p-상승">스윙 신호</span></div>
+  return `<div class="card"><div class="row"><div>${bName(r.name, r.symbol)} <small>${esc(r.symbol)}</small><br><small>${left}</small></div><span class="pill p-상승">스윙 신호</span></div>
     <div class="kv" style="margin-top:8px;background:var(--bg);padding:8px 10px;border-radius:12px"><span>진입가</span><span><b>${num(r.limit)}</b>원 이하 (지정가)</span><span>손절가</span><span class="dn"><b>${num(r.stop)}</b>원 (${pct((r.stop / r.limit - 1) * 100, 1)})</span><span>익절가</span><span>없음 (정리선 따라가기)</span></div>
     <p class="note" style="margin:6px 0 0">${exitTxt}${nowTxt}</p>
     <p class="note" style="margin:8px 0 0"><b>신호 뜬 이유</b><br>${swingWhy(r).join("<br>")}</p>
@@ -386,7 +392,7 @@ function renderHold(){
   const card = t => {
     const done = t.status && t.status !== "보유중" && t.exit;
     const warn = done ? `<p style="margin:8px 0 0;color:var(--warn)"><b>⚠️ 지금 정리하세요 — ${esc(t.status)}</b><br><small>${esc(t.exitTime || "")} ${num(t.exit)}원에 정리 기준에 걸렸어요. 남은 수량을 파세요.</small></p>` : "";
-    return `<div class="card" style="${done ? "border-color:var(--warn);background:#fdf1f0" : t.near ? "border-color:var(--amber)" : ""}"><div class="row"><div><b>${esc(t.name)}</b> <small>${esc(t.symbol || "")}</small><br><small>산 날 ${esc(t.fillDate)} · 산 가격 ${num(t.fixedFill)}원</small></div><span class="pill ${done ? "p-손절" : "p-상승"}">${esc(done ? "정리하세요" : t.status || "확인 전")}</span></div>
+    return `<div class="card" style="${done ? "border-color:var(--warn);background:#fdf1f0" : t.near ? "border-color:var(--amber)" : ""}"><div class="row"><div>${bName(t.name, t.market)} <small>${esc(t.symbol || "")}</small><br><small>산 날 ${esc(t.fillDate)} · 산 가격 ${num(t.fixedFill)}원</small></div><span class="pill ${done ? "p-손절" : "p-상승"}">${esc(done ? "정리하세요" : t.status || "확인 전")}</span></div>
       ${t.last ? `<div class="kv"><span>지금가</span><span>${num(t.last)}</span>${t.pct != null ? `<span>${done ? "정리 기준 손익" : "평가"}</span><span class="${t.pct >= 0 ? "up" : "dn"}"><b>${pct(t.pct, 1)}</b>${t.amount ? " (" + won(t.won || 0) + ")" : ""}</span>` : ""}${t.line ? `<span>정리선</span><span class="dn"><b>${num(t.line)}</b>원</span>` : ""}${t.peakPct != null ? `<span>산 뒤 최고</span><span>${pct(t.peakPct, 1)}</span>` : ""}</div>` : ""}
       ${t.note && !done ? `<p class="note" style="margin:6px 0 0">${esc(t.note)}</p>` : ""}${warn}${t.error ? `<p class="note dn">${esc(t.error)}</p>` : ""}
       <button type="button" class="btn2" data-swdel="${esc(t.id)}" style="width:100%">${done ? "정리했어요 (목록에서 빼기)" : "목록에서 빼기"}</button></div>`;
@@ -460,7 +466,7 @@ function renderDay(res){
    <div class="card"><b>${esc(res.time)} 결과</b><div class="note">거래대금 상위 ${res.scanned}개 검사 · ${res.seconds}초${!res.btc1hUp && res.params.useBtc1h ? " · 비트코인 1시간봉 약세라 신호가 거의 안 나와요" : ""}</div>
    ${tabs("day", [["신호", sig.length], ["전체", rows.length]])}
    <a class="btn2" href="/api/csv/day">결과 CSV 저장</a></div>` +
-   (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div><b>${esc(r.name)}</b> <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
+   (sel.length ? sel.map(r => { const s = r.status || "관망"; return `<div class="card coin"><div class="row"><div>${bName(r.name, r.symbol)} <small>${esc(r.symbol)}</small><br><small>${r.signalTime ? "신호봉 " + esc(tm(r.signalTime)) : "마감봉 " + esc(tm(r.time))}</small></div><span class="pill p-${esc(s)}">${esc(s)}</span></div>
    <div class="kv"><span>종가</span><span>${num(r.close)}</span><span>VWAP</span><span>${num(r.vwap)} (${pct(r.vwapDist)})</span><span>거래량</span><span>${r.rvol ? r.rvol.toFixed(1) + "배" : "-"}</span><span>RSI</span><span>${r.rsi != null ? r.rsi.toFixed(0) : "-"}</span>
    ${r.amount ? `<span>매수 금액</span><span><b>${Math.round(r.amount).toLocaleString("ko-KR")}원</b></span>` : ""}${orderOf(r) ? "" : `<span>손절가</span><span class="dn">${num(r.stop)}</span><span>목표가 (${res.params.rr}R)</span><span class="up">${num(r.target)}</span>`}</div>
    <p class="note" style="margin:6px 0 0">${r.momo ? `급등 추종: 신호봉 고가 <b>${num(r.entry)}</b>를 뚫으면 <b>${num(r.entry * (1 + (res.params.limitBuffer || 0) / 100))}</b>에 지정가. 손절은 매수가 -${res.params.momoStop}%, 목표 없이 <b>최고가에서 ${r.momoTrail}% 내려오면</b> 팔아요.` : ""}${r.momo ? "" : r.breakEntry && r.status ? (r.limitEntry ? "" : `매수 기준: 신호봉 고가 <b>${num(r.entry)}</b> 돌파 시 (다음 ${res.params.triggerBars}봉 안)`) : "손절·목표는 종가에 샀다고 가정한 값이에요."}</p>${orderOf(r)}</div>`; }).join("") : `<div class="card empty">${view.day === "신호" ? "지금 조건에 맞는 신호가 없어요. 쉬는 것도 규칙이에요." : "결과가 없어요."}</div>`);
@@ -537,7 +543,7 @@ function renderPumpScan(res){
   const min = res.params.minScore || 0;
   const rows = (res.rows || []).filter(r => r.score >= min);
   const f1 = (v, d = 1) => v == null ? "-" : v.toFixed(d);
-  const card = r => `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(r.name)} <span class="note">${esc(r.symbol)}</span></b><span class="pill ${r.core ? "p-상승" : ""}">${r.core ? "핵심 조합" : ""} ${r.score}/5</span></div>
+  const card = r => `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><span>${bName(r.name, r.symbol)} <span class="note">${esc(r.symbol)}</span></span><span class="pill ${r.core ? "p-상승" : ""}">${r.core ? "핵심 조합" : ""} ${r.score}/5</span></div>
     <p class="note" style="margin:6px 0">${r.hits.map(h => "✅ " + esc(h)).join("<br>")}</p>
     ${r.warn.length ? `<p class="note dn" style="margin:6px 0">${r.warn.map(w => "⚠️ " + esc(w)).join("<br>")}</p>` : ""}
     <div class="note">거래대금 ${f1(r.volRatio)}배 · RSI ${f1(r.rsi, 0)} · 정배열 ${f1(r.trend)}% · 24h ${pct(r.chg24, 1)} · 7일 ${pct(r.chg7d, 1)} · 현재가 ${num(r.close)}</div></div>`;
@@ -913,7 +919,7 @@ function renderPaper(){
   const view = ALLACC.some(a => a.key === cfg.view) ? cfg.view : "stable";
   const s = S[view];
   const part = k => { const d = s.done.filter(x => x.kind === k); return `${d.length}번 · ${d.length ? Math.round(d.filter(x => x.won > 0).length / d.length * 100) : 0}% · <b class="${cls(sum(d))}">${w(sum(d))}</b>`; };
-  const card = t => `<div class="card"><div class="row"><div><b>${esc(t.name || t.market)}</b> <small>${esc(nm[t.kind] || t.kind)}${t.setup ? " · " + esc(t.setup) : ""}${t.good ? " · 좋은 신호" : ""}</small><br><small>신호 ${esc(tm(t.signalTime))}${t.fillTime ? " · 매수 " + esc(tm(t.fillTime)) : ""}${t.exitTime ? " · 매도 " + esc(tm(t.exitTime)) : ""}</small></div><span class="pill ${t.won > 0 ? "p-익절" : t.won < 0 ? "p-손절" : "p-관망"}">${esc(t.status)}</span></div>
+  const card = t => `<div class="card"><div class="row"><div>${bName(t.name || t.market, t.market)} <small>${esc(nm[t.kind] || t.kind)}${t.setup ? " · " + esc(t.setup) : ""}${t.good ? " · 좋은 신호" : ""}</small><br><small>신호 ${esc(tm(t.signalTime))}${t.fillTime ? " · 매수 " + esc(tm(t.fillTime)) : ""}${t.exitTime ? " · 매도 " + esc(tm(t.exitTime)) : ""}</small></div><span class="pill ${t.won > 0 ? "p-익절" : t.won < 0 ? "p-손절" : "p-관망"}">${esc(t.status)}</span></div>
     <div class="kv">${t.amount ? `<span>매수 금액</span><span>${won(t.amount)}${t.partial ? " (남은 돈만)" : ""}</span>` : ""}${t.fill ? `<span>매수가</span><span>${num(t.fill)}</span>` : t.kind === "pump" || t.kind === "swing" ? `<span>지정가</span><span>${num(t.limit)}</span>` : `<span>돌파 기준</span><span>${num(t.trigger)}</span>`}${t.exit ? `<span>매도가</span><span>${num(t.exit)}</span>` : t.last ? `<span>지금가</span><span>${num(t.last)}</span>` : ""}${t.won != null ? `<span>${t.status === "보유중" ? "평가 손익" : "손익"}</span><span class="${cls(t.won)}"><b>${w(t.won)}</b> (${pct(t.pct)})</span>` : ""}</div>
     ${t.note ? `<p class="note" style="margin:6px 0 0">${esc(t.note)}</p>` : ""}${t.error ? `<p class="note dn">${esc(t.error)}</p>` : ""}</div>`;
   const recent = s.done.slice().sort((a, b) => String(b.exitTime || b.signalTime).localeCompare(String(a.exitTime || a.signalTime)));
