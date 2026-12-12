@@ -273,6 +273,8 @@ LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 # 지정가 = 신호봉 종가 × (1 + LIVE_BUF%). 업비트 백테(2차)에서 '종가 -2% + 볼린저폭 12 미만'만 엄격 기준 통과
 LIVE_BUF = -2.0 if dt.scanner.UPBIT else 0.5
 UPBIT_BBW_MAX = 12
+# 업비트 3차: RSI 70↑ 강한 신호는 금액 2배일 때만 엄격 기준 통과 + 효율(번 돈 ÷ 최대 손실)도 가장 좋음
+LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
 LIVE_RULES = [
@@ -357,7 +359,7 @@ def live(body=None, progress=lambda d, t, m: None):
     b = btc_at(btc[-1]["ts"] + timedelta(hours=1)) if btc else None
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool),
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
-                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF)
+                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, bigRsi=LIVE_BIG_RSI)
 
 
 # ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
@@ -415,7 +417,7 @@ UPBIT_VARIANTS = [
     ("수익 키우기: 익절 없이 최고가 -10% 내려오면 팔기", "core_btc24", 5, 0, 10, 72, 12, 3, True, dict(_UF)),
     ("수익 키우기: 익절 +25% + 최대 5일 보유", "core_btc24", 5, 25, 0, 120, 12, 3, True, dict(_UF)),
     ("수익 키우기: 힘없어정리 12시간 → 24시간으로 여유", "core_btc24", 5, 15, 0, 72, 24, 3, True, dict(_UF)),
-    ("금액 키우기: RSI 70↑ 강한 신호는 100만 원", *_U, dict(_UF, bigRsi=70)),
+    ("⭐ 업비트 최종 금액: RSI 70↑ 강한 신호는 100만 원", *_U, dict(_UF, bigRsi=70)),
     ("금액 키우기: 거래대금 3배↑ 강한 신호는 100만 원", *_U, dict(_UF, bigVr=3)),
 ]
 if dt.scanner.UPBIT:
