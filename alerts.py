@@ -41,7 +41,7 @@ def send(text, chat=None):
 def coin(r):
     """코인 이름을 빗썸 거래 화면 링크로"""
     sym = r.get("symbol") or str(r.get("market", "")).replace("KRW-", "")
-    return f'<a href="https://www.bithumb.com/react/trade/order/{sym}-KRW">{r["name"]}</a>'
+    return f'<a href="https://m.bithumb.com/react/trade/order/{sym}-KRW">{r["name"]}</a>'
 
 
 def n(v):
