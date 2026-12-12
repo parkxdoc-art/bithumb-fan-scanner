@@ -349,7 +349,7 @@ function tabs(k, groups){
 
 // ── 빗썸 바로가기: 코인 이름 → 빗썸 웹 거래 화면 / 📲 버튼 → 심볼 복사 + 플레이스토어 빗썸 → 열기 ──
 const bUrl = sym => `https://m.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || "").replace(/^KRW-/, ""))}-KRW`;
-const bApp = sym => "market://details?id=com.btckorea.bithumb";   // 이 폰은 웹에서 앱 직접 실행이 막혀 있어서 플레이스토어 → 열기 (심볼은 복사돼 있음)
+const bApp = sym => "intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.btckorea.bithumb;end";   // 시험 1번 방식: 구글플레이 빗썸 화면으로 바로 (→ 열기), 심볼은 복사돼 있음
 const bName = (name, sym) => `<a href="${bUrl(sym)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><b>${esc(name)}</b> <small style="color:var(--blue)">↗</small></a> <a href="${bApp(sym)}" data-bcopy="${esc(String(sym || "").replace(/^KRW-/, ""))}" class="pill" style="background:#fff3e0;color:#e65100;text-decoration:none;font-size:12px;padding:2px 8px">📲 빗썸</a>`;
 document.addEventListener("click", e => { const a = e.target.closest("[data-bcopy]"); if (!a) return; try { navigator.clipboard && navigator.clipboard.writeText(a.dataset.bcopy); } catch(_) {} });
 
