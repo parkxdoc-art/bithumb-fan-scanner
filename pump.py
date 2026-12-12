@@ -398,6 +398,23 @@ BT_VARIANTS = [
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
 
+# ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
+_UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
+_U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
+UPBIT_VARIANTS = [
+    ("최종 규칙: 빗썸 최종(손절필요 C) 그대로", *_U, dict(_UC)),
+    ("업비트: + 24시간 +6% 이상 오른 코인만", *_U, dict(_UC, fmin={"24h등락%": 6})),
+    ("업비트: + 최근 3시간 +4% 미만 (막 튄 건 빼기)", *_U, dict(_UC, fmax={"3시간 등락%": 4})),
+    ("업비트: + 24시간 +6%↑ + 3시간 +4% 미만", *_U, dict(_UC, fmin={"24h등락%": 6}, fmax={"3시간 등락%": 4})),
+    ("업비트: + 3일 고점에서 -6% 안쪽만", *_U, dict(_UC, fmin={"72봉고점거리%": -6})),
+    ("업비트: + 거래량추세 2.5 미만 (과열 빼기)", *_U, dict(_UC, fmax={"거래량추세(6h/하루평균)": 2.5})),
+    ("업비트: + 지정가 종가 -2% (눌릴 때 사기)", *_U, dict(_UC, buf=-2)),
+    ("업비트: + 24시간 +6%↑ + 지정가 -2%", *_U, dict(_UC, fmin={"24h등락%": 6}, buf=-2)),
+    ("업비트: + 24시간 +6%↑ + 3일 고점 -6% 안쪽", *_U, dict(_UC, fmin={"24h등락%": 6, "72봉고점거리%": -6})),
+]
+if dt.scanner.UPBIT:
+    BT_VARIANTS = UPBIT_VARIANTS
+
 
 # 손절 원인 찾기용 추가 특징 (신호봉 모양)
 EXTRA_EDGES = {
@@ -542,6 +559,10 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             if opt.get("skipH") and opt["skipH"][0] <= (cs[i]["ts"] + timedelta(hours=1)).hour < opt["skipH"][1]:
                 continue
             if opt.get("vrMax") and f["vr"] >= opt["vrMax"]:
+                continue
+            if any(ft.get(k) is None or ft[k] < v for k, v in opt.get("fmin", {}).items()):
+                continue
+            if any(ft.get(k) is not None and ft[k] >= v for k, v in opt.get("fmax", {}).items()):
                 continue
             if opt.get("bbRankMin") and (ft.get("볼린저폭 순위(최근5일중)") is None or ft["볼린저폭 순위(최근5일중)"] < opt["bbRankMin"]):
                 continue

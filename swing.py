@@ -59,6 +59,21 @@ VARIANTS = [
     ("참고: 최종 + 7일 -3~10%로 넓힘", "D", "3", dict(FINAL, chg7Min=-3)),
 ]
 
+# ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 업비트 결과에서 보인 실마리 ──
+UPBIT_VARIANTS = [
+    ("빗썸 최종 승률형 그대로 (비교용)", "D", "3", FINAL_BE),
+    ("업비트: 비트 50일선 위 5~10%일 때만", "D", "3", dict(G, btcMin=5)),
+    ("업비트: 신호 날 거래대금 100억↑", "D", "3", dict(G, valMin=1e10)),
+    ("업비트: 거래량 1.5~3배만", "D", "3", dict(G, vrMax=3)),
+    ("업비트: 비트 5~10% + 거래대금 100억↑", "D", "3", dict(G, btcMin=5, valMin=1e10)),
+    ("업비트: 비트 5~10% + 거래량 1.5~3배", "D", "3", dict(G, btcMin=5, vrMax=3)),
+    ("업비트: 비트 5~10% + 거래대금 100억↑ + 본절 8%", "D", "3", dict(G, btcMin=5, valMin=1e10, be=8)),
+    ("업비트: 비트 3~10%일 때만", "D", "3", dict(G, btcMin=3)),
+    ("업비트: 비트 5~10% · 최고가 -12% 정리", "D", "T", dict(G, btcMin=5, trail=12)),
+]
+if dt.scanner.UPBIT:
+    VARIANTS = UPBIT_VARIANTS
+
 SW_EDGES = {
     "90일 고점 대비%": [-80, -70, -60, -50, -40, -30],
     "거래량 배수(20일)": [1.5, 2, 3, 5, 8],
@@ -163,7 +178,7 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
             if i <= free_at:
                 continue
             bg = btc.get(cs[i]["t"][:10])
-            if o.get("btc") and not (bg and bg[0] is not None and bg[0] > 0):
+            if o.get("btc") and not (bg and bg[0] is not None and bg[0] > o.get("btcMin", 0)):
                 continue
             if o.get("btcMax") and bg and bg[0] is not None and bg[0] >= o["btcMax"]:
                 continue
