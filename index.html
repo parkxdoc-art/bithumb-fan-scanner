@@ -83,6 +83,13 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <div class="bar"><i></i></div><div class="msg">대기</div>
 </div>
 <div id="swHold"></div>
+<div class="card" id="bTest"><b>📲 빗썸 앱 열기 시험</b><p class="note" style="margin:6px 0 0">아래 버튼을 하나씩 눌러보고, <b>빗썸 앱이 열린 번호</b>를 알려주세요. (확인 끝나면 이 칸은 지울게요)</p>
+  <button type="button" class="btn2" style="width:100%" data-btest="intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.btckorea.bithumb;end">1번</button>
+  <button type="button" class="btn2" style="width:100%" data-btest="intent://#Intent;package=com.btckorea.bithumb;end">2번</button>
+  <button type="button" class="btn2" style="width:100%" data-btest="intent://main#Intent;scheme=bithumb;package=com.btckorea.bithumb;end">3번</button>
+  <button type="button" class="btn2" style="width:100%" data-btest="bithumb://">4번</button>
+  <button type="button" class="btn2" style="width:100%" data-btest="market://details?id=com.btckorea.bithumb">5번 (플레이스토어 → 열기)</button>
+</div>
 <div data-out></div>
 </section>
 
@@ -351,6 +358,7 @@ function tabs(k, groups){
 const bUrl = sym => `https://www.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || "").replace(/^KRW-/, ""))}-KRW`;
 const bApp = sym => `intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.btckorea.bithumb;S.browser_fallback_url=${encodeURIComponent(bUrl(sym))};end`;
 const bName = (name, sym) => `<a href="${bUrl(sym)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><b>${esc(name)}</b> <small style="color:var(--blue)">↗</small></a> <a href="${bApp(sym)}" data-bcopy="${esc(String(sym || "").replace(/^KRW-/, ""))}" class="pill" style="background:#fff3e0;color:#e65100;text-decoration:none;font-size:12px;padding:2px 8px">📲 빗썸</a>`;
+document.addEventListener("click", e => { const t = e.target.closest("[data-btest]"); if (t) { window.location.href = t.dataset.btest; } });
 document.addEventListener("click", e => { const a = e.target.closest("[data-bcopy]"); if (!a) return; try { navigator.clipboard && navigator.clipboard.writeText(a.dataset.bcopy); } catch(_) {} });
 
 // ── 스윙 ──
