@@ -83,11 +83,6 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <div class="bar"><i></i></div><div class="msg">대기</div>
 </div>
 <div id="swHold"></div>
-<div class="card" id="bTest" hidden><b>📲 빗썸 앱 열기 시험 (크롬용)</b><p class="note" style="margin:6px 0 0">하나씩 눌러보고 <b>빗썸 앱이 바로 열린 번호</b>를 알려주세요.</p>
-  <button type="button" class="btn2" style="width:100%" data-btest="intent://www.bithumb.com/react/trade/order/BTC-KRW#Intent;scheme=https;action=android.intent.action.VIEW;package=com.btckorea.bithumb;end">A (비트코인 화면으로)</button>
-  <button type="button" class="btn2" style="width:100%" data-btest="intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.btckorea.bithumb;end">B (앱 첫 화면)</button>
-  <button type="button" class="btn2" style="width:100%" data-btest="intent://#Intent;package=com.btckorea.bithumb;end">C (앱 첫 화면 2)</button>
-</div>
 <div data-out></div>
 </section>
 
@@ -356,8 +351,6 @@ function tabs(k, groups){
 const bUrl = sym => `https://www.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || "").replace(/^KRW-/, ""))}-KRW`;
 const bApp = sym => "market://details?id=com.btckorea.bithumb";   // 이 폰은 웹에서 앱 직접 실행이 막혀 있어서 플레이스토어 → 열기 (심볼은 복사돼 있음)
 const bName = (name, sym) => `<a href="${bUrl(sym)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><b>${esc(name)}</b> <small style="color:var(--blue)">↗</small></a> <a href="${bApp(sym)}" data-bcopy="${esc(String(sym || "").replace(/^KRW-/, ""))}" class="pill" style="background:#fff3e0;color:#e65100;text-decoration:none;font-size:12px;padding:2px 8px">📲 빗썸</a>`;
-if (location.hash === "#btest") { const bt = document.getElementById("bTest"); if (bt) bt.hidden = false; }
-document.addEventListener("click", e => { const t = e.target.closest("[data-btest]"); if (t) window.location.href = t.dataset.btest; });
 document.addEventListener("click", e => { const a = e.target.closest("[data-bcopy]"); if (!a) return; try { navigator.clipboard && navigator.clipboard.writeText(a.dataset.bcopy); } catch(_) {} });
 
 // ── 스윙 ──
