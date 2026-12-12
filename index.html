@@ -572,7 +572,7 @@ function renderPumpScan(res){
     if (pAmb(r)) return {text: `⏳ 아직 애매해요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 다음 타임에 한 번 더 검색해요.`, done: false};
     return {text: `❌ 힘이 빠졌어요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 패스해요.`, done: true};
   }, newAmb);
-  const pumpCard = r => { const buy = r.close * (1 + (res.buf ?? 0.5) / 100); return card(r).replace(/<\/div>$/, "") + orderBox(buy, buy * 0.95, buy * 1.15, `${res.bigRsi ? ((r.rsi || 0) >= res.bigRsi ? '💪 <b>금액 100만 원</b> (RSI 70↑ 강한 신호) · ' : '금액 50만 원 · ') : ''}3시간 안에 안 사지면 취소 · 산 뒤 12시간 안에 <b>${num(buy * 1.03)}</b>원(+3%)을 한 번도 못 넘으면 정리 · 비트코인 24시간 -2% 이하로 빠지면 바로 정리(⚠️ 손절 필요) · 3일 지나면 정리`) + whyBox(pumpWhy(r, res)) + "</div>"; };
+  const pumpCard = r => { const buy = r.close * (1 + (res.buf ?? 0.5) / 100); return card(r).replace(/<\/div>$/, "") + orderBox(buy, buy * 0.95, buy * (1 + (res.tgt ?? 15) / 100), `${res.bigRsi ? ((r.rsi || 0) >= res.bigRsi ? '💪 <b>금액 100만 원</b> (RSI 70↑ 강한 신호) · ' : '금액 50만 원 · ') : ''}3시간 안에 안 사지면 취소 · 산 뒤 12시간 안에 <b>${num(buy * 1.03)}</b>원(+3%)을 한 번도 못 넘으면 정리 · 비트코인 24시간 -2% 이하로 빠지면 바로 정리(⚠️ 손절 필요) · 3일 지나면 정리`) + whyBox(pumpWhy(r, res)) + "</div>"; };
   const ambCard = ambs.length ? `<div class="card" style="border-color:var(--amber)"><b style="color:var(--amber)">⏳ 애매해요 — 다음 타임에 한 번 더 검색</b><p class="note" style="margin:6px 0 0">기준에 살짝 못 미친 코인이에요. 지금은 사지 말고, 다음 정각 뒤에 다시 검색하면 맨 위에 결과를 알려드려요.</p>${ambs.map(r => `<p class="note" style="margin:8px 0 0"><b>${esc(r.name)}</b> ${esc(r.symbol)} · 거래대금 ${(r.volRatio || 0).toFixed(1)}배${(r.volRatio || 0) < 2 ? " (2배 필요)" : " ✅"} · RSI ${(r.rsi || 0).toFixed(0)}${(r.rsi || 0) < 60 ? " (60 필요)" : " ✅"} · 지금가 ${num(r.close)}</p>`).join("")}</div>` : "";
   out.innerHTML = followCard(fmsgs) + `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
     <p class="note" style="margin:6px 0 0">기준은 딱 하나예요.<br>✅ 거래대금 7일 평균의 <b>2배↑</b><br>✅ RSI <b>60↑</b><br>✅ ⚠️ 경고 <b>없음</b> (7일 +30%↑ · 일봉 과열 · 24시간 +10%↑ 아님)<br>거래대금이 많이 터진 순서로 보여줘요.</p>
@@ -861,7 +861,7 @@ function paperAuto(kind, res){
     pNote("pump", res.time, top.length ? (why ? `급등주 후보 ${top.length}개(${top.map(r => r.name).join(", ")}) → 매수 금지(${why})라 안 샀어요` : `급등주 후보 ${top.length}개 → 모의매수에 담았어요`) : "급등주 후보 없음");
     if (why) return;
     pAdd(top.map(r => ({kind: "pump", market: r.market, name: r.name, signalTime: r.time, limit: r.close * (1 + (res.buf ?? 0.5) / 100), ref: r.close,
-                        good: (r.rsi || 0) >= 70, wait: 3, stopPct: 5, tgtPct: 15, chkH: 12, chkPct: 3, maxH: 72})));
+                        good: (r.rsi || 0) >= 70, wait: 3, stopPct: 5, tgtPct: res.tgt ?? 15, chkH: 12, chkPct: 3, maxH: 72})));
   }
   if (kind === "swing" && cfg.autoSwing) {
     const ok = (res.rows || []).filter(r => r.ok);
