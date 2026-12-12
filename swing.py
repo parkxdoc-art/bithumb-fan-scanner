@@ -380,6 +380,10 @@ def backtest(body=None, progress=lambda d, t, m: None):
 LIVE_DEFAULTS = dict(topN=150, minValue=1e8)
 RULE = dict(e20Min=2, vrMin=1.5, vrMax=8, chg7Min=0, chg7Max=10, valMin=3e9, btcMin=0, btcMax=10,
             buf=1.0, wait=2, lowLook=10, lowBuf=1.0, maxStop=20.0, trail=15, be=8, maxHold=20)
+if dt.scanner.UPBIT:
+    # 업비트 2년 백테: '비트 50일선 위 5~10%'(거래량 상한·본절 없음)가 가장 좋음
+    # 32번 · 56% · +119만 · 최대 손실 -13만 (엄격 기준은 아슬아슬하게 못 넘음 → 모의매수로 확인)
+    RULE.update(btcMin=5, vrMax=1e9, be=0)
 
 
 def live_params(body=None):
@@ -411,11 +415,11 @@ def _eval(cs, I, i, btc_gap):
     checks = [
         (cross, "일봉 종가가 20일선 위로 다시 올라옴"),
         (g20 >= R["e20Min"], f"20일선보다 {g20:+.1f}% 위 (2% 이상 필요)"),
-        (R["vrMin"] <= vr < R["vrMax"], f"거래량 20일 평균의 {vr:.1f}배 (1.5~8배)"),
+        (R["vrMin"] <= vr < R["vrMax"], f"거래량 20일 평균의 {vr:.1f}배 ({'1.5배 이상' if R['vrMax'] > 100 else '1.5~8배'})"),
         (R["chg7Min"] <= c7 < R["chg7Max"], f"7일 등락 {c7:+.1f}% (0~10%)"),
         (val >= R["valMin"], f"신호 날 거래대금 {val / 1e8:,.0f}억 (30억 이상)"),
         (btc_gap is not None and R["btcMin"] < btc_gap < R["btcMax"],
-         f"비트코인이 50일선보다 {btc_gap:+.1f}% (0~10%)" if btc_gap is not None else "비트코인 정보 없음"),
+         f"비트코인이 50일선보다 {btc_gap:+.1f}% ({R['btcMin']:g}~{R['btcMax']:g}%)" if btc_gap is not None else "비트코인 정보 없음"),
         (sp <= R["maxStop"], f"손절선까지 {sp:.1f}% (20% 이하)"),
     ]
     info = dict(close=cl[i], limit=limit, stop=stop, stopPct=sp, volRatio=vr, gap20=g20, chg7=c7,
