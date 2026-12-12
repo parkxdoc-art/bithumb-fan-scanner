@@ -93,6 +93,9 @@ DEFAULTS = dict(
     skipFrom=0, skipTo=0, midBtc=0.0,   # 이 시각 사이 알림은 안 삼 (같으면 끔). 업비트 실험: 낮 12~16시
     flatHour=0,       # 이 시각이 되면 들고 있는 코인을 정리 (0이면 끔, 23이면 밤 11시에 정리)
 )
+if scanner.UPBIT:
+    # 업비트 1년: 낮 12~16시는 비트코인 1시간 강도 2%↑일 때만 → 80번 60% +42만 → 67번 70% +53만, 손실 구간 -7.1만 → -4.8만
+    DEFAULTS.update(skipFrom=12, skipTo=16, midBtc=2.0)
 
 
 def params(body=None):
@@ -751,16 +754,12 @@ EXIT_VARIANTS = [
 # 업비트 전용 실험 (업비트 1년 매매기록: 비트 1시간 강도 1.3% 미만·낮 12~16시 알림이 앞·뒤 모두 손해,
 #  익절 뒤에도 더 오른 매매가 많음)
 UPBIT_DAY_VARIANTS = [
-    ("업비트: 낮 12~16시 알림은 안 삼", dict(skipFrom=12, skipTo=16)),
-    ("업비트: 12~16시는 비트 강도 2.0%↑일 때만", dict(skipFrom=12, skipTo=16, midBtc=2.0)),
-    ("업비트: 12~16시는 비트 강도 2.5%↑일 때만", dict(skipFrom=12, skipTo=16, midBtc=2.5)),
-    ("업비트: 비트 강도 1.3%↑", dict(minBtcGap=1.3)),
-    ("업비트: 손익비 2.0 (목표 더 멀리)", dict(rr=2.0)),
-    ("업비트: 최대 보유 24봉", dict(maxBars=24)),
-    ("늘리기: 12~16시 강도 2.0%↑ + 저녁 7~11시도 삼", dict(skipFrom=12, skipTo=16, midBtc=2.0, hourTo=23)),
-    ("늘리기: 12~16시 강도 2.0%↑ + 주말도 삼", dict(skipFrom=12, skipTo=16, midBtc=2.0, weekendOff=False)),
-    ("늘리기: 12~16시 강도 2.0%↑ + 저녁 + 주말", dict(skipFrom=12, skipTo=16, midBtc=2.0, hourTo=23, weekendOff=False)),
-    ("늘리기: 12~16시 강도 2.0%↑ + 거래대금 상위 30개만 (비교용)", dict(skipFrom=12, skipTo=16, midBtc=2.0, poolCap=30)),
+    ("참고: 빗썸 규칙 그대로 (12~16시도 삼)", dict(skipFrom=0, skipTo=0, midBtc=0.0)),
+    ("12~16시는 아예 안 삼", dict(midBtc=0.0)),
+    ("12~16시는 비트 강도 2.5%↑일 때만", dict(midBtc=2.5)),
+    ("+ 비트 강도 1.3%↑ (하루 종일)", dict(minBtcGap=1.3)),
+    ("+ 저녁 7~11시도 삼", dict(hourTo=23)),
+    ("+ 주말도 삼", dict(weekendOff=False)),
 ]
 if scanner.UPBIT:
     EXIT_VARIANTS = UPBIT_DAY_VARIANTS
