@@ -87,7 +87,7 @@ DEFAULTS = dict(
     hourFrom=6,       # 매수 알림 시각(신호봉 마감) 시작 - 이 시각부터
     hourTo=19,        # 이 시각 전까지 (6~19 = 아침 6시 ~ 저녁 6시 59분 알림). 저녁 7~11시 알림은 10만 원당 평균 손실이라 뺌
     weekendOff=True,  # True: 토·일 매수 안 함
-    skipFrom=0, skipTo=0,   # 이 시각 사이 알림은 안 삼 (같으면 끔). 업비트 실험: 낮 12~16시
+    skipFrom=0, skipTo=0, midBtc=0.0,   # 이 시각 사이 알림은 안 삼 (같으면 끔). 업비트 실험: 낮 12~16시
     flatHour=0,       # 이 시각이 되면 들고 있는 코인을 정리 (0이면 끔, 23이면 밤 11시에 정리)
 )
 
@@ -289,6 +289,14 @@ def swing_high(cs, i, look):
     return max(cs[k]["h"] for k in range(a, i)) if i > a else None
 
 
+def _mid_ok(p, btc_gap, da):
+    """쉬는 시간(skipFrom~skipTo)이어도 비트코인 1시간 강도가 midBtc% 이상이면 삼 (0이면 그냥 쉼)"""
+    if not p.get("midBtc") or btc_gap is None:
+        return False
+    g = btc_gap(da)
+    return g is not None and g[1] >= p["midBtc"]
+
+
 def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, cache=None):
     n = len(cs)
     cl = [x["c"] for x in cs]
@@ -381,7 +389,8 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
         if kind:
             da = cs[i]["ts"] + timedelta(minutes=p["tf"])     # 신호봉 마감 = 매수 알림 시각
             if (p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"]) \
-                    or (p.get("skipFrom", 0) < p.get("skipTo", 0) and p["skipFrom"] <= da.hour < p["skipTo"]):
+                    or (p.get("skipFrom", 0) < p.get("skipTo", 0) and p["skipFrom"] <= da.hour < p["skipTo"]
+                        and not _mid_ok(p, btc_gap, da)):
                 kind = None
         if kind and p["maxDGap"] > 0 and coin_d is not None:
             g = coin_d(done_at)
@@ -704,19 +713,20 @@ EXIT_VARIANTS = [
 # 업비트 전용 실험 (업비트 1년 매매기록: 비트 1시간 강도 1.3% 미만·낮 12~16시 알림이 앞·뒤 모두 손해,
 #  익절 뒤에도 더 오른 매매가 많음)
 UPBIT_DAY_VARIANTS = [
-    ("업비트: 비트 강도 1.3%↑", dict(minBtcGap=1.3)),
-    ("업비트: 비트 강도 1.5%↑", dict(minBtcGap=1.5)),
     ("업비트: 낮 12~16시 알림은 안 삼", dict(skipFrom=12, skipTo=16)),
-    ("업비트: 비트 강도 1.3%↑ + 12~16시 뺌", dict(minBtcGap=1.3, skipFrom=12, skipTo=16)),
+    ("업비트: 12~16시는 비트 강도 2.0%↑일 때만", dict(skipFrom=12, skipTo=16, midBtc=2.0)),
+    ("업비트: 12~16시는 비트 강도 2.5%↑일 때만", dict(skipFrom=12, skipTo=16, midBtc=2.5)),
+    ("업비트: 비트 강도 1.3%↑", dict(minBtcGap=1.3)),
     ("업비트: 손익비 2.0 (목표 더 멀리)", dict(rr=2.0)),
-    ("업비트: 최대 보유 24봉 (6시간 → 24시간)", dict(maxBars=24)),
-    ("업비트: 비트 1.3%↑ + 12~16시 뺌 + 손익비 2.0", dict(minBtcGap=1.3, skipFrom=12, skipTo=16, rr=2.0)),
-    ("업비트: 저녁 7~11시도 삼 + 12~16시 뺌", dict(hourTo=23, skipFrom=12, skipTo=16)),
-    ("참고: 비트 강도 끔", dict(minBtcGap=0.0)),
+    ("업비트: 최대 보유 24봉", dict(maxBars=24)),
+    ("늘리기: 12~16시 강도 2.0%↑ + 저녁 7~11시도 삼", dict(skipFrom=12, skipTo=16, midBtc=2.0, hourTo=23)),
+    ("늘리기: 12~16시 강도 2.0%↑ + 주말도 삼", dict(skipFrom=12, skipTo=16, midBtc=2.0, weekendOff=False)),
+    ("늘리기: 12~16시 강도 2.0%↑ + 저녁 + 주말", dict(skipFrom=12, skipTo=16, midBtc=2.0, hourTo=23, weekendOff=False)),
+    ("늘리기: 12~16시 강도 2.0%↑ + 거래대금 상위 30개만 (비교용)", dict(skipFrom=12, skipTo=16, midBtc=2.0, poolCap=30)),
 ]
 if scanner.UPBIT:
     EXIT_VARIANTS = UPBIT_DAY_VARIANTS
-SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening", "skipFrom", "skipTo")
+SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening", "skipFrom", "skipTo", "midBtc")
 
 
 def size_trade(t, gap, p):
