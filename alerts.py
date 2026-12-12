@@ -79,7 +79,14 @@ def once(st, key):
 
 def find_chat():
     """TELEGRAM_CHAT_ID가 없을 때: 봇에게 말을 건 채팅을 찾아서 그 채팅에 ID를 알려줌"""
-    ups = tg("getUpdates").get("result", [])
+    got = tg("getUpdates")
+    if not got.get("ok"):
+        print("텔레그램 응답 오류:", got.get("error_code"), got.get("description"),
+              "→ 토큰이 틀렸거나 바뀌기 전 토큰이에요. GitHub Secrets의 TELEGRAM_TOKEN을 새 토큰으로 다시 저장해 주세요.")
+        return
+    me = tg("getMe").get("result", {})
+    print("연결된 봇:", "@" + str(me.get("username")))
+    ups = got.get("result", [])
     chats = [u.get("message", {}).get("chat", {}).get("id") for u in ups if u.get("message")]
     chats = [c for c in chats if c]
     if not chats:
