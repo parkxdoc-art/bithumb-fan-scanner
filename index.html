@@ -350,9 +350,7 @@ function tabs(k, groups){
 // ── 빗썸 바로가기: 코인 이름 → 빗썸 웹 거래 화면 / 📲 버튼 → 심볼 복사 + 플레이스토어 빗썸 → 열기 ──
 const bUrl = sym => `https://m.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || "").replace(/^KRW-/, ""))}-KRW`;
 const bApp = sym => "market://details?id=com.btckorea.bithumb";   // 이 폰은 웹에서 앱 직접 실행이 막혀 있어서 플레이스토어 → 열기 (심볼은 복사돼 있음)
-const bName = (name, sym) => `<a href="${bUrl(sym)}" target="bithumb" data-bopen="1" style="color:inherit;text-decoration:none"><b>${esc(name)}</b> <small style="color:var(--blue)">↗</small></a> <a href="${bApp(sym)}" data-bcopy="${esc(String(sym || "").replace(/^KRW-/, ""))}" class="pill" style="background:#fff3e0;color:#e65100;text-decoration:none;font-size:12px;padding:2px 8px">📲 빗썸</a>`;
-// 빗썸은 항상 '빗썸 창' 하나로 열기 → 스캐너 화면은 그대로 남아 있음 (최근 앱 버튼으로 오가기)
-document.addEventListener("click", e => { const a = e.target.closest("[data-bopen]"); if (!a) return; e.preventDefault(); const w = window.open(a.href, "bithumb"); if (!w) location.href = a.href; });
+const bName = (name, sym) => `<a href="${bUrl(sym)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none"><b>${esc(name)}</b> <small style="color:var(--blue)">↗</small></a> <a href="${bApp(sym)}" data-bcopy="${esc(String(sym || "").replace(/^KRW-/, ""))}" class="pill" style="background:#fff3e0;color:#e65100;text-decoration:none;font-size:12px;padding:2px 8px">📲 빗썸</a>`;
 document.addEventListener("click", e => { const a = e.target.closest("[data-bcopy]"); if (!a) return; try { navigator.clipboard && navigator.clipboard.writeText(a.dataset.bcopy); } catch(_) {} });
 
 // ── 스윙 ──
