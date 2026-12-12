@@ -23,7 +23,12 @@ KST = timezone(timedelta(hours=9))
 def now_kst():
     return datetime.now(KST).strftime("%Y-%m-%d %H:%M")
 
-BASE = "https://api.bithumb.com/v1"
+# 거래소 선택: Render 환경 변수 EXCHANGE=upbit 이면 업비트, 없으면 빗썸 (두 API는 형식이 거의 같음)
+import os as _os
+EXCHANGE = (_os.environ.get("EXCHANGE") or "bithumb").strip().lower()
+UPBIT = EXCHANGE == "upbit"
+EX_NAME = "업비트" if UPBIT else "빗썸"
+BASE = "https://api.upbit.com/v1" if UPBIT else "https://api.bithumb.com/v1"
 _session = requests.Session()
 _session.headers.update({"accept": "application/json"})
 
@@ -67,7 +72,7 @@ def params(body=None, defaults=None):
 # ───────── 빗썸 API (초당 약 14회로 제한) ─────────
 _lock = threading.Lock()
 _last = [0.0]
-GAP = 0.05
+GAP = 0.11 if UPBIT else 0.05   # 업비트는 초당 10회 제한
 
 
 def _get(path, query=None, tries=4):
@@ -88,7 +93,7 @@ def _get(path, query=None, tries=4):
             if k == tries - 1:
                 raise
             time.sleep(1 + k)
-    raise RuntimeError("빗썸 요청이 계속 거절됐어요: " + path)
+    raise RuntimeError(EX_NAME + " 요청이 계속 거절됐어요: " + path)
 
 
 def krw_markets():

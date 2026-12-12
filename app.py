@@ -78,11 +78,35 @@ def ping():
 
 @app.get("/")
 def index():
-    return send_from_directory(HERE, "index.html")
+    if not scanner.UPBIT:
+        return send_from_directory(HERE, "index.html")
+    return Response(_upbit_page(), mimetype="text/html")
+
+
+def _upbit_page():
+    """같은 화면을 업비트용으로: 이름·색·앱 바로가기만 바꿈"""
+    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
+        h = f.read()
+    h = h.replace("com.btckorea.bithumb", "com.dunamu.exchange")
+    h = h.replace("https://m.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || \"\").replace(/^KRW-/, \"\"))}-KRW",
+                  "https://m.upbit.com/exchange?code=CRIX.UPBIT.KRW-${encodeURIComponent(String(sym || \"\").replace(/^KRW-/, \"\"))}")
+    h = h.replace("빗썸", "업비트").replace("빗각 스캐너", "업비트 빗각 스캐너").replace("업비트 업비트", "업비트")
+    h = h.replace("--g:#2f6b4f", "--g:#093687").replace("--gl:#eaf4ee", "--gl:#e8eef9")
+    h = h.replace('content="#2f6b4f"', 'content="#093687"')
+    note = ('<div class="card" style="border-color:#093687;background:#e8eef9"><b style="color:#093687">업비트 버전 (시험 중)</b>'
+            '<p class="note" style="margin:6px 0 0">규칙과 화면 속 백테스트 숫자는 <b>빗썸 데이터로 만든 것</b>이에요. '
+            '<b>백테</b> 탭에서 업비트 데이터로 다시 확인하기 전까지는 실제 매수 말고 <b>모의매수</b>로만 지켜봐요.</p></div>')
+    h = h.replace('<div class="seg" role="tablist">', note + '\n<div class="seg" role="tablist">', 1)
+    return h
 
 
 @app.get("/static/<path:name>")
 def static_file(name):
+    if name == "manifest.json" and scanner.UPBIT:
+        with open(os.path.join(HERE, "static", name), encoding="utf-8") as f:
+            m = json.load(f)
+        m.update(name="업비트 빗각 스캐너", short_name="업비트스캐너", theme_color="#093687")
+        return Response(json.dumps(m, ensure_ascii=False), mimetype="application/manifest+json")
     return send_from_directory(os.path.join(HERE, "static"), name)
 
 

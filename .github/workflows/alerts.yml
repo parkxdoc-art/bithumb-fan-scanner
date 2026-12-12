@@ -18,6 +18,10 @@ jobs:
   alert:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        exchange: [bithumb]   # 업비트 백테스트 확인 뒤 [bithumb, upbit] 로 바꾸면 업비트 알림도 시작
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,18 +32,19 @@ jobs:
       - name: 보낸 기록 불러오기
         uses: actions/cache/restore@v4
         with:
-          path: alerts_state.json
-          key: alerts-state-${{ github.run_id }}
-          restore-keys: alerts-state-
+          path: alerts_state*.json
+          key: alerts-state-${{ matrix.exchange }}-${{ github.run_id }}
+          restore-keys: alerts-state-${{ matrix.exchange }}-
       - name: 신호 확인하고 보내기
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          EXCHANGE: ${{ matrix.exchange }}
           ALERT_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
         run: python alerts.py
       - name: 보낸 기록 저장
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: alerts_state.json
-          key: alerts-state-${{ github.run_id }}
+          path: alerts_state*.json
+          key: alerts-state-${{ matrix.exchange }}-${{ github.run_id }}

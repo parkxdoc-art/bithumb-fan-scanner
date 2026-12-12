@@ -18,12 +18,13 @@ import requests
 import daytrade as dt
 import pump
 import swing
-from scanner import KST
+from scanner import KST, UPBIT, EX_NAME
 
-STATE = "alerts_state.json"
+STATE = "alerts_state_upbit.json" if UPBIT else "alerts_state.json"
 TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
 CHAT = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-APP = "https://bithumb-fan-scanner.onrender.com"
+APP = os.environ.get("APP_URL") or ("https://upbit-fan-scanner.onrender.com" if UPBIT else "https://bithumb-fan-scanner.onrender.com")
+TAG = f"[{EX_NAME}] "
 
 
 def tg(method, **data):
@@ -32,7 +33,7 @@ def tg(method, **data):
 
 
 def send(text, chat=None):
-    out = tg("sendMessage", chat_id=chat or CHAT, text=text, parse_mode="HTML", disable_web_page_preview="true")
+    out = tg("sendMessage", chat_id=chat or CHAT, text=TAG + text, parse_mode="HTML", disable_web_page_preview="true")
     if not out.get("ok"):
         print("텔레그램 전송 실패:", out)
     return out
@@ -41,7 +42,8 @@ def send(text, chat=None):
 def coin(r):
     """코인 이름을 빗썸 거래 화면 링크로"""
     sym = r.get("symbol") or str(r.get("market", "")).replace("KRW-", "")
-    return f'<a href="https://m.bithumb.com/react/trade/order/{sym}-KRW">{r["name"]}</a>'
+    url = f"https://upbit.com/exchange?code=CRIX.UPBIT.KRW-{sym}" if UPBIT else f"https://m.bithumb.com/react/trade/order/{sym}-KRW"
+    return f'<a href="{url}">{r["name"]}</a>'
 
 
 def n(v):
