@@ -328,6 +328,43 @@ def fib_ret(cs, i, look):
     return (hi - cs[i]["c"]) / (hi - lo)
 
 
+# ── 피보·채널 (숫자로 긋기): 고점·저점 = 앞뒤 n봉 중 최고·최저 (뒤 n봉 지나야 확정)
+def ch_pivots(cs, n=5):
+    hp, lp = [], []
+    for k in range(n, len(cs) - n):
+        w = cs[k - n:k + n + 1]
+        if cs[k]["h"] >= max(c["h"] for c in w):
+            hp.append(k)
+        if cs[k]["l"] <= min(c["l"] for c in w):
+            lp.append(k)
+    return hp, lp
+
+
+def ch_line(cs, ks, key, i, n=5, look=120):
+    j = bisect_right(ks, i - n)
+    got = [k for k in ks[:j] if k >= i - look]
+    if len(got) < 2:
+        return None
+    k2 = got[-1]
+    k1 = next((k for k in reversed(got[:-1]) if k2 - k >= n), None)
+    if k1 is None:
+        return None
+    v1, v2 = cs[k1][key], cs[k2][key]
+    return lambda x: v1 + (v2 - v1) * (x - k1) / (k2 - k1)
+
+
+def ch_fib(cs, P, i, low_look=10, n=5, look=120, touch=3.0):
+    """피보 0 = 최근 low_look봉 최저가, 피보 1 = 지금 위치의 위쪽 채널 선"""
+    up, lo = ch_line(cs, P[0], "h", i, n, look), ch_line(cs, P[1], "l", i, n, look)
+    if not up or not lo or i < low_look:
+        return None
+    k0 = min(range(i - low_look + 1, i + 1), key=lambda x: cs[x]["l"])
+    f0, f1, lw = cs[k0]["l"], up(i), lo(k0)
+    if f1 <= f0 * 1.02 or lw <= 0:
+        return None
+    return dict(f0=f0, f1=f1, pos=(cs[i]["c"] - f0) / (f1 - f0), touch=f0 <= lw * (1 + touch / 100), lower=lo(i))
+
+
 def swing_high(cs, i, look):
     a = max(0, i - look)
     return max(cs[k]["h"] for k in range(a, i)) if i > a else None
@@ -383,6 +420,14 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
             cache[key] = (vw, ef, es, e80, s5, at, rs, va, fs, fev)
 
     sig = [None] * n
+    fibmap = {}
+    if p.get("useFibCh"):
+        P = cache.get("piv") if cache is not None else None
+        if P is None:
+            P = ch_pivots(cs, 5)
+            if cache is not None:
+                cache["piv"] = P
+        sm5 = sma(cl, 5)
     e50 = ema(cl, 50)
     pv = [0.0]
     for x in vo:
@@ -406,6 +451,20 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
                 if not ((p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"])):
                     sig[i] = "급등추종"
                     continue
+        if p.get("useFibCh") and i >= 130 and sm5[i] and sm5[i - 1] and va[i - 1]:
+            if cl[i] > op[i] and cl[i] > sm5[i] > sm5[i - 1] and vo[i] >= va[i - 1] * p["rvolMin"]:
+                f = ch_fib(cs, P, i, 10, 5, 120, p.get("fibTouch", 1.5))
+                if f and f["touch"] and 0 < f["pos"] <= 0.5 and cl[i] > f["lower"]:
+                    da = cs[i]["ts"] + timedelta(minutes=p["tf"])
+                    ok = not ((p["weekendOff"] and da.isoweekday() >= 6) or not (p["hourFrom"] <= da.hour < p["hourTo"]))
+                    if ok and p.get("fibBtc"):
+                        ok = btc_ok(da) and (not p["useBtcD"] or _up(btc_d, da))
+                    if ok:
+                        sig[i] = "피보채널"
+                        fibmap[i] = (f["f0"], f["f1"])
+                        continue
+        if p.get("fibOnly"):
+            continue
         if (cs[i]["ts"].hour - p["vwapHour"]) % 24 < p["vwapWarm"]:
             continue
         if not (cl[i] > vw[i] and ef[i] > es[i] and rs[i] <= p["rsiMax"]):
@@ -477,7 +536,7 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
             if rng < p["minRange24"]:
                 kind = None
         sig[i] = kind
-    return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"], brks=fs["brks"], ef=ef, es=es)
+    return sig, dict(vwap=vw, atr=at, rsi=rs, va=va, fan=fs["fan"], brks=fs["brks"], ef=ef, es=es, fibmap=fibmap)
 
 
 # ───────── 백테스트 ─────────
@@ -511,7 +570,7 @@ def stop_price(cs, i, at, p, entry):
     return entry - at[i] * p["atrMult"]
 
 
-def simulate(cs, sig, at, p, market, name):
+def simulate(cs, sig, at, p, market, name, fibmap=None):
     fib_t = p.get("fibTarget", 0)
     fee, slip = p["feePct"] / 100, p["slipPct"] / 100
     trades, n, i = [], len(cs), 1
@@ -526,13 +585,22 @@ def simulate(cs, sig, at, p, market, name):
         if not p.get("limitEntry"):
             entry *= (1 + slip)
         momo = sig[i] == "급등추종"
+        fch = sig[i] == "피보채널" and fibmap and i in fibmap
         stop = entry * (1 - p["momoStop"] / 100) if momo else stop_price(cs, i, at, p, entry)
+        if fch:   # 피보채널: 손절 = 피보 0(최근 저점) 아래
+            stop = fibmap[i][0] * (1 - 0.0005) - at[i] * p["stopAtr"]
         risk = entry - stop
         if risk <= 0 or risk / entry * 100 < p["minStopPct"]:
             i += 1
             continue
         target = entry + risk * p["rr"]
-        if fib_t:
+        if fch and p.get("fibTgt"):
+            f0, f1 = fibmap[i]
+            target = f0 + (f1 - f0) * p["fibTgt"]
+            if target <= entry * 1.01:     # 목표까지 1%도 안 남으면 안 삼
+                i += 1
+                continue
+        if fib_t and not fch:
             sh = swing_high(cs, i, fib_t)
             if sh and sh > entry + risk * 0.8:      # 최근 고점까지 손절폭 0.8배 이상 남았을 때만 고점을 목표로
                 target = sh
@@ -769,6 +837,12 @@ EXIT_VARIANTS = [
     ("비트 강도 대신 코인 거래대금 1.5배↑", dict(minBtcGap=0.0, minVolRatio=1.5)),
     ("지금 설정 + 코인 거래대금 1.3배↑ (더 엄격)", dict(minVolRatio=1.3)),
     ("참고: 비트 강도 끔", dict(minBtcGap=0.0)),
+    # 피보·채널 실험 (2026-12-13): 채널 아래쪽 선 근처 저점 + 피보 0~0.5 + 양봉 + 5봉선 위로 꺾임 + 거래량 2배
+    ("피보채널 단독 → 피보 1 익절 (최대 48시간)", dict(useFibCh=True, fibOnly=True, fibTgt=1.0, maxBars=48)),
+    ("피보채널 단독 → 피보 0.618 익절 (최대 48시간)", dict(useFibCh=True, fibOnly=True, fibTgt=0.618, maxBars=48)),
+    ("피보채널 단독 → 손절폭 1.5배 익절", dict(useFibCh=True, fibOnly=True)),
+    ("피보채널 단독 + 비트 조건 → 피보 0.618 익절", dict(useFibCh=True, fibOnly=True, fibBtc=True, fibTgt=0.618, maxBars=48)),
+    ("지금 설정 + 피보채널 신호 추가 (0.618 익절)", dict(useFibCh=True, fibTgt=0.618)),
 ]
 # 업비트 전용 실험 (업비트 1년 매매기록: 비트 1시간 강도 1.3% 미만·낮 12~16시 알림이 앞·뒤 모두 손해,
 #  익절 뒤에도 더 오른 매매가 많음)
@@ -782,7 +856,7 @@ UPBIT_DAY_VARIANTS = [
 ]
 if scanner.UPBIT:
     EXIT_VARIANTS = UPBIT_DAY_VARIANTS
-SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening", "skipFrom", "skipTo", "midBtc")
+SIGNAL_KEYS = ("useFibCh", "fibOnly", "fibBtc", "fibTouch", "minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening", "skipFrom", "skipTo", "midBtc")
 
 
 def size_trade(t, gap, p):
@@ -897,13 +971,15 @@ def backtest(body=None, progress=lambda d, t, m: None):
         for vn, ov in EXIT_VARIANTS:
             pv = {**p, **ov}
             vs = sig
+            vfm = None
             if fast and set(ov) & set(SIGNAL_KEYS) and set(ov) & set(SIGNAL_KEYS) <= TIME_KEYS and not pv["useMomo"]:
                 vs = _time_filter(raw, cs, pv, btc_h1)          # 시간만 다른 실험: 신호 다시 계산 안 함
             elif any(k in ov for k in SIGNAL_KEYS):
-                vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
+                vs, vind = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
+                vfm = vind.get("fibmap")
                 for k in range(min(warm, len(vs))):
                     vs[k] = None
-            vt = simulate(cs, vs, ind["atr"], pv, m, "")
+            vt = simulate(cs, vs, ind["atr"], pv, m, "", vfm)
             for t in vt:
                 size_trade(t, gap_at(t.pop("si")), p)
             var.setdefault(vn, []).extend(vt)
