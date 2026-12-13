@@ -6,7 +6,6 @@
 - 같은 날 손절선과 다른 기준이 겹치면 손절선(장중)을 먼저 맞았다고 봄 (보수적)
 - 앞 절반·뒤 절반, 3달씩 4구간, 큰 수익 5번 빼기, 체결 더 나쁘게 확인
 """
-from bisect import bisect_right
 from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -33,7 +32,6 @@ ENTRIES = {
     "B": "B. 바닥 박스 돌파: 180일 고점 대비 -30%↓ · 30일 박스(폭 40%↓) 위로 마감 + 거래량 2배↑",
     "C": "C. 과매도 탈출: 최근 10일 안에 RSI 30↓ → 오늘 RSI 40 위로 + 저점이 직전 저점보다 안 낮음",
     "D": "D. 기준용: 종가가 20일선 위로 다시 올라옴 + 거래량 1.5배↑ (하락폭 안 봄)",
-    "F": "F. 피보·채널: 최근 저점이 채널 아래쪽 선 3% 안 + 피보 0~0.5 구간 + 양봉 + 5일선 위로 꺾임 + 거래량 2배↑",
 }
 
 EXITS = {
@@ -43,54 +41,7 @@ EXITS = {
     "4": "④ 저점 이탈 + 최고가 대비 -25%",
     "5": "⑤ 저점 이탈 + 50일선 위로 올라탄 뒤 다시 아래 마감",
     "6": "⑥ ② + 비트코인이 50일선 아래로 내려가면",
-    "F": "Ⓕ 저점 이탈(피보 0 아래) 손절 + 피보 목표(0.618 또는 1) 도달 시 익절",
 }
-
-# ── 피보·채널 (사람 감 없이 숫자로 긋기) ──
-# 고점·저점 = 앞뒤 FIB_N봉 중 가장 높은/낮은 봉 (뒤 FIB_N봉이 지나야 확정 → 미래 안 봄)
-# 위쪽 선 = 최근 확정 고점 2개 연결, 아래쪽 선 = 최근 확정 저점 2개 연결 (FIB_LOOK봉 안)
-# 피보 0 = 최근 lowLook일 최저가, 피보 1 = 오늘 위치에서 위쪽 선 가격
-FIB_N = 5
-FIB_LOOK = 120
-
-
-def _pivots(cs, n=FIB_N):
-    hp, lp = [], []
-    for k in range(n, len(cs) - n):
-        w = cs[k - n:k + n + 1]
-        if cs[k]["h"] >= max(c["h"] for c in w):
-            hp.append(k)
-        if cs[k]["l"] <= min(c["l"] for c in w):
-            lp.append(k)
-    return hp, lp
-
-
-def _line(cs, ks, key, i):
-    """확정된 피벗 중 최근 2개(간격 FIB_N봉↑)를 이은 선의 함수. 없으면 None"""
-    j = bisect_right(ks, i - FIB_N)
-    got = [k for k in ks[:j] if k >= i - FIB_LOOK]
-    if len(got) < 2:
-        return None
-    k2 = got[-1]
-    k1 = next((k for k in reversed(got[:-1]) if k2 - k >= FIB_N), None)
-    if k1 is None:
-        return None
-    v1, v2 = cs[k1][key], cs[k2][key]
-    return lambda x: v1 + (v2 - v1) * (x - k1) / (k2 - k1)
-
-
-def _fib(cs, P, i, look):
-    up, lo = _line(cs, P[0], "h", i), _line(cs, P[1], "l", i)
-    if not up or not lo:
-        return None
-    w = cs[i - look + 1:i + 1]
-    k0 = min(range(len(w)), key=lambda x: w[x]["l"]) + i - look + 1
-    f0, f1 = cs[k0]["l"], up(i)
-    lw = lo(k0)
-    if f1 <= f0 * 1.05 or lw <= 0:
-        return None
-    return dict(f0=f0, f1=f1, pos=(cs[i]["c"] - f0) / (f1 - f0), touch=f0 <= lw * 1.03, lower=lo(i))
-
 
 # (이름, 진입, 정리, 옵션)
 # 옵션: btc=비트코인 일봉이 50일선 위일 때만 · btcMax=비트 50일선 거리 이 % 미만 · trail=최고가 대비 몇 % 빠지면 정리(정리 'T')
@@ -106,13 +57,6 @@ VARIANTS = [
     ("최종 승률형 (+8% 가면 본절)", "D", "3", FINAL_BE),
     ("참고: 5차 ⭐ (거래량 상한 없음)", "D", "3", G),
     ("참고: 최종 + 7일 -3~10%로 넓힘", "D", "3", dict(FINAL, chg7Min=-3)),
-    # 피보·채널 실험 (2026-12-13)
-    ("피보 단독: 채널 하단 반등 → 피보 1 익절", "F", "F", dict(tgt=1.0)),
-    ("피보 단독: 채널 하단 반등 → 피보 0.618 익절", "F", "F", dict(tgt=0.618)),
-    ("피보 단독: 채널 하단 반등 → 최고가 -15% 정리", "F", "3", {}),
-    ("피보 단독 + 비트 50일선 위 → 피보 1 익절", "F", "F", dict(btc=True, tgt=1.0)),
-    ("스윙 승률형 + 피보 0.382 아래만", "D", "3", dict(FINAL_BE, fibMax=0.382)),
-    ("스윙 승률형 + 피보 0.5 아래만", "D", "3", dict(FINAL_BE, fibMax=0.5)),
 ]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 업비트 결과에서 보인 실마리 ──
@@ -140,7 +84,6 @@ SW_EDGES = {
     "비트 50일선 거리%": [-10, -5, 0, 5, 10],
     "신호날 등락%": [0, 3, 6, 10, 15, 25],
     "하루 거래대금(억)": [10, 30, 100, 300],
-    "피보 위치": [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1],
 }
 
 
@@ -176,7 +119,7 @@ def _ind(cs):
     cl = [c["c"] for c in cs]
     vo = [c["v"] for c in cs]
     return dict(cl=cl, vo=vo, e20=ema(cl, 20), e50=ema(cl, 50), va=sma(vo, 20),
-                rs=dt.rsi_series(cl, 14), s5=sma(cl, 5))
+                rs=dt.rsi_series(cl, 14))
 
 
 def _signal(cs, I, i, kind):
@@ -228,25 +171,6 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
         sig[kind] = [i for i in range(200, len(cs) - 1)
                      if cs[i]["ts"] >= start and cs[i]["c"] * cs[i]["v"] >= p["minVal"] and _signal(cs, I, i, kind)]
     sig["ABCD"] = sorted(set(sig["A"] + sig["B"] + sig["C"] + sig["D"]))
-    P = _pivots(cs)
-    fibs = {}
-
-    def fb(i):
-        if i not in fibs:
-            fibs[i] = _fib(cs, P, i, p["lowLook"])
-        return fibs[i]
-
-    s5 = I["s5"]
-    sig["F"] = []
-    for i in range(200, len(cs) - 1):
-        if cs[i]["ts"] < start or cs[i]["c"] * cs[i]["v"] < p["minVal"] or not s5[i] or not s5[i - 1] or not I["va"][i - 1]:
-            continue
-        b = cs[i]
-        if not (b["c"] > b["o"] and b["c"] > s5[i] > s5[i - 1] and I["vo"][i] >= I["va"][i - 1] * 2):
-            continue
-        f = fb(i)
-        if f and f["touch"] and 0 < f["pos"] <= 0.5 and b["c"] > f["lower"]:
-            sig["F"].append(i)
     out = {}
     for vi, (vname, kind, ex_k, o) in enumerate(VARIANTS):
         trades, free_at, misses = [], -1, 0
@@ -282,10 +206,6 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                 continue
             if o.get("btc20") and not (bg and bg[1] is not None and bg[1] > 0):
                 continue
-            if o.get("fibMax") is not None:
-                f = fb(i)
-                if not f or not (0 <= f["pos"] <= o["fibMax"]):
-                    continue
             s0 = i
             if o.get("confirm"):   # 다음 날 종가가 신호날 종가보다 높게 마감해야 그다음 날 주문
                 if i + 2 >= len(cs) or cl[i + 1] <= cl[i]:
@@ -308,12 +228,6 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
             entry = min(cs[k]["o"], limit)
             if entry <= stop:
                 continue
-            tgt = None
-            if ex_k == "F":
-                f = fb(i)
-                tgt = f["f0"] + (f["f1"] - f["f0"]) * o.get("tgt", 1.0)
-                if tgt <= entry * 1.02:   # 목표까지 2%도 안 남으면 안 삼
-                    continue
             peak, why, ex = entry, None, None
             arm20 = arm50 = armb = armb20 = False   # 선 위로 한 번 올라탄 뒤에 다시 깨야 정리 (바닥에서 사자마자 팔지 않게)
             last = min(k + p["maxHold"], len(cs) - 1)
@@ -332,11 +246,6 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
                     ex = min(b["o"], line) if j > k else line
                     why = "손절(저점 이탈)" if line == stop else ("본절" if o.get("be") and line == entry * 1.003 else "최고가 대비 하락")
                     ex *= (1 - slip)
-                    break
-                if tgt and b["h"] >= tgt:
-                    ex = (max(b["o"], tgt) if j > k else tgt) * (1 - slip)
-                    why = "피보 목표 익절"
-                    peak = max(peak, b["h"])
                     break
                 peak = max(peak, b["h"])
                 if j == k:
@@ -371,8 +280,6 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
             stop_pct = (1 - stop / entry) * 100
             ft = _feat(cs, I, i, bg[0] if bg else None, cs[i]["c"] * cs[i]["v"])
             ft["손절선 거리%"] = stop_pct
-            f = fb(i)
-            ft["피보 위치"] = f["pos"] if f else None
             trades.append(dict(market=m, name=name, signalTime=cs[i]["t"][:10], entryTime=cs[k]["t"][:10],
                                exitTime=cs[j]["t"][:10], entry=entry, exit=ex, stop=stop, target="",
                                why=why, bars=j - k + 1, pct=pct, won=won, r=pct / max(stop_pct, 0.1),
