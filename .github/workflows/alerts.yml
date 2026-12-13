@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exchange: [bithumb]   # 업비트 백테스트 확인 뒤 [bithumb, upbit] 로 바꾸면 업비트 알림도 시작
+        exchange: [bithumb, upbit]   # 빗썸·업비트 따로 확인해서 알림 ([빗썸] / [업비트] 머리말)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,7 +32,9 @@ jobs:
       - name: 보낸 기록 불러오기
         uses: actions/cache/restore@v4
         with:
-          path: alerts_state*.json
+          path: |
+            alerts_state*.json
+            candles
           key: alerts-state-${{ matrix.exchange }}-${{ github.run_id }}
           restore-keys: alerts-state-${{ matrix.exchange }}-
       - name: 신호 확인하고 보내기
@@ -40,11 +42,14 @@ jobs:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           EXCHANGE: ${{ matrix.exchange }}
+          CANDLE_CACHE: candles
           ALERT_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
         run: python alerts.py
       - name: 보낸 기록 저장
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: alerts_state*.json
+          path: |
+            alerts_state*.json
+            candles
           key: alerts-state-${{ matrix.exchange }}-${{ github.run_id }}
