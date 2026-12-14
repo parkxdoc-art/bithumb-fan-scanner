@@ -2,7 +2,7 @@ name: 텔레그램 신호 알림
 
 on:
   schedule:
-    - cron: "3 * * * *"      # 매시 3분 (GitHub 사정으로 5~15분 늦을 수 있음)
+    - cron: "3 * * * *"      # 예비용. GitHub 예약은 자주 빠져서, 아래처럼 한 번 켜지면 5시간 반 동안 매시 3분에 직접 확인하고 다음 실행을 스스로 예약함
   workflow_dispatch:
     inputs:
       test:
@@ -14,10 +14,14 @@ concurrency:
   group: alerts
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: write
+
 jobs:
   alert:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 350
     strategy:
       fail-fast: false
       matrix:
@@ -43,8 +47,18 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           EXCHANGE: ${{ matrix.exchange }}
           CANDLE_CACHE: candles
-          ALERT_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
-        run: python alerts.py
+          FIRST_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
+        run: |
+          end=$(( $(date +%s) + 19800 ))     # 5시간 30분 동안
+          test=$FIRST_TEST
+          while :; do
+            ALERT_TEST=$test python alerts.py || echo "이번 확인 실패 (다음 시간에 다시)"
+            test=0
+            now=$(date +%s)
+            next=$(( (now / 3600 + 1) * 3600 + 180 ))   # 다음 정각 + 3분
+            [ $next -ge $end ] && break
+            sleep $(( next - now ))
+          done
       - name: 보낸 기록 저장
         if: always()
         uses: actions/cache/save@v4
@@ -53,3 +67,13 @@ jobs:
             alerts_state*.json
             candles
           key: alerts-state-${{ matrix.exchange }}-${{ github.run_id }}
+
+  next:
+    needs: alert
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: 다음 실행 예약 (끊기지 않게 이어 달리기)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run alerts.yml --repo ${{ github.repository }} --ref main -f test=false
