@@ -564,8 +564,7 @@ function renderPumpScan(res){
   const newAmb = ambs.map(r => ({market: r.market, name: r.name, key: "", reason: `애매: RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배`}))
     .concat(restNow ? top.map(r => ({market: r.market, name: r.name, key: "", reason: "12~15시 쉬는 시간에 뜬 후보"})) : []);
   const fmsgs = followUp("pump", res, w => {
-    const h = pumpHeld(w.market);
-    if (h) return {text: pumpHoldText(h, res.btc24), done: h.status === "보유중"};
+    if (pumpHeld(w.market)) return {skip: true, done: true};   // 산 코인은 아래 '보유 중' 카드에서 따로 안내
     const m = pumpEval(w);
     if (m.done && !m.ok) m.text += " (이미 샀다면 팔지 말고, 살 때 정한 손절 -5% · 12시간 +3% 확인 · 익절 +15%대로 가요)";
     return m;
@@ -582,7 +581,7 @@ function renderPumpScan(res){
   }
   const pumpCard = r => { const buy = r.close * (1 + (res.buf ?? 0.5) / 100); return card(r).replace(/<\/div>$/, "") + orderBox(buy, buy * 0.95, buy * (1 + (res.tgt ?? 15) / 100), `${res.bigRsi ? ((r.rsi || 0) >= res.bigRsi ? '💪 <b>금액 100만 원</b> (RSI 70↑ 강한 신호) · ' : '금액 50만 원 · ') : ''}3시간 안에 안 사지면 취소 · 산 뒤 12시간 안에 <b>${num(buy * 1.03)}</b>원(+3%)을 한 번도 못 넘으면 정리 · 비트코인 24시간 -2% 이하로 빠지면 바로 정리(⚠️ 손절 필요) · 3일 지나면 정리`) + whyBox(pumpWhy(r, res)) + "</div>"; };
   const ambCard = ambs.length ? `<div class="card" style="border-color:var(--amber)"><b style="color:var(--amber)">⏳ 애매해요 — 다음 타임에 한 번 더 검색</b><p class="note" style="margin:6px 0 0">기준에 살짝 못 미친 코인이에요. 지금은 사지 말고, 다음 정각 뒤에 다시 검색하면 맨 위에 결과를 알려드려요.</p>${ambs.map(r => `<p class="note" style="margin:8px 0 0"><b>${esc(r.name)}</b> ${esc(r.symbol)} · 거래대금 ${(r.volRatio || 0).toFixed(1)}배${(r.volRatio || 0) < 2 ? " (2배 필요)" : " ✅"} · RSI ${(r.rsi || 0).toFixed(0)}${(r.rsi || 0) < 60 ? " (60 필요)" : " ✅"} · 지금가 ${num(r.close)}</p>`).join("")}</div>` : "";
-  out.innerHTML = followCard(fmsgs) + `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
+  out.innerHTML = `<div id="pumpHold"></div>` + followCard(fmsgs) + `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
     <p class="note" style="margin:6px 0 0">기준은 딱 하나예요.<br>✅ 거래대금 7일 평균의 <b>2배↑</b><br>✅ RSI <b>60↑</b><br>✅ ⚠️ 경고 <b>없음</b> (7일 +30%↑ · 일봉 과열 · 24시간 +10%↑ 아님)<br>거래대금이 많이 터진 순서로 보여줘요.</p>
     <p class="note" style="margin:6px 0 0">${esc(tm(res.time))} 기준 · 코인 ${res.coins}개 확인 · 비트코인 24시간 ${res.btc24 == null ? "-" : pct(res.btc24)}</p></div>` +
     (() => {
@@ -599,6 +598,7 @@ function renderPumpScan(res){
     })() +
     ambCard + `<details class="card"><summary>나머지 참고용 보기 (${early.length + late.length + mkt.length}개)</summary>` +
     grp("돈은 들어오는데 RSI가 아직 60 미만", early) + grp("이미 크게 오른 코인 ⚠️", late) + grp("시장 따라 오르는 코인 (거래대금 평소 수준)", mkt) + `</details>`;
+  renderPumpHold();
 }
 const renderPumpBt = res => renderBtInto("pumpbt", res);
 const renderSuperBt = res => renderBtInto("superbt", res);
@@ -757,17 +757,45 @@ const wLoad = () => { try { return JSON.parse(localStorage.getItem(WK) || "[]");
 const wSave = a => { try { localStorage.setItem(WK, JSON.stringify(a)); } catch(e) {} };
 // 재검색 때 이미 모의매수로 갖고 있는(또는 주문 걸린) 급등주면 '패스' 대신 보유 규칙을 알려줌
 const pumpHeld = market => pLoad().find(x => x.kind === "pump" && x.market === market && OPEN.includes(x.status));
-function pumpHoldText(t, btc24){
-  const hhmm = d => `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  if (t.status !== "보유중") return `📌 지정가 ${num(t.limit)}원 주문이 걸려 있어요. 힘이 빠져도 주문 시간(${t.wait || 3}시간)까지는 그대로 두고, 체결되면 규칙대로 관리해요.`;
-  const b = t.fill || t.limit, f = new Date(String(t.fillTime || "").replace(" ", "T"));
-  const ok = !isNaN(f);
-  const chkBy = ok ? hhmm(new Date(f.getTime() + (t.chkH || 12) * 3600000)) : `${t.chkH || 12}시간 안`;
-  const endBy = ok ? hhmm(new Date(f.getTime() + (t.maxH || 72) * 3600000)) : `${(t.maxH || 72) / 24}일 뒤`;
-  if (btc24 != null && btc24 <= -2) return `🚨 보유 중 (매수가 ${num(b)}원) · 비트코인 24시간 ${pct(btc24, 1)}로 −2% 아래예요. 규칙대로 지금 정리해요.`;
-  return `📌 보유 중 (매수가 ${num(b)}원). RSI·거래대금이 식은 건 파는 신호가 아니에요. 규칙대로 들고 가요: ` +
-    `손절 ${num(b * (1 - (t.stopPct || 5) / 100))}원 · ${chkBy}까지 ${num(b * (1 + (t.chkPct || 3) / 100))}원(+${t.chkPct || 3}%) 한 번도 못 넘으면 정리 · ` +
-    `익절 ${num(b * (1 + (t.tgtPct || 15) / 100))}원 · ${endBy} 지나면 정리 · 비트코인 24시간 −2% 아래면 정리`;
+// 급등주로 산(또는 주문 건) 코인: 코인마다 카드 하나 — 지금 들고 갈지, 팔지를 백테스트 규칙 그대로 서버에서 계산
+let holdCache = {at: 0, html: ""};
+async function renderPumpHold(){
+  const box = $("#pumpHold"); if (!box) return;
+  if (Date.now() - holdCache.at < 120000) { box.innerHTML = holdCache.html; return; }   // 2분 안엔 다시 안 물어봄
+  const todo = ACCS.flatMap(a => pLoad(a.key).filter(x => x.kind === "pump" && OPEN.includes(x.status)));
+  if (!todo.length) { box.innerHTML = ""; holdCache = {at: Date.now(), html: ""}; return; }
+  box.innerHTML = `<div class="card note">산 급등주 ${new Set(todo.map(x => x.market)).size}개 상태 확인 중…</div>`;
+  let r;
+  try { r = await (await fetch("/api/paper/check", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({trades: todo})})).json(); }
+  catch(e) { box.innerHTML = `<div class="card note">산 급등주 상태를 못 불러왔어요. 모의 탭에서 '상태 업데이트'를 눌러주세요.</div>`; return; }
+  const by = {}; (r.results || []).forEach(x => by[x.id] = x);
+  for (const a of ACCS) { const all = pLoad(a.key); for (const t of all) { const u = by[t.id]; if (u) { Object.assign(t, u); t.checked = r.time; } } pSave(a.key, all); }
+  const seen = new Set(), list = [];
+  for (const t of todo) { if (seen.has(t.market)) continue; seen.add(t.market); list.push(Object.assign({}, t, by[t.id] || {})); }
+  const won = v => (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
+  const one = t => {
+    const b = t.fill || t.limit;
+    let head, color;
+    if (t.status === "보유중") { head = "🟢 들고 가요 — 아직 파는 조건이 아니에요"; color = "var(--green, #2e7d32)"; }
+    else if (t.status === "주문 대기" || t.status === "새로 추가") { head = `⏳ 지정가 ${num(t.limit)}원 주문 대기 중 (${t.wait || 3}시간까지)`; color = "var(--amber)"; }
+    else if (t.status === "미체결 취소") { head = "✋ 주문 취소하세요 — 3시간 안에 체결이 안 됐어요"; color = "var(--amber)"; }
+    else if (t.status === "손절가 오류(매수 안 함)") { head = "✋ 매수 안 하는 신호예요 (손절가 계산 오류)"; color = "var(--amber)"; }
+    else {
+      const why = {"손절": "손절가 -5% 닿음", "익절": "익절가 +15% 닿음 🎉", "힘없어 정리": "12시간 안에 +3%를 한 번도 못 넘음", "3일 정리": "산 지 3일 지남",
+                   "손절필요(비트코인 급락)": "비트코인 24시간 −2% 아래로 빠짐"}[t.status] || t.status;
+      head = `🔴 지금 정리하세요 — ${why}`; color = "var(--red, #c62828)";
+    }
+    const rows = [["매수가", t.fill ? num(t.fill) + "원" : "-"], ["지금가", t.last ? num(t.last) + "원" : "-"]];
+    if (t.won != null) rows.push([t.status === "보유중" ? "평가 손익" : "손익", `<b class="${t.won > 0 ? "up" : t.won < 0 ? "dn" : ""}">${won(t.won)}</b>`]);
+    if (b) rows.push(["손절 / 익절", `${num(b * (1 - (t.stopPct || 5) / 100))} / ${num(b * (1 + (t.tgtPct || 15) / 100))}`]);
+    const exitLine = t.exitTime ? `<p class="note" style="margin:6px 0 0">규칙상 ${esc(tm(t.exitTime))}에 ${num(t.exit)}원에서 '${esc(t.status)}' 조건이 나왔어요. 아직 들고 있다면 지금 정리해요.</p>` : "";
+    return `<div class="card" style="border-color:${color}"><div class="row"><div>${bName(t.name || t.market, t.market)} <small>급등주 · 신호 ${esc(tm(t.signalTime))}</small></div></div>
+      <p style="margin:6px 0 0;color:${color}"><b>${head}</b></p>
+      <div class="kv" style="margin-top:6px">${rows.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join("")}</div>
+      ${t.note && t.status === "보유중" ? `<p class="note" style="margin:6px 0 0">${esc(t.note)} · 비트코인 24시간 −2% 아래면 정리</p>` : ""}${exitLine}</div>`;
+  };
+  box.innerHTML = `<p class="note" style="margin:10px 4px 4px"><b>산 급등주 (${list.length}개) · ${esc(r.time || "")} 기준</b></p>` + list.map(one).join("");
+  holdCache = {at: Date.now(), html: box.innerHTML};
 }
 function followUp(kind, res, evalFn, newAmb){
   if (!res || !fresh(res.time)) return [];
@@ -777,6 +805,7 @@ function followUp(kind, res, evalFn, newAmb){
   const msgs = [], keep = [];
   for (const w of mine) {
     const m = evalFn(w);
+    if (m.skip) continue;
     msgs.push({name: w.name, why: w.reason, text: m.text, ok: m.ok});
     if (!m.done && (w.count || 1) < 3) keep.push(Object.assign({}, w, {count: (w.count || 1) + 1}));
     else if (!m.done) msgs[msgs.length - 1].text += " (3번째라 이제 패스)";
