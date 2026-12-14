@@ -403,11 +403,6 @@ BT_VARIANTS = [
     ("손절필요 B: 최종 규칙(12~15시 뺌) + 매수가 -3% 아래 마감 & 거래량 줄면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "B"}),
     ("손절필요 C: 최종 규칙(12~15시 뺌) + 비트코인 24시간 -2% 이하로 빠지면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
     ("손절필요 D: 최종 규칙(12~15시 뺌) + 산 뒤 6시간 동안 매수가 위로 못 가면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "D"}),
-    # RSI 기준 낮추기 실험 (2026-12-14): 나머지 조건은 '손절필요 C'와 똑같음
-    ("RSI 58↑로 낮춤 (나머지는 손절필요 C와 같음)", "core58_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
-    ("RSI 55↑로 낮춤 (나머지는 손절필요 C와 같음)", "core55_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
-    ("참고: RSI 58~60 코인만 (새로 늘어나는 매매)", "mid58_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
-    ("참고: RSI 55~60 코인만 (새로 늘어나는 매매)", "mid55_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -425,10 +420,6 @@ UPBIT_VARIANTS = [
     ("승률 올리기: 익절 +12%", "core_btc24", 5, 12, 0, 72, 12, 3, True, dict(_UF)),
     ("승률 올리기: +5% 본절 + 익절 +12%", "core_btc24", 5, 12, 0, 72, 12, 3, True, dict(_UF, be=5)),
     ("참고: RSI 70↑ 강한 신호는 100만 원 (금액만 키운 것)", *_U, dict(_UF, bigRsi=70)),
-    ("RSI 58↑로 낮춤 (나머지는 업비트 최종과 같음)", "core58_btc24", 5, 15, 0, 72, 12, 3, True, dict(_UF)),
-    ("RSI 55↑로 낮춤 (나머지는 업비트 최종과 같음)", "core55_btc24", 5, 15, 0, 72, 12, 3, True, dict(_UF)),
-    ("참고: RSI 58~60 코인만 (새로 늘어나는 매매)", "mid58_btc24", 5, 15, 0, 72, 12, 3, True, dict(_UF)),
-    ("참고: RSI 55~60 코인만 (새로 늘어나는 매매)", "mid55_btc24", 5, 15, 0, 72, 12, 3, True, dict(_UF)),
 ]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
@@ -549,18 +540,11 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 (c / cl[i - 24] - 1) * 100 >= 10)
         core = rsi_ok and not warn
         b = btc_at(alert)
-        b24 = b is not None and b[1] > -2
-        r = rs[i] if rs[i] is not None else 0
         val24 = sum(cs[k]["c"] * vo[k] for k in range(i - 23, i + 1))
         flags[i] = dict(vol=True, nowarn=rsi_ok, core=core, vr=vr, val24=val24,
                         core_btc=core and b is not None and b[0] > 0,
-                        core_btc24=core and b24,
-                        # RSI 기준 낮추기 실험 (2026-12-14, 카이아 RSI 58 놓친 뒤)
-                        core55_btc24=r >= 55 and not warn and b24,
-                        core58_btc24=r >= 58 and not warn and b24,
-                        mid55_btc24=55 <= r < 60 and not warn and b24,
-                        mid58_btc24=58 <= r < 60 and not warn and b24)
-        if r >= 55 and not warn:   # 매수 순간에 보이는 특징 (손절 원인 찾기용)
+                        core_btc24=core and b is not None and b[1] > -2)
+        if core:   # 매수 순간에 보이는 특징 (손절 원인 찾기용)
             try:
                 ft = features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at) or {}
             except Exception:
