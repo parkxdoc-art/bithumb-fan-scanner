@@ -564,6 +564,13 @@ function renderPumpScan(res){
   const newAmb = ambs.map(r => ({market: r.market, name: r.name, key: "", reason: `애매: RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배`}))
     .concat(restNow ? top.map(r => ({market: r.market, name: r.name, key: "", reason: "12~15시 쉬는 시간에 뜬 후보"})) : []);
   const fmsgs = followUp("pump", res, w => {
+    const h = pumpHeld(w.market);
+    if (h) return {text: pumpHoldText(h, res.btc24), done: h.status === "보유중"};
+    const m = pumpEval(w);
+    if (m.done && !m.ok) m.text += " (이미 샀다면 팔지 말고, 살 때 정한 손절 -5% · 12시간 +3% 확인 · 익절 +15%대로 가요)";
+    return m;
+  }, newAmb);
+  function pumpEval(w){
     const r = all.find(x => x.market === w.market);
     if (!r) return {text: "❌ 이번 검색 목록에서 빠졌어요 (거래대금 줄어듦). 패스해요.", done: true};
     const blocked = (res.btc24 != null && res.btc24 <= -2) || [0, 6].includes(new Date().getDay());
@@ -572,7 +579,7 @@ function renderPumpScan(res){
     if (r.warn.length) return {text: `❌ 경고가 붙었어요 (${r.warn.join(", ")}). 이미 올라서 패스해요.`, done: true};
     if (pAmb(r)) return {text: `⏳ 아직 애매해요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 다음 타임에 한 번 더 검색해요.`, done: false};
     return {text: `❌ 힘이 빠졌어요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 패스해요.`, done: true};
-  }, newAmb);
+  }
   const pumpCard = r => { const buy = r.close * (1 + (res.buf ?? 0.5) / 100); return card(r).replace(/<\/div>$/, "") + orderBox(buy, buy * 0.95, buy * (1 + (res.tgt ?? 15) / 100), `${res.bigRsi ? ((r.rsi || 0) >= res.bigRsi ? '💪 <b>금액 100만 원</b> (RSI 70↑ 강한 신호) · ' : '금액 50만 원 · ') : ''}3시간 안에 안 사지면 취소 · 산 뒤 12시간 안에 <b>${num(buy * 1.03)}</b>원(+3%)을 한 번도 못 넘으면 정리 · 비트코인 24시간 -2% 이하로 빠지면 바로 정리(⚠️ 손절 필요) · 3일 지나면 정리`) + whyBox(pumpWhy(r, res)) + "</div>"; };
   const ambCard = ambs.length ? `<div class="card" style="border-color:var(--amber)"><b style="color:var(--amber)">⏳ 애매해요 — 다음 타임에 한 번 더 검색</b><p class="note" style="margin:6px 0 0">기준에 살짝 못 미친 코인이에요. 지금은 사지 말고, 다음 정각 뒤에 다시 검색하면 맨 위에 결과를 알려드려요.</p>${ambs.map(r => `<p class="note" style="margin:8px 0 0"><b>${esc(r.name)}</b> ${esc(r.symbol)} · 거래대금 ${(r.volRatio || 0).toFixed(1)}배${(r.volRatio || 0) < 2 ? " (2배 필요)" : " ✅"} · RSI ${(r.rsi || 0).toFixed(0)}${(r.rsi || 0) < 60 ? " (60 필요)" : " ✅"} · 지금가 ${num(r.close)}</p>`).join("")}</div>` : "";
   out.innerHTML = followCard(fmsgs) + `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
@@ -748,6 +755,20 @@ setInterval(() => { dayGate(); pumpGate(); if (last.pumpscan && !isUnlocked("pum
 const WK = "watch_v1";
 const wLoad = () => { try { return JSON.parse(localStorage.getItem(WK) || "[]"); } catch(e) { return []; } };
 const wSave = a => { try { localStorage.setItem(WK, JSON.stringify(a)); } catch(e) {} };
+// 재검색 때 이미 모의매수로 갖고 있는(또는 주문 걸린) 급등주면 '패스' 대신 보유 규칙을 알려줌
+const pumpHeld = market => pLoad().find(x => x.kind === "pump" && x.market === market && OPEN.includes(x.status));
+function pumpHoldText(t, btc24){
+  const hhmm = d => `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (t.status !== "보유중") return `📌 지정가 ${num(t.limit)}원 주문이 걸려 있어요. 힘이 빠져도 주문 시간(${t.wait || 3}시간)까지는 그대로 두고, 체결되면 규칙대로 관리해요.`;
+  const b = t.fill || t.limit, f = new Date(String(t.fillTime || "").replace(" ", "T"));
+  const ok = !isNaN(f);
+  const chkBy = ok ? hhmm(new Date(f.getTime() + (t.chkH || 12) * 3600000)) : `${t.chkH || 12}시간 안`;
+  const endBy = ok ? hhmm(new Date(f.getTime() + (t.maxH || 72) * 3600000)) : `${(t.maxH || 72) / 24}일 뒤`;
+  if (btc24 != null && btc24 <= -2) return `🚨 보유 중 (매수가 ${num(b)}원) · 비트코인 24시간 ${pct(btc24, 1)}로 −2% 아래예요. 규칙대로 지금 정리해요.`;
+  return `📌 보유 중 (매수가 ${num(b)}원). RSI·거래대금이 식은 건 파는 신호가 아니에요. 규칙대로 들고 가요: ` +
+    `손절 ${num(b * (1 - (t.stopPct || 5) / 100))}원 · ${chkBy}까지 ${num(b * (1 + (t.chkPct || 3) / 100))}원(+${t.chkPct || 3}%) 한 번도 못 넘으면 정리 · ` +
+    `익절 ${num(b * (1 + (t.tgtPct || 15) / 100))}원 · ${endBy} 지나면 정리 · 비트코인 24시간 −2% 아래면 정리`;
+}
 function followUp(kind, res, evalFn, newAmb){
   if (!res || !fresh(res.time)) return [];
   const seenKey = "wseen_" + kind, msgKey = "wmsg_" + kind;
