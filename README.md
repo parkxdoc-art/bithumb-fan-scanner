@@ -24,3 +24,9 @@
 ## Render
 - Build: `pip install -r requirements.txt`
 - Start: `gunicorn -w 1 --threads 4 -b 0.0.0.0:$PORT app:app` (워커는 꼭 1개)
+
+## 국장 스윙 스캐너 (krx.py, 따로 도는 앱)
+- 같은 저장소, Render 서비스만 따로 (이름 예: krx-swing-scanner)
+- Build: `pip install -r requirements.txt`
+- Start: `gunicorn -w 1 --threads 4 -b 0.0.0.0:$PORT krx:app`
+- 데이터: 네이버 금융 공개 일봉 (계좌·앱키 필요 없음)
