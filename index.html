@@ -585,7 +585,8 @@ function renderPumpScan(res){
   const vol2 = r => (r.volRatio || 0) >= 2;
   const maxShow = res.params.maxShow || 5;
   const all = res.rows || [];
-  const pick = all.filter(r => r.core && !r.warn.length).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0));
+  const heldAny = m => ACCS.some(a => pLoad(a.key).some(x => x.kind === "pump" && x.market === m && OPEN.includes(x.status)));   // 이미 산 코인은 후보·애매 목록에서 빼고 위 '산 급등주' 카드로만 보여줌
+  const pick = all.filter(r => r.core && !r.warn.length && !heldAny(r.market)).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0));
   const top = pick.slice(0, maxShow);
   const rest = all.filter(r => !top.includes(r) && r.score >= min);
   const early = rest.filter(r => vol2(r) && !r.warn.length);
@@ -593,7 +594,7 @@ function renderPumpScan(res){
   const mkt = rest.filter(r => !vol2(r));
   const grp = (title, list) => `<p class="note" style="margin:10px 0 4px"><b>${title} (${list.length})</b></p>` + list.map(card).join("");
   const restNow = (() => { const hr = new Date().getHours(); return hr >= 12 && hr < 15; })();
-  const ambs = all.filter(pAmb).sort((a, b) => (b.rsi || 0) + (b.volRatio || 0) * 5 - (a.rsi || 0) - (a.volRatio || 0) * 5).slice(0, 5);
+  const ambs = all.filter(r => pAmb(r) && !heldAny(r.market)).sort((a, b) => (b.rsi || 0) + (b.volRatio || 0) * 5 - (a.rsi || 0) - (a.volRatio || 0) * 5).slice(0, 5);
   const topIds = top.map(r => r.market);
   const newAmb = ambs.map(r => ({market: r.market, name: r.name, key: "", reason: `애매: RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배`}))
     .concat(restNow ? top.map(r => ({market: r.market, name: r.name, key: "", reason: "12~15시 쉬는 시간에 뜬 후보"})) : []);
