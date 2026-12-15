@@ -41,42 +41,68 @@ def fetch_days(code, n=800):
     return []
 
 
-def fetch_us(sym, t=8, hosts=("query1", "query2")):
-    """미국 지수 일봉 {미국 날짜: 종가}. 미국 연준 통계(FRED) → 야후(query1→query2) → stooq. 각 요청 t초 안에 끝냄"""
+US_ERR = {}
+
+
+def _us_fred(sym, t):
+    fid = {"^IXIC": "NASDAQCOM", "^VIX": "VIXCLS"}[sym]
+    r = requests.get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={fid}&cosd=2016-01-01", timeout=(5, t),
+                     headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36", "Accept": "text/csv,*/*"})
     out = {}
-    fid = {"^IXIC": "NASDAQCOM", "^VIX": "VIXCLS"}.get(sym)
-    if fid:
+    for line in r.text.splitlines()[1:]:
+        x = line.strip().split(",")
+        if len(x) == 2 and x[1] not in ("", "."):
+            out[datetime.strptime(x[0], "%Y-%m-%d").date()] = float(x[1])
+    return out, r.status_code
+
+
+def _us_yahoo(sym, t):
+    r = requests.get(f"https://query2.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}?range=10y&interval=1d", timeout=(5, t),
+                     headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36"})
+    out = {}
+    res = r.json()["chart"]["result"][0]
+    for ts, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]):
+        if c:
+            out[datetime.fromtimestamp(ts, timezone.utc).date()] = float(c)
+    return out, r.status_code
+
+
+def _us_naver(sym, t):
+    """네이버 해외지수 (나스닥 .IXIC / VIX .VIX)"""
+    code = {"^IXIC": ".IXIC", "^VIX": ".VIX"}[sym]
+    out, st = {}, 0
+    for page in range(1, 25):
+        r = S.get(f"https://api.stock.naver.com/index/{code}/price?pageSize=100&page={page}", timeout=(5, t))
+        st = r.status_code
+        rows = r.json()
+        if isinstance(rows, dict):
+            rows = rows.get("result") or rows.get("datas") or []
+        if not rows:
+            break
+        for x in rows:
+            d = (x.get("localTradedAt") or x.get("localDate") or "")[:10].replace(".", "-")
+            c = str(x.get("closePrice") or x.get("closePriceRaw") or "").replace(",", "")
+            if len(d) == 10 and c:
+                out[datetime.strptime(d.replace("-", ""), "%Y%m%d").date()] = float(c)
+        if out and min(out) < datetime(2018, 1, 1).date():
+            break
+    return out, st
+
+
+def fetch_us(sym, t=10, hosts=None):
+    """미국 지수 일봉 {미국 날짜: 종가}. 네이버 해외지수 → 연준 통계(FRED) → 야후. 실패 이유는 US_ERR에 남김"""
+    errs = []
+    for nm, fn in (("네이버", _us_naver), ("FRED", _us_fred), ("야후", _us_yahoo)):
         try:
-            r = S.get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={fid}&cosd=2016-01-01", timeout=(4, t + 6))
-            for line in r.text.splitlines()[1:]:
-                x = line.strip().split(",")
-                if len(x) == 2 and x[1] not in ("", "."):
-                    out[datetime.strptime(x[0], "%Y-%m-%d").date()] = float(x[1])
-        except Exception:
-            pass
-        if len(out) >= 500:
-            return out
-    for host in hosts:
-        try:
-            r = S.get(f"https://{host}.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}?range=10y&interval=1d", timeout=(4, t))
-            res = r.json()["chart"]["result"][0]
-            for ts, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]):
-                if c:
-                    out[datetime.fromtimestamp(ts, timezone.utc).date()] = float(c)
-        except Exception:
-            pass
-        if len(out) >= 500:
-            return out
-    try:
-        st = {"^IXIC": "^ndq", "^VIX": "^vix"}.get(sym, sym)
-        r = S.get(f"https://stooq.com/q/d/l/?s={st}&i=d", timeout=(4, t))
-        for line in r.text.splitlines()[1:]:
-            x = line.split(",")
-            if len(x) >= 5 and x[4] not in ("", "null"):
-                out[datetime.strptime(x[0], "%Y-%m-%d").date()] = float(x[4])
-    except Exception:
-        pass
-    return out
+            out, st = fn(sym, t)
+            if len(out) >= 500:
+                US_ERR[sym] = f"{nm}에서 받음"
+                return out
+            errs.append(f"{nm} {st} {len(out)}일")
+        except Exception as e:
+            errs.append(f"{nm} {type(e).__name__}")
+    US_ERR[sym] = ", ".join(errs)
+    return {}
 
 
 # FOMC 결과 발표일(미국 날짜, 이틀 회의의 둘째 날 + 2020년 긴급 발표). 한국 시장은 다음 날 아침에 반응
@@ -389,9 +415,9 @@ def backtest(p, prog=lambda m: None):
     nq, vx = fetch_us("^IXIC"), fetch_us("^VIX")
     nqd, vxd = sorted(nq), sorted(vx)
     if len(nq) < 500:
-        errs.append("나스닥 데이터를 못 받아서 나스닥 조건은 꺼짐")
+        errs.append(f"나스닥 데이터를 못 받아서 나스닥 조건은 꺼짐 ({US_ERR.get('^IXIC', '')})")
     if len(vx) < 500:
-        errs.append("VIX 데이터를 못 받아서 VIX 조건은 꺼짐")
+        errs.append(f"VIX 데이터를 못 받아서 VIX 조건은 꺼짐 ({US_ERR.get('^VIX', '')})")
 
     def us(t):
         """한국 날짜 t 아침에 알고 있는 마지막 미국장: (나스닥 등락%, VIX)"""
@@ -471,8 +497,8 @@ def check():
     """데이터가 제대로 오는지 빠르게 점검"""
     t0 = time.time()
     ex = ThreadPoolExecutor(2)
-    fn = ex.submit(fetch_us, "^IXIC", 4, ())
-    fv = ex.submit(fetch_us, "^VIX", 4, ())
+    fn = ex.submit(fetch_us, "^IXIC", 3)
+    fv = ex.submit(fetch_us, "^VIX", 3)
     uni, errs = universe(20)
     sam = fetch_days("005930", 30)
     idx = fetch_days("KOSPI", 30)
@@ -480,14 +506,14 @@ def check():
     ex.shutdown(wait=False)
     if nq:
         d = max(nq)
-        errs = errs + [f"나스닥 {len(nq)}일치 · 마지막 {d} {nq[d]:,.0f}"]
+        errs = errs + [f"나스닥 {len(nq)}일치 · 마지막 {d} {nq[d]:,.0f} ({US_ERR.get('^IXIC', '')})"]
     else:
-        errs = errs + ["나스닥 못 받음"]
+        errs = errs + [f"나스닥 못 받음 ({US_ERR.get('^IXIC', '')})"]
     if vx:
         d = max(vx)
-        errs = errs + [f"VIX {len(vx)}일치 · 마지막 {d} {vx[d]:.1f}"]
+        errs = errs + [f"VIX {len(vx)}일치 · 마지막 {d} {vx[d]:.1f} ({US_ERR.get('^VIX', '')})"]
     else:
-        errs = errs + ["VIX 못 받음"]
+        errs = errs + [f"VIX 못 받음 ({US_ERR.get('^VIX', '')})"]
     return dict(ok=bool(uni and sam and idx), stocks=len(uni), sample=[u[1] for u in uni[:6]],
                 samsung=f"{sam[-1]['t']:%Y-%m-%d} 종가 {sam[-1]['c']:,.0f}원" if sam else "못 받음",
                 kospi=f"{idx[-1]['t']:%Y-%m-%d} {idx[-1]['c']:,.2f}" if idx else "못 받음",
