@@ -146,7 +146,7 @@ def universe(per_market=150):
                     continue
                 if "스팩" in name or name.endswith(("우", "우B", "우C")) or re.search(r"\d+호$", name):
                     continue
-                got.append((code, name, mk))
+                got.append((code, name, mk, len(got)))
         out += got[:per_market]
     return out, errs
 
@@ -221,7 +221,26 @@ PUMP = [
     ("P9 = P1 + 200일선 위만", "P", "R", {**_P, "ma": 200}),
     ("P10 = P1 + 시가 지지 없음", "P", "R", {**_P, "keep": False}),
 ]
-SETS = {"final": None, "pump": PUMP}
+_Q = {**_P, "tp": 10, "minV": 10e8, "rank": "first"}
+_FE = {**_FIN, "top": 150}                     # 최종 전략은 원래처럼 시장별 시총 상위 150(=300종목) · 거래대금 30억
+PUMP2 = [
+    ("Q1 급등 눌림 기본: +15% 급등 → -10% 눌림 · 시가 지지 · 익절 +10% (1,000종목 · 거래대금 10억↑)", "P", "R", _Q),
+    ("Q2 = Q1 + 급등날 거래량 5배↑", "P", "R", {**_Q, "volx": 5}),
+    ("Q3 = Q1 + 익절 +15%", "P", "R", {**_Q, "tp": 15}),
+    ("Q4 = Q1 + 눌림 -7%", "P", "R", {**_Q, "pb": 7}),
+    ("Q5 = Q1 + 상한가(+29%↑) 급등만", "P", "R", {**_Q, "spk": 29}),
+    ("Q6 = Q1 + 지정가 종가 그대로", "P", "R", {**_Q, "lb": 0}),
+    ("📈 최고 수익 혼자 (비교용)", "E", "R", {**_FE, "lb": -4}),
+    ("⚖️ 추천(균형) 혼자 (비교용)", "E", "R", {**_FE, "nqSkip": True}),
+]
+COMBOS = {"pump2": [
+    ("📈+🚀 최고 수익 + 급등 눌림 Q1 (같은 10자리)", [6, 0], {**_FE, "lb": -4}),
+    ("📈+🚀 최고 수익 + 급등 눌림 Q2", [6, 1], {**_FE, "lb": -4}),
+    ("⚖️+🚀 추천(균형) + 급등 눌림 Q1", [7, 0], {**_FE, "nqSkip": True}),
+    ("⚖️+🚀 추천(균형) + 급등 눌림 Q2", [7, 1], {**_FE, "nqSkip": True}),
+]}
+UNI = {"pump2": 500}
+SETS = {"final": None, "pump": PUMP, "pump2": PUMP2}
 PUMP_COMMON = ("급등 후 눌림 공통: 시총 상위 300 · 거래대금 30억↑ · 급등날 거래량 3배↑(P8은 5배) · 급등 하나에 신호 한 번 · 다음 날 지정가 하루만 · "
                "10자리 · 코스피 50일선 아래면 금액 절반 · FOMC 앞뒤 쉬기 · 정리: 2일 RSI 70↑ / 최대 보유일 / 손절")
 
@@ -256,16 +275,19 @@ def _signals(cs):
     return sig, dict(s5=s5, s20=s20, s60=s60, s200=s200, val=val, rs=rs, r2=r2, rs60=rs60, va=sma(vo, 20))
 
 
-def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None):
+def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None, rank=0):
     sig, I = _signals(cs)
     out = {}
     for vi, (vn, ek, xk, o) in enumerate(vlist or VARIANTS):
         trades, free = [], 0
         H = o.get("hold", p["maxHold"])
+        if o.get("top") and rank >= o["top"]:
+            out[vi] = []
+            continue
         for i in (_psig(cs, o, I) if ek == "P" else sorted(sig[ek])):
             if i < free or i + 1 >= len(cs) or cs[i]["t"] < start:
                 continue
-            if (I["val"][i] or 0) < p["minValue"]:
+            if (I["val"][i] or 0) < o.get("minV", p["minValue"]):
                 continue
             if o.get("r2") is not None and not (I["r2"][i] is not None and I["r2"][i] < o["r2"]):
                 continue
@@ -320,7 +342,7 @@ def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None):
                                fomc=cs[k]["t"].date() in FOMC_KR, sig=cs[i]["t"], buy=cs[k]["t"], sell=cs[j]["t"], entry=entry,
                                exit=ex, stop=stop, why=why, hold=j - k + 1, pct=pct, won=p["amount"] * pct / 100,
                                peak=(peak / entry - 1) * 100, rsi=I["rs"][i], val=(I["val"][i] or 0) / 1e8,
-                               score={"val": -(I["val"][i] or 0), "r2": I["r2"][i] or 0, "rs": -(I["rs60"][i] or 0)}[o.get("rank", "val")],
+                               score={"val": -(I["val"][i] or 0), "r2": I["r2"][i] or 0, "rs": -(I["rs60"][i] or 0), "first": -1}[o.get("rank", "val")],
                                gross=p["amount"] * (ex / entry - 1)))
             free = j + p["cooldown"]
         out[vi] = trades
@@ -429,7 +451,7 @@ def backtest(p, prog=lambda m: None):
     VL = SETS.get((p or {}).get("set")) or VARIANTS
     p = {**DEF, **{k: v for k, v in (p or {}).items() if k in DEF}}
     prog("종목 목록 받는 중…")
-    uni, errs = universe()
+    uni, errs = universe(UNI.get((p0 or {}).get("set"), 150))
     if not uni:
         raise RuntimeError("종목 목록을 못 받았어요: " + "; ".join(errs[:2]))
     idx = fetch_days("KOSPI", p["days"] + 200)
@@ -470,7 +492,7 @@ def backtest(p, prog=lambda m: None):
     done, used = [0], [0]
 
     def one(u):
-        code, name, mk = u
+        code, name, mk = u[:3]
         cs = fetch_days(code, p["days"] + 200)
         done[0] += 1
         if done[0] % 20 == 0:
@@ -478,7 +500,7 @@ def backtest(p, prog=lambda m: None):
         if len(cs) < 120:
             return None
         used[0] += 1
-        return _bt_coin(code, name, cs, p, mkt_ok, start, VL)
+        return _bt_coin(code, name, cs, p, mkt_ok, start, VL, u[3] if len(u) > 3 else 0)
 
     with ThreadPoolExecutor(6) as ex:
         for r in ex.map(one, uni):
@@ -493,6 +515,15 @@ def backtest(p, prog=lambda m: None):
         takenAll[k] = taken
         s = _summ(taken, p, start, end)
         s.update(name=vn, entry=ek, exitKey=xk, unlimited=unl, cands=len(per[k]), skipped=pf["skipped"],
+                 pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - p["capital"]) / p["capital"] * 100)
+        vs.append(s)
+    for cn, ks, o in COMBOS.get((p0 or {}).get("set"), []):      # 섞기: 여러 실험 신호를 같은 자리에서 같이 굴림
+        cands = [t for kk in ks for t in per[kk]]
+        taken, pf = _portfolio(cands, p, o.get("pos"), o)
+        k = len(vs)
+        takenAll[k] = taken
+        s = _summ(taken, p, start, end)
+        s.update(name=cn, entry="mix", exitKey="mix", unlimited=sum(t["won"] for t in cands), cands=len(cands), skipped=pf["skipped"],
                  pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - p["capital"]) / p["capital"] * 100)
         vs.append(s)
     k0 = max(bisect_right(its, start) - 1, 0)
@@ -830,7 +861,7 @@ def api_csv():
                     "" if v["pf"] is None else round(v["pf"], 2), round(v["first"]), round(v["second"]), round(v["noTop5"]),
                     round(v["avgHold"], 1), v["exits"]] + [round(x) for x in v["quarters"]] + ["⭐" if k == r["best"] else ("통과" if k in r["passed"] else "")])
     w.writerow([])
-    w.writerow([PUMP_COMMON if r.get("set") == "pump" else COMMON])
+    w.writerow([PUMP_COMMON if r.get("set") in ("pump", "pump2") else COMMON])
     vs = r["variants"]
     w.writerow([])
     w.writerow(["연도별"] + sum([[f"{v['name']} 매매", "성공률%", "손익(원)", "그해 수익률%"] for v in vs], []))
@@ -887,7 +918,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <div class="card"><b>2. 최종 3가지 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
 200일선 위에서 이틀 새 크게 밀린 종목을 다음 날 종가보다 싸게 사요. 코스피 50일선 아래면 금액 절반, FOMC 발표 앞뒤는 쉬어요.<br>
 반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
-<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 백테스트 (실험)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
+<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 <script>
 const $=s=>document.querySelector(s);
@@ -903,14 +934,14 @@ return `<div class="card"><b>${v.name}</b>
 플러스인 달 ${v.posMonths||0}/${Object.keys(v.months||{}).length} · 총 손익 <span class="${cl(v.total)}">${won(v.total)}원</span></p>
 <div class="wrap"><table><tr><th>연도</th><th>매매</th><th>성공률</th><th>손익(원)</th><th>수익률</th></tr>
 ${ys.map(y=>{const d=v.years[y];return `<tr><td>${y}</td><td>${d.n}</td><td>${d.winRate.toFixed(0)}%</td><td class="${cl(d.won)}">${won(d.won)}</td><td>${pc(d.pct)}</td></tr>`}).join("")}</table></div></div>`}).join("");
-$("#res").innerHTML=`<div class="card"><b>${r.set==="pump"?"🚀 급등 후 눌림 ":""}결과 · ${r.start} ~ ${r.end}</b><p class="note">${r.stocks}종목 중 ${r.used}개 계산 · <span class="up">초록 = 수익</span>, <span class="dn">빨강 = 손실</span><br>
+$("#res").innerHTML=`<div class="card"><b>${(r.set||"").startsWith("pump")?"🚀 급등 후 눌림 ":""}결과 · ${r.start} ~ ${r.end}</b><p class="note">${r.stocks}종목 중 ${r.used}개 계산 · <span class="up">초록 = 수익</span>, <span class="dn">빨강 = 손실</span><br>
 ${(r.bench||[]).map(b=>`비교 · ${b.name}: 1년 ${pc(b.yearPct||0)} (가장 크게 빠진 폭 <span class="dn">-${b.mdd.toFixed(1)}%</span>)`).join("<br>")}
 ${(r.errs||[]).length?`<br>주의: ${r.errs.join(" / ")}`:""}</p></div>${cards}
 <div class="card"><a class="btn" href="/api/csv">백테스트 CSV 저장 (월별·매매 기록 포함)</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
 $("#bt").disabled=$("#bt2").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
 $("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});poll();};
-$("#bt2").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"pump"})});poll();};
+$("#bt2").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"pump2"})});poll();};
 poll();
 
 const nf=v=>Math.round(v).toLocaleString("ko-KR");
