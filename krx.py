@@ -112,17 +112,20 @@ DEF = dict(days=2920, amount=500000, capital=5000000, maxPos=10, reinvest=50, mi
 # o: lb=지정가(종가 대비 %, 음수면 종가보다 싸게), sl=손절%, hold=최대 보유일, r2=2일 RSI 기준, ma=추세선(60/200),
 #    rank=같은 날 신호 고르는 순서(val 거래대금 / r2 더 깊게 밀린 순 / rs 60일 강한 순), mkt=코스피 50일선 위만
 _B = {"r2": 10, "ma": 200, "lb": -3, "sl": 12, "hold": 5, "rank": "r2", "pos": 10}
+_B4 = {**_B, "lb": -4}
+# 손실 줄이기: half=코스피 50일선 아래면 한 번 금액 절반, posDn=그때 최대 자리, brake=계좌가 최고점에서 N% 빠지면 금액 절반,
+#             perDay=하루 새로 사는 최대 개수, k5=코스피 5일 수익률이 N% 이하면 새로 안 삼
 VARIANTS = [
-    ("1 지난 1등: 종가 -3% 지정가 · 손절 -12% · 10자리", "E", "R", _B),
-    ("2 지난 수익 1등: 종가 -4% 지정가 · 손절 -12% · 10자리", "E", "R", {**_B, "lb": -4}),
-    ("3 종가 -3.5% · 손절 -12%", "E", "R", {**_B, "lb": -3.5}),
-    ("4 종가 -3% · 손절 -15%", "E", "R", {**_B, "sl": 15}),
-    ("5 종가 -4% · 손절 -15%", "E", "R", {**_B, "lb": -4, "sl": 15}),
-    ("6 종가 -3.5% · 손절 -15%", "E", "R", {**_B, "lb": -3.5, "sl": 15}),
-    ("7 종가 -3% · 손절 없음(5일 지나면 정리)", "E", "R", {**_B, "sl": 99}),
-    ("8 종가 -4% · 손절 없음(5일 지나면 정리)", "E", "R", {**_B, "lb": -4, "sl": 99}),
-    ("9 종가 -4% · 손절 -12% · 12자리", "E", "R", {**_B, "lb": -4, "pos": 12}),
-    ("10 종가 -4% · 손절 -15% · 12자리", "E", "R", {**_B, "lb": -4, "sl": 15, "pos": 12}),
+    ("1 기준: 종가 -3% · 손절 -12% · 10자리", "E", "R", _B),
+    ("2 = 1 + 코스피 50일선 아래면 금액 절반", "E", "R", {**_B, "half": True}),
+    ("3 = 1 + 코스피 50일선 아래면 5자리만", "E", "R", {**_B, "posDn": 5}),
+    ("4 = 1 + 계좌가 최고점에서 -10% 빠지면 금액 절반", "E", "R", {**_B, "brake": 10}),
+    ("5 = 1 + 하루 새로 사는 건 3개까지", "E", "R", {**_B, "perDay": 3}),
+    ("6 = 1 + 코스피가 5일 새 -5%↓ 빠질 땐 안 삼", "E", "R", {**_B, "k5": -5}),
+    ("7 = 1 + 50일선 아래 절반 + 계좌 -10% 브레이크", "E", "R", {**_B, "half": True, "brake": 10}),
+    ("8 기준: 종가 -4% · 손절 -12% · 10자리", "E", "R", _B4),
+    ("9 = 8 + 코스피 50일선 아래면 금액 절반", "E", "R", {**_B4, "half": True}),
+    ("10 = 8 + 50일선 아래 절반 + 계좌 -10% 브레이크", "E", "R", {**_B4, "half": True, "brake": 10}),
 ]
 
 
@@ -196,7 +199,7 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
                 else:
                     ex, why = cs[-1]["c"], "보유 중(기간 끝)"
             pct = (ex / entry - 1) * 100 - p["cost"]
-            trades.append(dict(name=name, code=code, mktUp=mkt_ok(cs[i]["t"]), sig=cs[i]["t"], buy=cs[k]["t"], sell=cs[j]["t"], entry=entry,
+            trades.append(dict(name=name, code=code, mktUp=mkt_ok(cs[i]["t"]), k5=mkt_ok.k5(cs[i]["t"]) if hasattr(mkt_ok, "k5") else 0.0, sig=cs[i]["t"], buy=cs[k]["t"], sell=cs[j]["t"], entry=entry,
                                exit=ex, stop=stop, why=why, hold=j - k + 1, pct=pct, won=p["amount"] * pct / 100,
                                peak=(peak / entry - 1) * 100, rsi=I["rs"][i], val=(I["val"][i] or 0) / 1e8,
                                score={"val": -(I["val"][i] or 0), "r2": I["r2"][i] or 0, "rs": -(I["rs60"][i] or 0)}[o.get("rank", "val")],
@@ -206,10 +209,11 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
     return out
 
 
-def _portfolio(cands, p, maxPos=None):
+def _portfolio(cands, p, maxPos=None, o=None):
     """돈 한도: 시작 capital원 · 동시에 maxPos종목 · 한 번 = 굴리는 돈 ÷ maxPos
     전체 돈이 최고 기록을 넘을 때만 그 '새로 번 순수익'의 (100-reinvest)%를 따로 빼둠(다시 안 넣음).
     나머지 reinvest%는 굴리는 돈에 남아 복리. 손실은 굴리는 돈에서 빠지고, 다시 최고 기록을 넘기 전까지는 안 빼둠."""
+    o = o or {}
     mp = maxPos or p["maxPos"]
     cands = sorted(cands, key=lambda t: (t["buy"], t.get("score", -t["val"])))
     pool, bank, open_, taken = float(p["capital"]), 0.0, [], []
@@ -225,26 +229,40 @@ def _portfolio(cands, p, maxPos=None):
             pool -= put
             bank += put
             hw = tot
+    today = {}
     for t in cands:
         still = []
-        for o in sorted(open_, key=lambda o: o["sell"]):   # 산 날보다 먼저 판 매매는 정리 (같은 날 판 자리는 다음 날부터 씀)
-            if o["sell"] < t["buy"]:
-                settle(o)
+        for x in sorted(open_, key=lambda x: x["sell"]):   # 산 날보다 먼저 판 매매는 정리 (같은 날 판 자리는 다음 날부터 씀)
+            if x["sell"] < t["buy"]:
+                settle(x)
             else:
-                still.append(o)
+                still.append(x)
         open_ = still
-        if len(open_) >= mp or any(o["code"] == t["code"] for o in open_):
+        down = not t.get("mktUp", True)
+        cap = o["posDn"] if (down and o.get("posDn")) else mp
+        if len(open_) >= cap or any(x["code"] == t["code"] for x in open_):
+            skipped += 1
+            continue
+        if o.get("k5") is not None and t.get("k5", 0) <= o["k5"]:
+            skipped += 1
+            continue
+        if o.get("perDay") and today.get(t["buy"], 0) >= o["perDay"]:
             skipped += 1
             continue
         amt = max(pool, 0) / mp
+        if down and o.get("half"):
+            amt *= 0.5
+        if o.get("brake") and (hw - pool - bank) / hw * 100 >= o["brake"]:
+            amt *= 0.5
+        today[t["buy"]] = today.get(t["buy"], 0) + 1
         if amt < 10000:
             skipped += 1
             continue
         x = dict(t, amount=amt, won=amt * t["pct"] / 100, gross=amt * (t["pct"] + p["cost"]) / 100)
         open_.append(x)
         taken.append(x)
-    for o in sorted(open_, key=lambda o: o["sell"]):
-        settle(o)
+    for x in sorted(open_, key=lambda x: x["sell"]):
+        settle(x)
     return taken, dict(pool=pool, bank=bank, skipped=skipped)
 
 
@@ -299,6 +317,11 @@ def backtest(p, prog=lambda m: None):
         k = bisect_right(its, t) - 1
         return k >= 0 and i50[k] is not None and ic[k] > i50[k]
 
+    def k5(t):
+        k = bisect_right(its, t) - 1
+        return (ic[k] / ic[k - 5] - 1) * 100 if k >= 5 else 0.0
+    mkt_ok.k5 = k5
+
     end = idx[-1]["t"]
     start = end - timedelta(days=p["days"])
     per = {k: [] for k in range(len(VARIANTS))}
@@ -324,7 +347,7 @@ def backtest(p, prog=lambda m: None):
     vs, takenAll = [], {}
     for k, (vn, ek, xk, o) in enumerate(VARIANTS):
         unl = sum(t["won"] for t in per[k])
-        taken, pf = _portfolio(per[k], p, o.get("pos"))
+        taken, pf = _portfolio(per[k], p, o.get("pos"), o)
         takenAll[k] = taken
         s = _summ(taken, p, start, end)
         s.update(name=vn, entry=ek, exitKey=xk, unlimited=unl, cands=len(per[k]), skipped=pf["skipped"],
