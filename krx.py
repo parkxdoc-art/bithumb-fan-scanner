@@ -111,18 +111,18 @@ DEF = dict(days=2920, amount=500000, capital=5000000, maxPos=10, reinvest=50, mi
            maxStop=12.0, maxHold=5, cost=0.25, cooldown=1)
 # o: lb=지정가(종가 대비 %, 음수면 종가보다 싸게), sl=손절%, hold=최대 보유일, r2=2일 RSI 기준, ma=추세선(60/200),
 #    rank=같은 날 신호 고르는 순서(val 거래대금 / r2 더 깊게 밀린 순 / rs 60일 강한 순), mkt=코스피 50일선 위만
-_B = {"r2": 10, "ma": 200, "lb": -3, "sl": 8, "hold": 5, "rank": "r2"}
+_B = {"r2": 10, "ma": 200, "lb": -3, "sl": 8, "hold": 5, "rank": "r2", "pos": 20}
 VARIANTS = [
-    ("1 기준: 지난 실험 1등 그대로 (60일선 · 다음 날 시가 · 5일선 정리 · 거래대금 순)", "E", "5", {"r2": 10, "ma": 60, "lb": 1, "sl": 7, "hold": 5, "rank": "val", "mkt": True}),
-    ("2 200일선 위 · 종가 -2%에 지정가 · RSI2 70 정리 · 깊은 눌림 순", "E", "R", {**_B, "lb": -2}),
-    ("3 200일선 위 · 종가 -3%에 지정가 · RSI2 70 정리 · 깊은 눌림 순", "E", "R", _B),
-    ("4 200일선 위 · 종가 -4%에 지정가 · RSI2 70 정리 · 깊은 눌림 순", "E", "R", {**_B, "lb": -4}),
-    ("5 = 3 + 5일선 회복 정리", "E", "5", _B),
-    ("6 = 3 + 60일 강한 종목 순", "E", "R", {**_B, "rank": "rs"}),
-    ("7 = 3 + 코스피 50일선 위만", "E", "R", {**_B, "mkt": True}),
-    ("8 = 3 + 최대 7일", "E", "R", {**_B, "hold": 7}),
-    ("9 = 3 + RSI2 5 아래만", "E", "R", {**_B, "r2": 5}),
-    ("10 3일 연속 하락 · 200일선 위 · 종가 -3%에 지정가 · RSI2 70 정리", "F", "R", {**_B, "r2": None}),
+    ("1 지난 1등 그대로: 종가 -3% 지정가 · 10자리", "E", "R", {**_B, "pos": 10}),
+    ("2 종가 -4% 지정가 · 10자리", "E", "R", {**_B, "lb": -4, "pos": 10}),
+    ("3 종가 -3% 지정가 · 20자리", "E", "R", _B),
+    ("4 종가 -4% 지정가 · 20자리", "E", "R", {**_B, "lb": -4}),
+    ("5 종가 -3% · 20자리 + 코스피 50일선 위만", "E", "R", {**_B, "mkt": True}),
+    ("6 종가 -4% · 20자리 + 코스피 50일선 위만", "E", "R", {**_B, "lb": -4, "mkt": True}),
+    ("7 종가 -3% · 20자리 · 최대 7일", "E", "R", {**_B, "hold": 7}),
+    ("8 종가 -3% · 20자리 · RSI2 5 아래만", "E", "R", {**_B, "r2": 5}),
+    ("9 종가 -4% · 20자리 · 최대 7일", "E", "R", {**_B, "lb": -4, "hold": 7}),
+    ("10 종가 -3% · 20자리 · 최대 7일 + 코스피 50일선 위만", "E", "R", {**_B, "hold": 7, "mkt": True}),
 ]
 
 
@@ -206,34 +206,45 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
     return out
 
 
-def _portfolio(cands, p):
+def _portfolio(cands, p, maxPos=None):
     """돈 한도: 시작 capital원 · 동시에 maxPos종목 · 한 번 = 굴리는 돈 ÷ maxPos
-    이긴 매매 수익의 reinvest%만 굴리는 돈에 더하고(복리), 나머지는 따로 빼둠. 손실은 굴리는 돈에서 빠짐."""
+    전체 돈이 최고 기록을 넘을 때만 그 '새로 번 순수익'의 (100-reinvest)%를 따로 빼둠(다시 안 넣음).
+    나머지 reinvest%는 굴리는 돈에 남아 복리. 손실은 굴리는 돈에서 빠지고, 다시 최고 기록을 넘기 전까지는 안 빼둠."""
+    mp = maxPos or p["maxPos"]
     cands = sorted(cands, key=lambda t: (t["buy"], t.get("score", -t["val"])))
     pool, bank, open_, taken = float(p["capital"]), 0.0, [], []
+    hw = float(p["capital"])
     skipped = 0
+
+    def settle(o):
+        nonlocal pool, bank, hw
+        pool += o["won"]
+        tot = pool + bank
+        if tot > hw:
+            put = (tot - hw) * (1 - p["reinvest"] / 100)
+            pool -= put
+            bank += put
+            hw = tot
     for t in cands:
         still = []
-        for o in open_:                       # 산 날보다 먼저 판 매매는 정리 (같은 날 판 자리는 다음 날부터 씀)
+        for o in sorted(open_, key=lambda o: o["sell"]):   # 산 날보다 먼저 판 매매는 정리 (같은 날 판 자리는 다음 날부터 씀)
             if o["sell"] < t["buy"]:
-                pool += o["won"] if o["won"] < 0 else o["won"] * p["reinvest"] / 100
-                bank += 0 if o["won"] < 0 else o["won"] * (1 - p["reinvest"] / 100)
+                settle(o)
             else:
                 still.append(o)
         open_ = still
-        if len(open_) >= p["maxPos"] or any(o["code"] == t["code"] for o in open_):
+        if len(open_) >= mp or any(o["code"] == t["code"] for o in open_):
             skipped += 1
             continue
-        amt = max(pool, 0) / p["maxPos"]
+        amt = max(pool, 0) / mp
         if amt < 10000:
             skipped += 1
             continue
         x = dict(t, amount=amt, won=amt * t["pct"] / 100, gross=amt * (t["pct"] + p["cost"]) / 100)
         open_.append(x)
         taken.append(x)
-    for o in open_:
-        pool += o["won"] if o["won"] < 0 else o["won"] * p["reinvest"] / 100
-        bank += 0 if o["won"] < 0 else o["won"] * (1 - p["reinvest"] / 100)
+    for o in sorted(open_, key=lambda o: o["sell"]):
+        settle(o)
     return taken, dict(pool=pool, bank=bank, skipped=skipped)
 
 
@@ -312,7 +323,7 @@ def backtest(p, prog=lambda m: None):
     vs, takenAll = [], {}
     for k, (vn, ek, xk, o) in enumerate(VARIANTS):
         unl = sum(t["won"] for t in per[k])
-        taken, pf = _portfolio(per[k], p)
+        taken, pf = _portfolio(per[k], p, o.get("pos"))
         takenAll[k] = taken
         s = _summ(taken, p, start, end)
         s.update(name=vn, entry=ek, exitKey=xk, unlimited=unl, cands=len(per[k]), skipped=pf["skipped"],
@@ -424,7 +435,7 @@ def api_csv():
     w = csv.writer(buf)
     w.writerow([f"국장 스윙 백테스트 (일봉): {r['start']}~{r['end']} · 코스피·코스닥 시총 상위 {r['stocks']}종목 중 {r['used']}개 · "
                 f"20일 평균 거래대금 {p['minValue'] / 1e8:.0f}억↑ · 지정가 종가+{p['limitBuf']}% 다음 날만 · 손절·익절·최대 보유일은 실험 이름에 · "
-                f"시작 {p['capital']:,}원 · 동시에 최대 {p['maxPos']}종목 · 한 번 = 굴리는 돈 ÷ {p['maxPos']} · 이긴 수익의 {p['reinvest']}%만 다시 굴림(복리), 나머지는 따로 빼둠 · 비용(수수료+세금) 왕복 {p['cost']}% 가정 · "
+                f"시작 {p['capital']:,}원 · 동시에 최대 10 또는 20종목(실험 이름에) · 한 번 = 굴리는 돈 ÷ 자리 수 · 전체 돈이 최고 기록을 넘을 때 새로 번 순수익의 {100 - p['reinvest']}%는 따로 빼두고 {p['reinvest']}%는 다시 굴림(복리) · 비용(수수료+세금) 왕복 {p['cost']}% 가정 · "
                 f"갭 하락은 시가에 손절 · 판 다음 날부터 같은 종목 다시 살 수 있음 · 시총 상위는 지금 기준이라 예전에 망한 종목은 빠져 있음(결과가 실제보다 좋게 나올 수 있음)"])
     qs = r["variants"][0]["qStart"]
     k = r["kospi"]
@@ -471,7 +482,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 </style></head><body><header>📈 국장 스윙 스캐너 <small style="font-weight:400;opacity:.8">백테스트</small></header>
 <div class="card"><b>1. 데이터 점검</b><p class="note">네이버 금융에서 종목 목록과 일봉이 잘 오는지 먼저 확인해요. 10초쯤 걸려요.</p>
 <button class="sub" id="chk">데이터 점검</button><div id="chkOut" class="note"></div></div>
-<div class="card"><b>2. 짧은 스윙 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 이긴 수익의 50%만 다시 굴려요(복리).<br>
+<div class="card"><b>2. 짧은 스윙 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10~20종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
 크게 밀린 종목을 신호 다음 날 종가보다 싸게 지정가로 사고, 반등하면 5~7일 안에 정리해요. 하루 평균 1번 넘게 사고파는 걸 목표로 해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
 <button id="bt">백테스트 시작</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
