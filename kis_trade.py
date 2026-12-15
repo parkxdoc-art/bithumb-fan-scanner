@@ -44,6 +44,15 @@ def plan(st, r, now):
 
 def _buy(S, today, out):
     p = S.get("plan") or {}
+    if p.get("date") != today:          # 자동 계획이 없으면 저장소의 kis_plan.json(직접 넣은 계획)을 씀
+        try:
+            import json
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kis_plan.json"), encoding="utf-8") as f:
+                q = json.load(f)
+            if q.get("date") == today:
+                p = S["plan"] = q
+        except Exception:
+            pass
     if p.get("date") != today or S.get("bought") == today:
         return
     S["bought"] = today
