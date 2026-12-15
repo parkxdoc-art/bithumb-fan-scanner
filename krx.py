@@ -41,27 +41,29 @@ def fetch_days(code, n=800):
     return []
 
 
-def fetch_us(sym):
-    """미국 지수 일봉 {미국 날짜: 종가}. 야후 → 실패하면 stooq"""
+def fetch_us(sym, t=8, hosts=("query1", "query2")):
+    """미국 지수 일봉 {미국 날짜: 종가}. 야후(query1→query2) → 실패하면 stooq. 각 요청 t초 안에 끝냄"""
     out = {}
-    try:
-        r = S.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}?range=10y&interval=1d", timeout=15)
-        res = r.json()["chart"]["result"][0]
-        for ts, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]):
-            if c:
-                out[datetime.fromtimestamp(ts, timezone.utc).date()] = float(c)
-    except Exception:
-        pass
-    if len(out) < 500:
+    for host in hosts:
         try:
-            st = {"^IXIC": "^ndq", "^VIX": "^vix"}.get(sym, sym)
-            r = S.get(f"https://stooq.com/q/d/l/?s={st}&i=d", timeout=15)
-            for line in r.text.splitlines()[1:]:
-                x = line.split(",")
-                if len(x) >= 5 and x[4] not in ("", "null"):
-                    out[datetime.strptime(x[0], "%Y-%m-%d").date()] = float(x[4])
+            r = S.get(f"https://{host}.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}?range=10y&interval=1d", timeout=(4, t))
+            res = r.json()["chart"]["result"][0]
+            for ts, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]):
+                if c:
+                    out[datetime.fromtimestamp(ts, timezone.utc).date()] = float(c)
         except Exception:
             pass
+        if len(out) >= 500:
+            return out
+    try:
+        st = {"^IXIC": "^ndq", "^VIX": "^vix"}.get(sym, sym)
+        r = S.get(f"https://stooq.com/q/d/l/?s={st}&i=d", timeout=(4, t))
+        for line in r.text.splitlines()[1:]:
+            x = line.split(",")
+            if len(x) >= 5 and x[4] not in ("", "null"):
+                out[datetime.strptime(x[0], "%Y-%m-%d").date()] = float(x[4])
+    except Exception:
+        pass
     return out
 
 
@@ -456,10 +458,14 @@ def backtest(p, prog=lambda m: None):
 def check():
     """데이터가 제대로 오는지 빠르게 점검"""
     t0 = time.time()
+    ex = ThreadPoolExecutor(2)
+    fn = ex.submit(fetch_us, "^IXIC", 4, ("query1",))
+    fv = ex.submit(fetch_us, "^VIX", 4, ("query1",))
     uni, errs = universe(20)
     sam = fetch_days("005930", 30)
     idx = fetch_days("KOSPI", 30)
-    nq, vx = fetch_us("^IXIC"), fetch_us("^VIX")
+    nq, vx = fn.result(), fv.result()
+    ex.shutdown(wait=False)
     if nq:
         d = max(nq)
         errs = errs + [f"나스닥 {len(nq)}일치 · 마지막 {d} {nq[d]:,.0f}"]
@@ -592,8 +598,8 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <script>
 const $=s=>document.querySelector(s);
 const won=v=>(v>=0?"+":"")+Math.round(v).toLocaleString("ko-KR");const cl=v=>v>=0?"up":"dn";
-$("#chk").onclick=async()=>{$("#chkOut").textContent="확인 중…";try{const r=await (await fetch("/api/check")).json();
-$("#chkOut").innerHTML=(r.ok?"✅ 정상이에요":"❌ 문제가 있어요")+`<br>종목 목록 ${r.stocks||0}개 (${(r.sample||[]).join(", ")})<br>삼성전자 ${r.samsung||"-"}<br>코스피 ${r.kospi||"-"}`+((r.errs||[]).length?`<br>오류: ${r.errs.join(" / ")}`:"")+(r.sec?` · ${r.sec}초`:"");}catch(e){$("#chkOut").textContent="서버가 깨어나는 중일 수 있어요. 1분 뒤 다시 눌러주세요.";}};
+$("#chk").onclick=async()=>{$("#chkOut").textContent="확인 중…";try{const ac=new AbortController();setTimeout(()=>ac.abort(),60000);const r=await (await fetch("/api/check",{signal:ac.signal})).json();
+$("#chkOut").innerHTML=(r.ok?"✅ 정상이에요":"❌ 문제가 있어요")+`<br>종목 목록 ${r.stocks||0}개 (${(r.sample||[]).join(", ")})<br>삼성전자 ${r.samsung||"-"}<br>코스피 ${r.kospi||"-"}`+((r.errs||[]).length?`<br>오류: ${r.errs.join(" / ")}`:"")+(r.sec?` · ${r.sec}초`:"");}catch(e){$("#chkOut").textContent="응답이 없어요. 새로고침하고 1분 뒤 다시 눌러주세요.";}};
 function show(r){if(!r){$("#res").innerHTML="";return;}const vs=r.variants,k=r.kospi;
 const rows=vs.map((v,i)=>`<tr${i===r.best?' style="background:#fff8e1"':""}><td>${i===r.best?"⭐ ":""}${(r.passed||[]).includes(i)?"✅ ":""}${v.name}</td><td class="${cl(v.retPct)}">${v.retPct>=0?"+":""}${v.retPct.toFixed(1)}%<br><small>1년 ${(v.yearPct||0).toFixed(1)}%</small></td><td>${v.trades}<br><small>하루 ${(v.perDay||0).toFixed(1)}번</small></td><td>${v.winRate.toFixed(0)}%</td><td class="${cl(v.total)}">${won(v.total)}</td><td class="dn">${won(-v.maxDD)}<br><small>-${(v.mddPct||0).toFixed(1)}%</small></td><td class="${cl(v.noTop5)}">${won(v.noTop5)}</td><td class="${cl(v.downWon)}">${won(v.downWon)} (${v.downN})</td><td>${v.quarters.map(q=>`<span class="${cl(q)}">${q>=0?"+":""}${Math.round(q/1e4)}</span>`).join(" / ")}</td></tr>`).join("");
 $("#res").innerHTML=`<div class="card"><b>결과 · ${r.start} ~ ${r.end}</b><p class="note">${r.stocks}종목 중 ${r.used}개 계산 · <span class="up">초록 = 수익</span>, <span class="dn">빨강 = 손실</span> · 구간은 만 원 단위<br>
