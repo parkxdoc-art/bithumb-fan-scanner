@@ -135,11 +135,31 @@ def check():
     return True, "\n".join(lines)
 
 
+def order_test(code="005930"):
+    """장중 주문·취소 시험: 현재가보다 20% 낮게 1주 지정가 매수 → 바로 취소 (체결 안 됨)"""
+    now = price(code)
+    import krx
+    lim = krx.floor_tick(now * 0.8)
+    lines = [f"현재가 {now:,.0f}원 → 시험 주문가 {lim:,}원 (20% 아래라 체결 안 됨)"]
+    o = order("buy", code, 1, lim, "00")
+    lines.append(f"✅ 매수 주문 접수 (주문번호 {mask(o.get('odno'))})")
+    ok = cancel(o, code)
+    lines.append("✅ 주문 취소 성공" if ok else "❌ 주문 취소 실패 — 모의투자 앱에서 미체결 주문을 직접 취소해주세요")
+    return ok, "\n".join(lines)
+
+
 if __name__ == "__main__":
     ok, msg = check()
+    if ok and "order" in sys.argv[1:]:
+        try:
+            ok2, m2 = order_test()
+        except Exception as e:
+            ok2, m2 = False, f"❌ 주문 시험 실패: {e}"
+        ok, msg = ok and ok2, msg + "\n" + m2
     print(msg)
     tg, chat = os.environ.get("TELEGRAM_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if tg and chat:
         requests.post(f"https://api.telegram.org/bot{tg}/sendMessage", timeout=20,
                       data=dict(chat_id=chat, text="[한투 연결 확인]\n" + msg))
     sys.exit(0 if ok else 1)
+

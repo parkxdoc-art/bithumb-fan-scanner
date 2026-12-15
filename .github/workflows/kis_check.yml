@@ -1,7 +1,12 @@
-name: 한투 연결 확인 (주문 안 함)
+name: 한투 연결 확인 (주문 안 함 / 주문 시험)
 
 on:
   workflow_dispatch:
+    inputs:
+      order:
+        description: "장중 주문·취소 시험도 하기 (체결 안 되는 가격)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,13 +20,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install requests
-      - name: 로그인 + 잔고 조회
+      - run: pip install -r requirements.txt
+      - name: 로그인 + 잔고 조회 (+ 주문 시험)
         env:
           KIS_APP_KEY: ${{ secrets.KIS_APP_KEY }}
           KIS_APP_SECRET: ${{ secrets.KIS_APP_SECRET }}
           KIS_ACCOUNT: ${{ secrets.KIS_ACCOUNT }}
           KIS_HTS_ID: ${{ secrets.KIS_HTS_ID }}
+          KIS_MODE: paper
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python kis.py
+        run: python kis.py ${{ inputs.order && 'order' || '' }}
