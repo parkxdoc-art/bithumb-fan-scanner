@@ -8,7 +8,7 @@ import io
 import re
 import threading
 import time
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
@@ -39,6 +39,45 @@ def fetch_days(code, n=800):
         except Exception:
             time.sleep(1 + k)
     return []
+
+
+def fetch_us(sym):
+    """미국 지수 일봉 {미국 날짜: 종가}. 야후 → 실패하면 stooq"""
+    out = {}
+    try:
+        r = S.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}?range=10y&interval=1d", timeout=15)
+        res = r.json()["chart"]["result"][0]
+        for ts, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"]):
+            if c:
+                out[datetime.fromtimestamp(ts, timezone.utc).date()] = float(c)
+    except Exception:
+        pass
+    if len(out) < 500:
+        try:
+            st = {"^IXIC": "^ndq", "^VIX": "^vix"}.get(sym, sym)
+            r = S.get(f"https://stooq.com/q/d/l/?s={st}&i=d", timeout=15)
+            for line in r.text.splitlines()[1:]:
+                x = line.split(",")
+                if len(x) >= 5 and x[4] not in ("", "null"):
+                    out[datetime.strptime(x[0], "%Y-%m-%d").date()] = float(x[4])
+        except Exception:
+            pass
+    return out
+
+
+# FOMC 결과 발표일(미국 날짜, 이틀 회의의 둘째 날 + 2020년 긴급 발표). 한국 시장은 다음 날 아침에 반응
+FOMC = """2018-12-19 2019-01-30 2019-03-20 2019-05-01 2019-06-19 2019-07-31 2019-09-18 2019-10-30 2019-12-11
+2020-01-29 2020-03-03 2020-03-15 2020-04-29 2020-06-10 2020-07-29 2020-09-16 2020-11-05 2020-12-16
+2021-01-27 2021-03-17 2021-04-28 2021-06-16 2021-07-28 2021-09-22 2021-11-03 2021-12-15
+2022-01-26 2022-03-16 2022-05-04 2022-06-15 2022-07-27 2022-09-21 2022-11-02 2022-12-14
+2023-02-01 2023-03-22 2023-05-03 2023-06-14 2023-07-26 2023-09-20 2023-11-01 2023-12-13
+2024-01-31 2024-03-20 2024-05-01 2024-06-12 2024-07-31 2024-09-18 2024-11-07 2024-12-18
+2025-01-29 2025-03-19 2025-05-07 2025-06-18 2025-07-30 2025-09-17 2025-10-29 2025-12-10
+2026-01-28 2026-03-18 2026-04-29 2026-06-17 2026-07-29 2026-09-16 2026-10-28 2026-12-09""".split()
+FOMC_KR = set()   # 한국에서 피할 날: 발표 당일(발표 전 들고 넘어감) + 다음 날(반응)
+for _d in FOMC:
+    _t = datetime.strptime(_d, "%Y-%m-%d").date()
+    FOMC_KR.update({_t, _t + timedelta(days=1)})
 
 
 def universe(per_market=150):
@@ -113,18 +152,19 @@ DEF = dict(days=2920, amount=500000, capital=5000000, maxPos=10, reinvest=50, mi
 #    rank=같은 날 신호 고르는 순서(val 거래대금 / r2 더 깊게 밀린 순 / rs 60일 강한 순), mkt=코스피 50일선 위만
 _B = {"r2": 10, "ma": 200, "lb": -3, "sl": 12, "hold": 5, "rank": "r2", "pos": 10, "half": True}
 _B4 = {**_B, "lb": -4}
-# half=코스피 50일선 아래면 한 번 금액 절반
+# half=코스피 50일선 아래면 금액 절반 · nqSkip=간밤 나스닥 -2%↓면 안 삼 · nqLb=그때 지정가를 더 낮게 ·
+# vixHalf/vixSkip=VIX가 N 이상이면 금액 절반/안 삼 · fomcSkip=FOMC 발표 당일·다음 날 안 삼
 VARIANTS = [
-    ("1 기준(지난 2번): 종가 -3% · 손절 -12% · 최대 5일 · 50일선 아래 절반", "E", "R", _B),
-    ("2 = 1 + 최대 3일", "E", "R", {**_B, "hold": 3}),
-    ("3 = 1 + 최대 4일", "E", "R", {**_B, "hold": 4}),
-    ("4 = 1 + 최대 6일", "E", "R", {**_B, "hold": 6}),
-    ("5 = 1 + 최대 7일", "E", "R", {**_B, "hold": 7}),
-    ("6 = 1 + 최대 10일", "E", "R", {**_B, "hold": 10}),
-    ("7 = 1 + 손절 -10%", "E", "R", {**_B, "sl": 10}),
-    ("8 기준(지난 9번): 종가 -4% · 손절 -12% · 최대 5일 · 50일선 아래 절반", "E", "R", _B4),
-    ("9 = 8 + 최대 4일", "E", "R", {**_B4, "hold": 4}),
-    ("10 = 8 + 손절 -10%", "E", "R", {**_B4, "sl": 10}),
+    ("1 기준: 종가 -3% · 손절 -12% · 5일 · 50일선 아래 절반", "E", "R", _B),
+    ("2 = 1 + 간밤 나스닥 -2%↓면 안 삼", "E", "R", {**_B, "nqSkip": True}),
+    ("3 = 1 + 간밤 나스닥 -2%↓면 종가 -5%에 지정가", "E", "R", {**_B, "nqLb": -5}),
+    ("4 = 1 + VIX 30↑면 금액 절반", "E", "R", {**_B, "vixHalf": 30}),
+    ("5 = 1 + VIX 30↑면 안 삼", "E", "R", {**_B, "vixSkip": 30}),
+    ("6 = 1 + FOMC 발표 당일·다음 날 안 삼", "E", "R", {**_B, "fomcSkip": True}),
+    ("7 = 1 + 나스닥 -2%↓면 -5% 지정가 + VIX 30↑ 절반", "E", "R", {**_B, "nqLb": -5, "vixHalf": 30}),
+    ("8 기준: 종가 -4% · 손절 -12% · 5일 · 50일선 아래 절반", "E", "R", _B4),
+    ("9 = 8 + 간밤 나스닥 -2%↓면 종가 -6%에 지정가", "E", "R", {**_B4, "nqLb": -6}),
+    ("10 = 8 + VIX 30↑면 금액 절반", "E", "R", {**_B4, "vixHalf": 30}),
 ]
 
 
@@ -161,8 +201,12 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
                     continue
             if o.get("mkt") and not mkt_ok(cs[i]["t"]):
                 continue
-            limit = cs[i]["c"] * (1 + o.get("lb", p["limitBuf"]) / 100)
             k = i + 1
+            nqc, vix = mkt_ok.us(cs[k]["t"]) if hasattr(mkt_ok, "us") else (0.0, 0.0)
+            lb = o.get("lb", p["limitBuf"])
+            if o.get("nqLb") and nqc <= -2:
+                lb = o["nqLb"]
+            limit = cs[i]["c"] * (1 + lb / 100)
             if cs[k]["l"] > limit:            # 다음 날 지정가 미체결 (갭 상승 후 안 내려옴)
                 continue
             entry = min(cs[k]["o"], limit)
@@ -198,7 +242,8 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
                 else:
                     ex, why = cs[-1]["c"], "보유 중(기간 끝)"
             pct = (ex / entry - 1) * 100 - p["cost"]
-            trades.append(dict(name=name, code=code, mktUp=mkt_ok(cs[i]["t"]), k5=mkt_ok.k5(cs[i]["t"]) if hasattr(mkt_ok, "k5") else 0.0, sig=cs[i]["t"], buy=cs[k]["t"], sell=cs[j]["t"], entry=entry,
+            trades.append(dict(name=name, code=code, mktUp=mkt_ok(cs[i]["t"]), k5=mkt_ok.k5(cs[i]["t"]) if hasattr(mkt_ok, "k5") else 0.0, nq=nqc, vix=vix,
+                               fomc=cs[k]["t"].date() in FOMC_KR, sig=cs[i]["t"], buy=cs[k]["t"], sell=cs[j]["t"], entry=entry,
                                exit=ex, stop=stop, why=why, hold=j - k + 1, pct=pct, won=p["amount"] * pct / 100,
                                peak=(peak / entry - 1) * 100, rsi=I["rs"][i], val=(I["val"][i] or 0) / 1e8,
                                score={"val": -(I["val"][i] or 0), "r2": I["r2"][i] or 0, "rs": -(I["rs60"][i] or 0)}[o.get("rank", "val")],
@@ -248,8 +293,14 @@ def _portfolio(cands, p, maxPos=None, o=None):
         if o.get("perDay") and today.get(t["buy"], 0) >= o["perDay"]:
             skipped += 1
             continue
+        if (o.get("nqSkip") and t.get("nq", 0) <= -2) or (o.get("vixSkip") and t.get("vix", 0) >= o["vixSkip"]) \
+                or (o.get("fomcSkip") and t.get("fomc")):
+            skipped += 1
+            continue
         amt = max(pool, 0) / mp
         if down and o.get("half"):
+            amt *= 0.5
+        if o.get("vixHalf") and t.get("vix", 0) >= o["vixHalf"]:
             amt *= 0.5
         if o.get("brake") and (hw - pool - bank) / hw * 100 >= o["brake"]:
             amt *= 0.5
@@ -320,6 +371,22 @@ def backtest(p, prog=lambda m: None):
         k = bisect_right(its, t) - 1
         return (ic[k] / ic[k - 5] - 1) * 100 if k >= 5 else 0.0
     mkt_ok.k5 = k5
+    prog("미국 나스닥·공포지수(VIX) 받는 중…")
+    nq, vx = fetch_us("^IXIC"), fetch_us("^VIX")
+    nqd, vxd = sorted(nq), sorted(vx)
+    if len(nq) < 500:
+        errs.append("나스닥 데이터를 못 받아서 나스닥 조건은 꺼짐")
+    if len(vx) < 500:
+        errs.append("VIX 데이터를 못 받아서 VIX 조건은 꺼짐")
+
+    def us(t):
+        """한국 날짜 t 아침에 알고 있는 마지막 미국장: (나스닥 등락%, VIX)"""
+        d = t.date() if hasattr(t, "date") else t
+        a = bisect_left(nqd, d) - 1
+        b = bisect_left(vxd, d) - 1
+        chg = (nq[nqd[a]] / nq[nqd[a - 1]] - 1) * 100 if a >= 1 else 0.0
+        return chg, (vx[vxd[b]] if b >= 0 else 0.0)
+    mkt_ok.us = us
 
     end = idx[-1]["t"]
     start = end - timedelta(days=p["days"])
@@ -392,6 +459,17 @@ def check():
     uni, errs = universe(20)
     sam = fetch_days("005930", 30)
     idx = fetch_days("KOSPI", 30)
+    nq, vx = fetch_us("^IXIC"), fetch_us("^VIX")
+    if nq:
+        d = max(nq)
+        errs = errs + [f"나스닥 {len(nq)}일치 · 마지막 {d} {nq[d]:,.0f}"]
+    else:
+        errs = errs + ["나스닥 못 받음"]
+    if vx:
+        d = max(vx)
+        errs = errs + [f"VIX {len(vx)}일치 · 마지막 {d} {vx[d]:.1f}"]
+    else:
+        errs = errs + ["VIX 못 받음"]
     return dict(ok=bool(uni and sam and idx), stocks=len(uni), sample=[u[1] for u in uni[:6]],
                 samsung=f"{sam[-1]['t']:%Y-%m-%d} 종가 {sam[-1]['c']:,.0f}원" if sam else "못 받음",
                 kospi=f"{idx[-1]['t']:%Y-%m-%d} {idx[-1]['c']:,.2f}" if idx else "못 받음",
@@ -463,6 +541,8 @@ def api_csv():
     qs = r["variants"][0]["qStart"]
     k = r["kospi"]
     w.writerow([f"비교: 코스피 그냥 들고 있기 {k['start']:,.0f} → {k['end']:,.0f} = {k['pct']:+.1f}% ({p['capital']:,}원이면 {k['won']:+,.0f}원)"])
+    if r.get("errs"):
+        w.writerow(["주의: " + " / ".join(r["errs"])])
     w.writerow(["비교 방법", "수익률%", "1년 평균(복리)%", "가장 크게 빠진 폭%", "사고판 횟수"])
     for b in r.get("bench", []):
         w.writerow([b["name"], round(b["pct"], 1), round(b.get("yearPct", 0), 1), round(-b["mdd"], 1), b["switches"]])
