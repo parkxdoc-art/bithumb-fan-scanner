@@ -1,7 +1,7 @@
 """국장 스윙 텔레그램 알림 — GitHub Actions가 매시 3분에 실행 (코인 알림과 같은 이어 달리기 안에서)
 
 - 15시대(장 마감 27분 전): 오늘 정리할 종목(동시호가에 팔기) + 들고 가는 종목 + 내일 지정가 주문
-- 8시대(장 시작 전): 간밤 나스닥 확인 → ⚖️ 추천(균형)은 -2% 넘게 빠졌으면 주문 취소, FOMC 날이면 쉬기
+- 8시대(장 시작 전): 나스닥 조건이 있는 전략이 있을 때만 간밤 나스닥 확인 (지금 쓰는 📈+🚀에는 없음)
 - 같은 날 같은 알림은 한 번만 (alerts_state_krx.json)
 """
 import json
@@ -53,6 +53,10 @@ def sg(v):
     return f"{'+' if v >= 0 else ''}{v:.1f}%"
 
 
+def ic(x):
+    return "🚀" if x.get("kind") == "P" else "📈"
+
+
 def stock(x):
     return f'<a href="https://m.stock.naver.com/domestic/stock/{x["code"]}/total">{x["name"]}</a>'
 
@@ -68,6 +72,7 @@ def evening(st, now):
             + (f" · 간밤 나스닥 {sg(r['nasdaq']['chg'])}" if r.get("nasdaq") else ""))
     if r["fomcNext"]:
         head += f"\n⚠️ 내일({r['next']})은 FOMC 날이라 새로 안 사요"
+    head += "\n📈 크게 밀린 종목 · 🚀 급등 후 눌림(익절가에 지정가 매도도 같이 걸기)"
     msgs, orders = [head], {}
     for s in r["strategies"]:
         pp = s["paper"]
@@ -75,15 +80,16 @@ def evening(st, now):
              f"모의매매 {pp['start']}~: <b>{sw(pp['equity'] - pp['capital'])}원 ({sg((pp['equity'] / pp['capital'] - 1) * 100)})</b> · 끝난 매매 {pp['trades']}번 성공 {pp['wins']}번"]
         if s["sold"]:
             m.append("\n🔴 <b>오늘 동시호가(15:20~15:30)에 팔기</b>")
-            m += [f"• {stock(x)} — {x['why']} {sg(x['pct'])}" for x in s["sold"]]
+            m += [f"• {ic(x)} {stock(x)} — {x['why']} {sg(x['pct'])}" for x in s["sold"]]
         if s["open"]:
             m.append("\n🟢 <b>들고 가요</b>")
-            m += [f"• {stock(x)} {sg(x['pct'])} · 손절 {w(x['stop'])} · {x['held']}일째"
+            m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])} · 손절 {w(x['stop'])}" + (f" · 익절 {w(x['tp'])}" if x.get("tp") else "") + f" · {x['held']}일째"
                   + (" → <b>내일 종가 정리</b>" if x["left"] <= 1 else "") for x in s["open"]]
         if not r["fomcNext"]:
             if s["orders"]:
                 m.append(f"\n📝 <b>내일 지정가 주문</b> (빈 자리 {s['free']}/{s['slots']})")
-                m += [f"• {stock(x)} 지정가 <b>{w(x['limit'])}원</b> · 손절 {w(x['stop'])}원" for x in s["orders"]]
+                m += [f"• {ic(x)} {stock(x)} 지정가 <b>{w(x['limit'])}원</b> · 손절 {w(x['stop'])}원"
+                      + (f" · 익절 {w(x['tpPrice'])}원" if x.get("tpPrice") else "") for x in s["orders"]]
                 if s["nqSkip"]:
                     m.append("※ 내일 아침 8시에 간밤 나스닥 확인해서 -2% 넘게 빠졌으면 취소 알림 보내요")
             else:
@@ -100,7 +106,7 @@ def morning(st, now):
         print("오늘 걸 주문 기록이 없어요")
         return
     names = [n for v in od["by"].values() for n in v["names"]]
-    if od.get("fomc") or not names:
+    if od.get("fomc") or not names or not any(v["nqSkip"] for v in od["by"].values()):
         return
     errs = []
     _, _, _, nq = krx._market(60, errs)

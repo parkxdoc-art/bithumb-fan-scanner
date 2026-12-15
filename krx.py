@@ -342,7 +342,7 @@ def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None, rank=0):
                                fomc=cs[k]["t"].date() in FOMC_KR, sig=cs[i]["t"], buy=cs[k]["t"], sell=cs[j]["t"], entry=entry,
                                exit=ex, stop=stop, why=why, hold=j - k + 1, pct=pct, won=p["amount"] * pct / 100,
                                peak=(peak / entry - 1) * 100, rsi=I["rs"][i], val=(I["val"][i] or 0) / 1e8,
-                               score={"val": -(I["val"][i] or 0), "r2": I["r2"][i] or 0, "rs": -(I["rs60"][i] or 0), "first": -1}[o.get("rank", "val")],
+                               kind=ek, tpPrice=tp, score={"val": -(I["val"][i] or 0), "r2": I["r2"][i] or 0, "rs": -(I["rs60"][i] or 0), "first": -1}[o.get("rank", "val")],
                                gross=p["amount"] * (ex / entry - 1)))
             free = j + p["cooldown"]
         out[vi] = trades
@@ -580,7 +580,6 @@ def backtest(p, prog=lambda m: None):
 # ── 실전: 오늘 신호 + 모의매매 ──
 PAPER_START = datetime(2026, 12, 15)      # 모의매매 시작: 이날 뜬 신호부터 (다음 날 매수)
 PAPER_CAPITAL = 5000000
-LIVE = [0, 1]                             # VARIANTS 중 실제로 보여줄 것: ⚖️ 추천(균형), 📈 최고 수익
 
 
 def _market(n, errs):
@@ -635,12 +634,19 @@ def _next_day(t):
     return d
 
 
+# 실전에 쓰는 신호 두 가지와, 그걸 섞은 전략
+LIVE_V = [("📈 크게 밀린 종목", "E", "R", {**_FE, "lb": -4}),
+          ("🚀 급등 후 눌림", "P", "R", {**_Q, "volx": 5})]
+LIVE_S = [("📈+🚀 최고 수익 + 급등 눌림", [0, 1], {**_FE, "lb": -4}),
+          ("📈 최고 수익 (비교용)", [0], {**_FE, "lb": -4})]
+
+
 def live(prog=lambda m: None):
     """오늘(장중이면 지금 가격 기준) 신호와 모의매매 상태. 장 마감 30분 전쯤 돌리면 실제 매매에 쓸 수 있음"""
     p = dict(DEF)
     errs = []
     prog("종목 목록 받는 중…")
-    uni, e2 = universe()
+    uni, e2 = universe(500)
     errs += e2
     if not uni:
         raise RuntimeError("종목 목록을 못 받았어요")
@@ -649,83 +655,92 @@ def live(prog=lambda m: None):
     today = idx[-1]["t"]
     kup = mkt_ok(today)
     nxt = _next_day(today)
-    data, done = {}, [0]
+    fomc = nxt.date() in FOMC_KR
+    per = {k: [] for k in range(len(LIVE_V))}
+    data, sigs, done = {}, [], [0]
+    oE, oP = LIVE_V[0][3], LIVE_V[1][3]
 
     def one(u):
         cs = fetch_days(u[0], 320)
         done[0] += 1
-        if done[0] % 30 == 0:
+        if done[0] % 50 == 0:
             prog(f"일봉 받는 중… {done[0]}/{len(uni)}")
-        return u, cs
-
-    with ThreadPoolExecutor(6) as ex:
-        for u, cs in ex.map(one, uni):
-            if len(cs) >= 220 and cs[-1]["t"] == today:
-                data[u[0]] = (u, cs)
-    prog("계산 중…")
-    per = {k: [] for k in range(len(VARIANTS))}
-    sigs = []
-    for code, (u, cs) in data.items():
-        r = _bt_coin(code, u[1], cs, p, mkt_ok, PAPER_START)
-        for k, v in r.items():
-            per[k] += v
+        if len(cs) < 220 or cs[-1]["t"] != today:
+            return None
+        rank = u[3] if len(u) > 3 else 0
+        r = _bt_coin(u[0], u[1], cs, p, mkt_ok, PAPER_START, LIVE_V, rank)
         sig, I = _signals(cs)
         i = len(cs) - 1
-        r2v, s200 = I["r2"][i], I["s200"][i]
-        if r2v is not None and r2v < 10 and s200 and cs[i]["c"] > s200 and (I["val"][i] or 0) >= p["minValue"]:
-            sigs.append(dict(code=code, name=u[1], mk=u[2], close=cs[i]["c"], r2=r2v, val=(I["val"][i] or 0) / 1e8,
-                             chg=(cs[i]["c"] / cs[i - 1]["c"] - 1) * 100))
-    sigs.sort(key=lambda x: x["r2"])
+        val = I["val"][i] or 0
+        got = []
+        base = dict(code=u[0], name=u[1], mk=u[2], close=cs[i]["c"], r2=I["r2"][i] or 0, val=val / 1e8, chg=(cs[i]["c"] / cs[i - 1]["c"] - 1) * 100)
+        if rank < oE["top"] and I["r2"][i] is not None and I["r2"][i] < 10 and I["s200"][i] and cs[i]["c"] > I["s200"][i] and val >= oE.get("minV", p["minValue"]):
+            got.append(dict(base, kind="E", lb=oE["lb"], sl=oE["sl"], tp=None, pri=I["r2"][i]))
+        ps = _psig(cs, oP, I)
+        if ps and ps[-1] == i and val >= oP["minV"]:
+            got.append(dict(base, kind="P", lb=oP["lb"], sl=oP["sl"], tp=oP["tp"], pri=-1))
+        # 들고 있는 종목 표시에 필요한 최근 30일만 남김 (메모리 아끼기)
+        return u, cs[-30:], r, got, I["r2"][i]
+
+    r2now = {}
+    with ThreadPoolExecutor(6) as ex:
+        for res in ex.map(one, uni):
+            if not res:
+                continue
+            u, tail, r, got, r2v = res
+            data[u[0]] = (u, tail)
+            r2now[u[0]] = r2v
+            for k, v in r.items():
+                per[k] += v
+            sigs += got
+    prog("계산 중…")
+    sigs.sort(key=lambda x: x["pri"])
     out = []
-    for k in LIVE:
-        vn, ek, xk, o = VARIANTS[k]
-        taken, pf = _portfolio(per[k], {**p, "capital": PAPER_CAPITAL}, o.get("pos"), o)
+    for sn, ks, o in LIVE_S:
+        cands = [t for k in ks for t in per[k]]
+        kinds = {LIVE_V[k][1] for k in ks}
+        taken, pf = _portfolio(cands, {**p, "capital": PAPER_CAPITAL}, o.get("pos"), o)
         mp = o.get("pos") or p["maxPos"]
-        opn, sold, bought, closed = [], [], [], []
+        opn, sold, closed = [], [], []
         unreal = 0.0
         for t in taken:
             code = t["code"]
-            cs = data[code][1]
+            tail = data[code][1]
             if t["why"] == "보유 중(기간 끝)":
-                ki = next(j for j, b in enumerate(cs) if b["t"] == t["buy"])
-                held = len(cs) - ki
-                now = cs[-1]["c"]
+                ki = next((j for j, b in enumerate(tail) if b["t"] == t["buy"]), 0)
+                held = len(tail) - ki
+                now = tail[-1]["c"]
                 pnl = t["amount"] * ((now / t["entry"] - 1) * 100 - p["cost"]) / 100
                 unreal += pnl
-                opn.append(dict(name=t["name"], code=code, buy=f"{t['buy']:%Y-%m-%d}", entry=t["entry"], now=now, stop=floor_tick(t["stop"]),
-                                pct=(now / t["entry"] - 1) * 100, amount=t["amount"], won=pnl, held=held, left=o.get("hold", 5) - held,
-                                r2=_signals(cs)[1]["r2"][-1]))
+                opn.append(dict(name=t["name"], code=code, kind=t.get("kind"), buy=f"{t['buy']:%Y-%m-%d}", entry=t["entry"], now=now,
+                                stop=floor_tick(t["stop"]), tp=floor_tick(t["tpPrice"]) if t.get("tpPrice") else None,
+                                pct=(now / t["entry"] - 1) * 100, amount=t["amount"], won=pnl, held=held, left=5 - held, r2=r2now.get(code)))
             else:
                 closed.append(t)
                 if t["sell"] == today:
-                    sold.append(dict(name=t["name"], code=code, why=t["why"], pct=t["pct"], won=t["won"], entry=t["entry"], exit=t["exit"]))
-            if t["buy"] == today:
-                bought.append(dict(name=t["name"], code=code, entry=t["entry"]))
-        # 내일 주문: 오늘 들고 가는 종목·오늘 산 종목 빼고, 빈 자리만큼
+                    sold.append(dict(name=t["name"], code=code, kind=t.get("kind"), why=t["why"], pct=t["pct"], won=t["won"]))
         holding = {x["code"] for x in opn}
         free = max(mp - len(opn), 0)
-        cap = 5 if (not kup and o.get("posDn")) else mp
-        free = min(free, max(cap - len(opn), 0))
         pool = pf["pool"]
         amt = pool / mp * (0.5 if (not kup and o.get("half")) else 1)
-        lb = o.get("lb", -3)
-        fomc = nxt.date() in FOMC_KR
-        orders = []
+        orders, seen = [], set()
         for x in sigs:
-            if x["code"] in holding:
+            if x["kind"] not in kinds or x["code"] in holding or x["code"] in seen:
                 continue
-            lim = floor_tick(x["close"] * (1 + lb / 100))
-            orders.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - o["sl"] / 100)), amount=amt, qty=int(amt // lim) if lim else 0))
+            seen.add(x["code"])
+            lim = floor_tick(x["close"] * (1 + x["lb"] / 100))
+            orders.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - x["sl"] / 100)), tpPrice=floor_tick(lim * (1 + x["tp"] / 100)) if x["tp"] else None,
+                               amount=amt, qty=int(amt // lim) if lim else 0))
         real = sum(t["won"] for t in closed)
-        out.append(dict(name=vn, lb=lb, nqSkip=bool(o.get("nqSkip")), slots=mp, free=free, orders=orders[:free], spare=orders[free:free + 5],
-                        open=opn, sold=sold, bought=bought, fomc=fomc,
+        out.append(dict(name=sn, nqSkip=False, slots=mp, free=free, orders=orders[:free], spare=orders[free:free + 5],
+                        open=opn, sold=sold, fomc=fomc,
                         paper=dict(start=f"{PAPER_START:%Y-%m-%d}", capital=PAPER_CAPITAL, pool=pool, bank=pf["bank"], realized=real,
                                    unreal=unreal, equity=PAPER_CAPITAL + real + unreal, trades=len(closed),
                                    wins=sum(1 for t in closed if t["won"] > 0),
-                                   recent=[dict(name=t["name"], code=t["code"], buy=f"{t['buy']:%Y-%m-%d}", sell=f"{t['sell']:%Y-%m-%d}", why=t["why"],
-                                                pct=t["pct"], won=t["won"]) for t in sorted(closed, key=lambda t: t["sell"], reverse=True)[:15]])))
+                                   recent=[dict(name=t["name"], code=t["code"], kind=t.get("kind"), buy=f"{t['buy']:%Y-%m-%d}", sell=f"{t['sell']:%Y-%m-%d}",
+                                                why=t["why"], pct=t["pct"], won=t["won"]) for t in sorted(closed, key=lambda t: t["sell"], reverse=True)[:15]])))
     return dict(time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), today=f"{today:%Y-%m-%d}", next=f"{nxt:%Y-%m-%d}",
-                kospi=dict(close=idx[-1]["c"], ma50=i50[-1], up=kup), nasdaq=last_nq, fomcNext=nxt.date() in FOMC_KR,
+                kospi=dict(close=idx[-1]["c"], ma50=i50[-1], up=kup), nasdaq=last_nq, fomcNext=fomc,
                 stocks=len(uni), used=len(data), sigCount=len(sigs), strategies=out, errs=errs)
 
 
@@ -949,20 +964,22 @@ let LVR=null,LVK=(()=>{try{return +localStorage.getItem("krxPick")||0}catch(e){r
 function pickLive(k){LVK=k;try{localStorage.setItem("krxPick",k)}catch(e){}showLive(LVR);}
 function showLive(r){if(!r){return;}LVR=r;const k=r.kospi,nq=r.nasdaq,s=r.strategies[LVK]||r.strategies[0],pp=s.paper;
 const sg=v=>`<span class="${cl(v)}">${v>=0?"+":""}${v.toFixed(1)}%</span>`;
-let h=`<div class="card"><div style="display:flex;gap:8px">${r.strategies.map((x,i)=>`<button class="${i===LVK?"":"sub"}" style="margin:0;padding:10px;font-size:14px" onclick="pickLive(${i})">${x.name.split(":")[0]}</button>`).join("")}</div>
+let h=`<div class="card"><div style="display:flex;gap:8px">${r.strategies.map((x,i)=>`<button class="${i===LVK?"":"sub"}" style="margin:0;padding:10px;font-size:14px" onclick="pickLive(${i})">${i===0?"📈+🚀 추천":"📈 비교용"}</button>`).join("")}</div>
 <p class="note" style="margin-bottom:0">${r.today} · 코스피 50일선 ${k.up?'<span class="up">위</span>':'<span class="dn">아래 → 금액 절반</span>'} · 간밤 나스닥 ${nq?sg(nq.chg):"-"}${r.fomcNext?' · <span class="dn">내일 FOMC → 주문 쉬기</span>':""}<br>
 모의매매 <b class="${cl(pp.equity-pp.capital)}">${won(pp.equity-pp.capital)}원</b> (${pp.start}~ · 끝난 ${pp.trades}번 · 성공 ${pp.wins}번)</p></div>`;
 h+=`<div class="card">`;
-if(s.sold.length)h+=`<p style="margin-top:0"><b>🔴 오늘 동시호가에 팔기</b></p>`+s.sold.map(x=>`<div class="note">${x.name} ${sg(x.pct)} · ${x.why}</div>`).join("");
-if(s.open.length)h+=`<p><b>🟢 들고 가기</b></p><table>`+s.open.map(x=>`<tr><td>${x.name}<br><small class="note">${x.held}일째${x.left<=1?" · 내일 정리":""}</small></td><td>${sg(x.pct)}</td><td><small class="note">손절</small><br>${nf(x.stop)}</td></tr>`).join("")+`</table>`;
-if(!s.sold.length&&!s.open.length)h+=`<p class="note" style="margin-top:0">들고 있는 종목 없어요</p>`;
+const ic=x=>x.kind==="P"?"🚀":"📈";
+h+=`<p class="note" style="margin-top:0"><b>${s.name}</b></p>`;
+if(s.sold.length)h+=`<p><b>🔴 오늘 동시호가에 팔기</b></p>`+s.sold.map(x=>`<div class="note">${ic(x)} ${x.name} ${sg(x.pct)} · ${x.why}</div>`).join("");
+if(s.open.length)h+=`<p><b>🟢 들고 가기</b></p><table>`+s.open.map(x=>`<tr><td>${ic(x)} ${x.name}<br><small class="note">${x.held}일째${x.left<=1?" · 내일 정리":""}</small></td><td>${sg(x.pct)}</td><td><small class="note">손절${x.tp?" / 익절":""}</small><br>${nf(x.stop)}${x.tp?" / "+nf(x.tp):""}</td></tr>`).join("")+`</table>`;
+if(!s.sold.length&&!s.open.length)h+=`<p class="note">들고 있는 종목 없어요</p>`;
 h+=`<p><b>📝 ${r.next.slice(5).replace("-","/")} 지정가 주문</b> <small class="note">빈 자리 ${s.free}/${s.slots}</small></p>`;
 if(r.fomcNext)h+=`<div class="note dn">FOMC 날이라 쉬어요</div>`;
 else if(!s.orders.length)h+=`<div class="note">${s.free?"신호 없어요":"자리가 다 찼어요"}</div>`;
-else{h+=`<table><tr><th>종목</th><th>지정가</th><th>손절</th></tr>`+s.orders.map(x=>`<tr><td><b>${x.name}</b></td><td><b>${nf(x.limit)}</b></td><td>${nf(x.stop)}</td></tr>`).join("")+`</table>
-<p class="note">한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만${s.nqSkip?" · 내일 아침 나스닥 -2%↓면 취소(텔레그램 알림)":""}</p>
-<details><summary class="note">자세히 (오늘 등락 · RSI · 모의 수량)</summary>${s.orders.map(x=>`<div class="note">${x.name} (${x.code}) 오늘 ${nf(x.close)} ${sg(x.chg)} · 2일 RSI ${x.r2.toFixed(1)} · 모의 ${x.qty?x.qty+"주":"1주 값이 금액보다 커서 못 삼"}</div>`).join("")}</details>`;}
-if(pp.recent.length)h+=`<details><summary class="note">최근 끝난 모의매매</summary>${pp.recent.map(x=>`<div class="note">${x.sell} ${x.name} ${sg(x.pct)} (${won(x.won)}원) · ${x.why}</div>`).join("")}</details>`;
+else{const hasTp=s.orders.some(x=>x.tpPrice);h+=`<table><tr><th>종목</th><th>지정가</th><th>손절</th>${hasTp?"<th>익절</th>":""}</tr>`+s.orders.map(x=>`<tr><td>${ic(x)} <b>${x.name}</b></td><td><b>${nf(x.limit)}</b></td><td>${nf(x.stop)}</td>${hasTp?`<td>${x.tpPrice?nf(x.tpPrice):"-"}</td>`:""}</tr>`).join("")+`</table>
+<p class="note">📈 크게 밀린 종목(종가 -4%) · 🚀 급등 후 눌림(종가 -2%, 익절 +10%) · 한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만</p>
+<details><summary class="note">자세히 (오늘 등락 · RSI · 모의 수량)</summary>${s.orders.map(x=>`<div class="note">${ic(x)} ${x.name} (${x.code}) 오늘 ${nf(x.close)} ${sg(x.chg)} · 2일 RSI ${x.r2.toFixed(1)} · 모의 ${x.qty?x.qty+"주":"1주 값이 금액보다 커서 못 삼"}</div>`).join("")}</details>`;}
+if(pp.recent.length)h+=`<details><summary class="note">최근 끝난 모의매매</summary>${pp.recent.map(x=>`<div class="note">${x.sell} ${ic(x)} ${x.name} ${sg(x.pct)} (${won(x.won)}원) · ${x.why}</div>`).join("")}</details>`;
 h+=`</div>`;$("#lvRes").innerHTML=h;}
 async function lpoll(){try{const r=await (await fetch("/api/live")).json();$("#lvMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:"";
 $("#lv").disabled=r.state==="running";showLive(r.result);if(r.state==="running")setTimeout(lpoll,3000);}catch(e){setTimeout(lpoll,5000);}}
