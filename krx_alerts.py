@@ -65,7 +65,7 @@ def evening(st, now):
     r = krx.live()
     if r["today"] != f"{now:%Y-%m-%d}":
         print("오늘은 장이 안 열렸어요", r["today"])
-        return
+        return None
     k = r["kospi"]
     head = (f"📊 <b>{r['today']} 국장 스윙</b> (장 마감 전 {now:%H:%M} 가격 기준)\n"
             f"코스피 50일선 {'위 → 정상 금액' if k['up'] else '아래 → 금액 절반'}"
@@ -98,6 +98,7 @@ def evening(st, now):
         msgs.append("\n".join(m))
     st["orders"] = dict(date=r["next"], fomc=r["fomcNext"], by=orders)
     send("\n\n".join(msgs) + f"\n\n<a href=\"{APP}\">국장 스캐너 열기</a>")
+    return r
 
 
 def morning(st, now):
@@ -131,9 +132,10 @@ def main():
     st = load()
     test = os.environ.get("ALERT_TEST") == "1"
     key = None
+    r = None
     try:
         if now.isoweekday() <= 5 and now.hour == 15 and now.minute < 25 and st.get("evening") != f"{now:%Y-%m-%d}":
-            evening(st, now)
+            r = evening(st, now)
             st["evening"] = key = f"{now:%Y-%m-%d}"
         elif now.isoweekday() <= 5 and now.hour == 8 and st.get("morning") != f"{now:%Y-%m-%d}":
             morning(st, now)
@@ -143,6 +145,13 @@ def main():
     except Exception as e:
         traceback.print_exc()
         send(f"⚠️ 국장 알림 오류: {str(e)[:120]}")
+    if now.isoweekday() <= 5 and 9 <= now.hour <= 15:
+        try:
+            import kis_trade
+            kis_trade.run(st, now, r)
+        except Exception as e:
+            traceback.print_exc()
+            send(f"⚠️ 한투 자동매매 오류: {str(e)[:120]}")
     save(st)
     print(f"{now:%Y-%m-%d %H:%M} 국장 알림 {'보냄 ' + key if key else '없음'}")
 

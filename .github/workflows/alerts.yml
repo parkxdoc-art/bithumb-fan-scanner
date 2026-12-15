@@ -48,6 +48,10 @@ jobs:
           EXCHANGE: ${{ matrix.exchange }}
           CANDLE_CACHE: candles
           FIRST_TEST: ${{ github.event_name == 'workflow_dispatch' && inputs.test && '1' || '0' }}
+          KIS_APP_KEY: ${{ matrix.exchange == 'krx' && secrets.KIS_APP_KEY || '' }}
+          KIS_APP_SECRET: ${{ matrix.exchange == 'krx' && secrets.KIS_APP_SECRET || '' }}
+          KIS_ACCOUNT: ${{ matrix.exchange == 'krx' && secrets.KIS_ACCOUNT || '' }}
+          KIS_MODE: paper
         run: |
           end=$(( $(date +%s) + 19800 ))     # 5시간 30분 동안
           test=$FIRST_TEST

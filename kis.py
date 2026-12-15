@@ -58,6 +58,64 @@ def balance():
     return held, summ
 
 
+PAPER = MODE == "paper"
+
+
+def _tr(new_real, new_paper, old_real, old_paper):
+    return (new_paper, old_paper) if PAPER else (new_real, old_real)
+
+
+def _post(path, trs, body):
+    """주문 계열 POST. 새 거래 코드가 안 되면 예전 코드로 한 번 더"""
+    last = None
+    for tr in trs:
+        time.sleep(0.6)                      # 모의투자는 초당 호출이 적음
+        r = requests.post(f"{BASE}{path}", headers=_h(tr), json=body, timeout=20)
+        try:
+            j = r.json()
+        except Exception:
+            j = {"rt_cd": "9", "msg1": r.text[:120]}
+        if j.get("rt_cd") == "0":
+            return j
+        last = j
+        if "tr_id" not in str(j.get("msg1", "")).lower() and "TR" not in str(j.get("msg_cd", "")):
+            break
+    raise RuntimeError(f"{(last or {}).get('msg1', '주문 실패')} ({(last or {}).get('msg_cd', '')})".strip())
+
+
+def order(side, code, qty, price=0, dvsn="00"):
+    """side: buy/sell · dvsn 00 지정가, 01 시장가, 02 조건부지정가(장중 안 팔리면 종가 동시호가에 시장가로)"""
+    trs = _tr("TTTC0012U", "VTTC0012U", "TTTC0802U", "VTTC0802U") if side == "buy" else _tr("TTTC0011U", "VTTC0011U", "TTTC0801U", "VTTC0801U")
+    body = dict(CANO=CANO, ACNT_PRDT_CD=PRDT, PDNO=code, ORD_DVSN=dvsn, ORD_QTY=str(int(qty)),
+                ORD_UNPR=str(int(price)) if dvsn in ("00", "02") else "0")
+    out = _post("/uapi/domestic-stock/v1/trading/order-cash", trs, body).get("output", {})
+    return dict(odno=out.get("ODNO"), org=out.get("KRX_FWDG_ORD_ORGNO"))
+
+
+def cancel(o, code=""):
+    if not o or not o.get("odno"):
+        return False
+    trs = _tr("TTTC0013U", "VTTC0013U", "TTTC0803U", "VTTC0803U")
+    body = dict(CANO=CANO, ACNT_PRDT_CD=PRDT, KRX_FWDG_ORD_ORGNO=o.get("org") or "", ORGN_ODNO=o["odno"], ORD_DVSN="00",
+                RVSE_CNCL_DVSN_CD="02", ORD_QTY="0", ORD_UNPR="0", QTY_ALL_ORD_YN="Y")
+    try:
+        _post("/uapi/domestic-stock/v1/trading/order-rvsecncl", trs, body)
+        return True
+    except Exception as e:
+        print("취소 실패(이미 체결됐거나 만료):", e)
+        return False
+
+
+def price(code):
+    time.sleep(0.6)
+    r = requests.get(f"{BASE}/uapi/domestic-stock/v1/quotations/inquire-price", headers=_h("FHKST01010100"),
+                     params=dict(FID_COND_MRKT_DIV_CODE="J", FID_INPUT_ISCD=code), timeout=20)
+    j = r.json()
+    if j.get("rt_cd") != "0":
+        raise RuntimeError(f"현재가 조회 실패: {j.get('msg1')}")
+    return float(j["output"]["stck_prpr"])
+
+
 def check():
     if not (KEY and SECRET and len(CANO) == 8):
         return False, "GitHub Secrets에 KIS_APP_KEY / KIS_APP_SECRET / KIS_ACCOUNT(8자리)가 다 있는지 확인해주세요"
