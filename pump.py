@@ -403,9 +403,6 @@ BT_VARIANTS = [
     ("손절필요 B: 최종 규칙(12~15시 뺌) + 매수가 -3% 아래 마감 & 거래량 줄면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "B"}),
     ("손절필요 C: 최종 규칙(12~15시 뺌) + 비트코인 24시간 -2% 이하로 빠지면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
     ("손절필요 D: 최종 규칙(12~15시 뺌) + 산 뒤 6시간 동안 매수가 위로 못 가면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "D"}),
-    ("분할매수 1: 손절필요 C + 반은 지정가, 반은 매수가 -1.5%에 추매 (손절·익절은 처음 매수가 기준)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "split": (1.5, "first")}),
-    ("분할매수 2: 위와 같고 추매되면 평균단가 기준으로 손절·익절 다시", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "split": (1.5, "avg")}),
-    ("분할매수 3: 반은 지정가, 반은 -3%에 추매 (처음 매수가 기준)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "split": (3, "first")}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -593,17 +590,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             tgt = entry * (1 + tgt_p / 100) if tgt_p else None
             peak, why, ex, j = entry, None, None, k
             last = min(k + max_h, len(cs) - 1)
-            sp = opt.get("split")          # 분할매수: (추매 하락%, 손절·익절 기준 "first"/"avg")
-            addp = entry * (1 - sp[0] / 100) if sp else None
-            fill2 = None
             for j in range(k, last + 1):
                 b = cs[j]
-                if sp and fill2 is None and b["l"] <= addp:
-                    fill2 = min(b["o"], addp) if j > k else addp
-                    if sp[1] == "avg":
-                        avg = (entry + fill2) / 2
-                        stop = avg * (1 - stop_p / 100)
-                        tgt = avg * (1 + tgt_p / 100) if tgt_p else None
                 tr = peak * (1 - trail_p / 100) if trail_p else 0
                 bel = entry * 1.001 if opt.get("be") and peak >= entry * (1 + opt["be"] / 100) else 0   # 본절 잠금
                 line = max(stop, tr, bel)
@@ -641,12 +629,6 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 ex, why = cs[j]["c"] * (1 - slip), "시간청산"
             pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
             amt = p["invest"]
-            if sp:     # 반은 처음 가격, 반은 추매 가격 (추매 안 되면 반만 들어감)
-                legs = [(amt / 2, entry)] + ([(amt / 2, fill2)] if fill2 else [])
-                won_s = sum(a * (ex * (1 - fee) / (px * (1 + fee)) - 1) for a, px in legs)
-                inv = sum(a for a, _ in legs)
-                pct = won_s / inv * 100
-                amt = inv
             if (opt.get("bigRsi") and rs[i] is not None and rs[i] >= opt["bigRsi"]) or \
                (opt.get("bigVr") and f["vr"] >= opt["bigVr"]):
                 amt *= 2      # 강한 신호면 금액 2배
@@ -654,9 +636,9 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             trades.append(dict(market=m, name=name, signalTime=cs[i]["t"], entryTime=cs[k]["t"],
                                exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
                                why=why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,
-                               amount=amt, slots=max(1, round(amt / p["invest"])), volRatio=f["vr"], rsi=rs[i],
+                               amount=amt, slots=round(amt / p["invest"]), volRatio=f["vr"], rsi=rs[i],
                                late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100,
-                               addFill=fill2 or "", feat=f.get("feat")))
+                               feat=f.get("feat")))
             free_at = j + p["cooldown"]
         out[vi] = (trades, misses)
     return out
