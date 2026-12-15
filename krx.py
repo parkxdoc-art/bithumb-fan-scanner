@@ -42,8 +42,20 @@ def fetch_days(code, n=800):
 
 
 def fetch_us(sym, t=8, hosts=("query1", "query2")):
-    """미국 지수 일봉 {미국 날짜: 종가}. 야후(query1→query2) → 실패하면 stooq. 각 요청 t초 안에 끝냄"""
+    """미국 지수 일봉 {미국 날짜: 종가}. 미국 연준 통계(FRED) → 야후(query1→query2) → stooq. 각 요청 t초 안에 끝냄"""
     out = {}
+    fid = {"^IXIC": "NASDAQCOM", "^VIX": "VIXCLS"}.get(sym)
+    if fid:
+        try:
+            r = S.get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={fid}&cosd=2016-01-01", timeout=(4, t + 6))
+            for line in r.text.splitlines()[1:]:
+                x = line.strip().split(",")
+                if len(x) == 2 and x[1] not in ("", "."):
+                    out[datetime.strptime(x[0], "%Y-%m-%d").date()] = float(x[1])
+        except Exception:
+            pass
+        if len(out) >= 500:
+            return out
     for host in hosts:
         try:
             r = S.get(f"https://{host}.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}?range=10y&interval=1d", timeout=(4, t))
@@ -158,15 +170,15 @@ _B4 = {**_B, "lb": -4}
 # vixHalf/vixSkip=VIX가 N 이상이면 금액 절반/안 삼 · fomcSkip=FOMC 발표 당일·다음 날 안 삼
 VARIANTS = [
     ("1 기준: 종가 -3% · 손절 -12% · 5일 · 50일선 아래 절반", "E", "R", _B),
-    ("2 = 1 + 간밤 나스닥 -2%↓면 안 삼", "E", "R", {**_B, "nqSkip": True}),
-    ("3 = 1 + 간밤 나스닥 -2%↓면 종가 -5%에 지정가", "E", "R", {**_B, "nqLb": -5}),
-    ("4 = 1 + VIX 30↑면 금액 절반", "E", "R", {**_B, "vixHalf": 30}),
-    ("5 = 1 + VIX 30↑면 안 삼", "E", "R", {**_B, "vixSkip": 30}),
-    ("6 = 1 + FOMC 발표 당일·다음 날 안 삼", "E", "R", {**_B, "fomcSkip": True}),
-    ("7 = 1 + 나스닥 -2%↓면 -5% 지정가 + VIX 30↑ 절반", "E", "R", {**_B, "nqLb": -5, "vixHalf": 30}),
+    ("2 = 1 + FOMC 발표 당일·다음 날 안 삼", "E", "R", {**_B, "fomcSkip": True}),
+    ("3 = 2 + 간밤 나스닥 -2%↓면 안 삼", "E", "R", {**_B, "fomcSkip": True, "nqSkip": True}),
+    ("4 = 2 + 간밤 나스닥 -2%↓면 종가 -5%에 지정가", "E", "R", {**_B, "fomcSkip": True, "nqLb": -5}),
+    ("5 = 2 + VIX 30↑면 금액 절반", "E", "R", {**_B, "fomcSkip": True, "vixHalf": 30}),
+    ("6 = 2 + VIX 30↑면 안 삼", "E", "R", {**_B, "fomcSkip": True, "vixSkip": 30}),
+    ("7 = 2 + 나스닥 -2%↓면 -5% 지정가 + VIX 30↑ 절반", "E", "R", {**_B, "fomcSkip": True, "nqLb": -5, "vixHalf": 30}),
     ("8 기준: 종가 -4% · 손절 -12% · 5일 · 50일선 아래 절반", "E", "R", _B4),
-    ("9 = 8 + 간밤 나스닥 -2%↓면 종가 -6%에 지정가", "E", "R", {**_B4, "nqLb": -6}),
-    ("10 = 8 + VIX 30↑면 금액 절반", "E", "R", {**_B4, "vixHalf": 30}),
+    ("9 = 8 + FOMC 발표 당일·다음 날 안 삼", "E", "R", {**_B4, "fomcSkip": True}),
+    ("10 = 9 + 나스닥 -2%↓면 -6% 지정가 + VIX 30↑ 절반", "E", "R", {**_B4, "fomcSkip": True, "nqLb": -6, "vixHalf": 30}),
 ]
 
 
@@ -459,8 +471,8 @@ def check():
     """데이터가 제대로 오는지 빠르게 점검"""
     t0 = time.time()
     ex = ThreadPoolExecutor(2)
-    fn = ex.submit(fetch_us, "^IXIC", 4, ("query1",))
-    fv = ex.submit(fetch_us, "^VIX", 4, ("query1",))
+    fn = ex.submit(fetch_us, "^IXIC", 4, ())
+    fv = ex.submit(fetch_us, "^VIX", 4, ())
     uni, errs = universe(20)
     sam = fetch_days("005930", 30)
     idx = fetch_days("KOSPI", 30)
