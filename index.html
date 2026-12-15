@@ -48,6 +48,9 @@ input[type=number],input[type=text]{width:100%;font-size:16px;padding:10px;borde
 .stat{background:var(--bg);border-radius:12px;padding:10px 8px;text-align:center}
 .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.stat span{font-size:12px;color:var(--sub)}
 .up{color:var(--up)}.dn{color:var(--warn)}
+.calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px}.calg div{min-height:52px;border-radius:8px;padding:4px 3px;font-size:11px;text-align:center;background:#f6f8f7;cursor:pointer;line-height:1.3}
+.calg .h{min-height:0;background:none;font-weight:700;color:var(--sub);cursor:default}.calg .e{background:none;cursor:default}.calg .pos{background:#e6f4ec}.calg .neg{background:#fbeaea}.calg .sel{outline:2px solid var(--g)}.calg .today b{color:var(--g);text-decoration:underline}
+.calg b{display:block;font-size:12px}
 table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
 td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:600;font-size:12px}
@@ -64,6 +67,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <button role="tab" data-k="day" aria-selected="true">단타</button>
   <button role="tab" data-k="pumpscan" aria-selected="false">급등주</button>
   <button role="tab" data-k="paper" aria-selected="false">모의</button>
+  <button role="tab" data-k="cal" aria-selected="false">달력</button>
   <button role="tab" data-k="bt" aria-selected="false">백테</button>
 </div>
 
@@ -167,6 +171,27 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <div class="bar"><i></i></div><div class="msg">대기</div>
 </div>
 <div data-out></div>
+</section>
+
+<section data-p="cal" hidden>
+<div class="card">
+  <div class="row" style="align-items:center"><button type="button" class="btn2" id="calPrev" style="width:auto;padding:8px 14px">◀</button><b id="calTitle" style="font-size:18px"></b><button type="button" class="btn2" id="calNext" style="width:auto;padding:8px 14px">▶</button></div>
+  <div class="tabs" id="calSrc" style="margin:10px 0 0;flex-wrap:wrap"></div>
+  <div id="calSum" class="note" style="margin-top:8px"></div>
+  <div class="calg" id="calGrid"></div>
+  <p class="note" id="calMsg" style="margin:8px 0 0"></p>
+</div>
+<div class="card" id="calDay"></div>
+<div class="card">
+  <b>✍️ 내 실제 매매 손익 적기</b>
+  <div class="grid" style="margin-top:8px">
+    <div><label>날짜</label><input type="date" id="calInD"></div>
+    <div><label>손익(원, 손실은 -)</label><input type="number" id="calInW" step="1000" placeholder="예: 35000 또는 -12000"></div>
+    <div style="grid-column:1/-1"><label>메모 (종목 등)</label><input type="text" id="calInM" placeholder="예: 리플 일부 정리"></div>
+  </div>
+  <button type="button" class="btn" id="calAdd" style="margin-top:8px">추가</button>
+  <p class="note" style="margin:6px 0 0">직접 적은 기록은 이 폰에만 저장돼요.</p>
+</div>
 </section>
 
 <section data-p="paper" hidden>
@@ -316,6 +341,7 @@ function setTab(k){
   if (k === "bt") s_sub(sub);
   try { localStorage.setItem("scanTab", k); } catch(e) {}
   if (k === "paper") { renderPaper(); paperUpdate(); return; }
+  if (k === "cal") { renderCal(); calFetch(); return; }
   if (k === "bt") { poll(sub); return; }
   if (k === "swing") { renderHold(); holdCheck(); }
   poll(k);
@@ -1010,15 +1036,85 @@ function renderPaper(){
     ALLACC.forEach(a => pSave(a.key, [])); armed = false; e.target.textContent = "기록 전체 지우기"; renderPaper();
   });
 })();
+// ───────── 수익달력: 코인 모의 · 국장 모의 · 한투 자동매매 · 직접 입력 ─────────
+const KRXAPP = "https://krx-swing-scanner.onrender.com";
+const CALSRC = [["coin", "🪙 코인 모의"], ["krx", "📈 국장 모의"], ["kis", "🤖 한투 자동"], ["me", "✍️ 내 매매"]];
+const calM = () => { try { return JSON.parse(localStorage.getItem("cal_manual") || "[]"); } catch(e) { return []; } };
+const calMSave = a => { try { localStorage.setItem("cal_manual", JSON.stringify(a)); } catch(e) {} };
+const calOn = () => { let o = {}; try { o = JSON.parse(localStorage.getItem("cal_src") || "{}"); } catch(e) {} return Object.assign({coin: true, krx: true, kis: true, me: true}, o); };
+const calD = {krx: null, kis: null, msg: {}};
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+let calYM = (() => { const d = new Date(); return [d.getFullYear(), d.getMonth()]; })(), calSel = ymd(new Date());
+function calEntries(){
+  const on = calOn(), out = [];
+  if (on.coin) { const cfg = pCfg(); pLoad(cfg.view).concat(pLoad("swB")).filter(isDone).forEach(t => { const d = String(t.exitTime || t.signalTime || "").replace(" ", "T").slice(0, 10); if (d.length === 10) out.push({d, won: t.won || 0, src: "coin", name: t.name || t.market}); }); }
+  if (on.krx && calD.krx) calD.krx.forEach(t => out.push({d: t.sell, won: t.won, src: "krx", name: (t.kind === "P" ? "🚀 " : "") + t.name}));
+  if (on.kis && calD.kis) calD.kis.forEach(t => out.push({d: t.date, won: t.won, src: "kis", name: t.name}));
+  if (on.me) calM().forEach(t => out.push({d: t.d, won: t.won, src: "me", name: t.memo || "직접 입력", id: t.id}));
+  return out;
+}
+const kw = v => { const a = Math.abs(v), sg = v > 0 ? "+" : v < 0 ? "-" : ""; return a >= 10000 ? sg + (a / 10000).toFixed(a >= 100000 ? 0 : 1) + "만" : sg + Math.round(a).toLocaleString("ko-KR"); };
+const kwon = v => (v > 0 ? "+" : v < 0 ? "-" : "") + Math.round(Math.abs(v)).toLocaleString("ko-KR") + "원";
+function renderCal(){
+  const [y, m] = calYM, on = calOn(), all = calEntries(), mk = `${y}-${String(m + 1).padStart(2, "0")}`;
+  $("#calTitle").textContent = `${y}년 ${m + 1}월`;
+  $("#calSrc").innerHTML = CALSRC.map(([k, n]) => `<button data-cs="${k}" aria-pressed="${on[k]}">${n}</button>`).join("");
+  const by = {};
+  all.forEach(e => { if (e.d.startsWith(mk)) (by[e.d] = by[e.d] || []).push(e); });
+  const tot = d => (by[d] || []).reduce((s, e) => s + e.won, 0);
+  const days = Object.keys(by), sum = days.reduce((s, d) => s + tot(d), 0);
+  const per = CALSRC.filter(([k]) => on[k]).map(([k, n]) => { const v = all.filter(e => e.src === k && e.d.startsWith(mk)).reduce((s, e) => s + e.won, 0); return `${n.split(" ")[0]} <span class="${v >= 0 ? "up" : "dn"}">${kwon(v)}</span>`; }).join(" · ");
+  $("#calSum").innerHTML = `이번 달 <b class="${sum >= 0 ? "up" : "dn"}" style="font-size:17px">${kwon(sum)}</b> · 수익 난 날 ${days.filter(d => tot(d) > 0).length}일 · 손실 난 날 ${days.filter(d => tot(d) < 0).length}일<br>${per}`;
+  const first = new Date(y, m, 1).getDay(), n = new Date(y, m + 1, 0).getDate(), today = ymd(new Date());
+  let h = ["일", "월", "화", "수", "목", "금", "토"].map(d => `<div class="h">${d}</div>`).join("") + "<div class='e'></div>".repeat(first);
+  for (let i = 1; i <= n; i++) {
+    const d = `${mk}-${String(i).padStart(2, "0")}`, t = tot(d), has = by[d];
+    h += `<div data-cd="${d}" class="${has ? (t > 0 ? "pos" : t < 0 ? "neg" : "") : ""}${d === calSel ? " sel" : ""}${d === today ? " today" : ""}"><b>${i}</b>${has ? `<span class="${t >= 0 ? "up" : "dn"}">${kw(t)}</span>` : ""}</div>`;
+  }
+  $("#calGrid").innerHTML = h;
+  const sel = (all.filter(e => e.d === calSel));
+  const nm = Object.fromEntries(CALSRC);
+  $("#calDay").innerHTML = `<b>${calSel.slice(5).replace("-", "/")} 매매</b>` + (sel.length ? `<table style="margin-top:6px">${sel.map(e => `<tr><td>${nm[e.src].split(" ")[0]} ${esc(e.name)}</td><td class="${e.won >= 0 ? "up" : "dn"}">${kwon(e.won)}</td><td>${e.id ? `<button type="button" class="btn2" data-cdel="${e.id}" style="padding:4px 8px;width:auto;color:var(--warn)">삭제</button>` : ""}</td></tr>`).join("")}</table><p class="note" style="margin:6px 0 0">합계 <b class="${tot(calSel) >= 0 ? "up" : "dn"}">${kwon(sel.reduce((s, e) => s + e.won, 0))}</b></p>` : `<p class="note" style="margin:6px 0 0">이날 끝난 매매가 없어요</p>`);
+  $("#calMsg").innerHTML = Object.values(calD.msg).filter(Boolean).join("<br>");
+  if (!$("#calInD").value) $("#calInD").value = calSel;
+}
+async function calGet(path){
+  const ac = new AbortController(); setTimeout(() => ac.abort(), 90000);
+  return (await fetch(KRXAPP + path, {signal: ac.signal})).json();
+}
+async function calFetch(){
+  const on = calOn();
+  const jobs = [];
+  if (on.krx) jobs.push(["krx", "/api/cal/krx", "📈 국장 모의"]);
+  if (on.kis) jobs.push(["kis", "/api/cal/kis", "🤖 한투 자동"]);
+  for (const [k, path, n] of jobs) {
+    calD.msg[k] = `${n}: 불러오는 중… (국장 서버가 잠들어 있으면 1분쯤 걸려요)`; renderCal();
+    try { const r = await calGet(path); if (r.ok) { calD[k] = r.trades; calD.msg[k] = `${n}: ${r.time} 기준 · 끝난 매매 ${r.trades.length}번`; } else calD.msg[k] = `${n}: ${r.msg}`; }
+    catch(e) { calD.msg[k] = `${n}: 국장 서버 응답이 없어요. 잠시 뒤 달력 탭을 다시 눌러주세요.`; }
+    renderCal();
+  }
+}
+$("#calPrev").addEventListener("click", () => { calYM = calYM[1] ? [calYM[0], calYM[1] - 1] : [calYM[0] - 1, 11]; renderCal(); });
+$("#calNext").addEventListener("click", () => { calYM = calYM[1] < 11 ? [calYM[0], calYM[1] + 1] : [calYM[0] + 1, 0]; renderCal(); });
+$("#calGrid").addEventListener("click", e => { const c = e.target.closest("[data-cd]"); if (!c) return; calSel = c.dataset.cd; $("#calInD").value = calSel; renderCal(); });
+$("#calSrc").addEventListener("click", e => { const b = e.target.closest("[data-cs]"); if (!b) return; const o = calOn(); o[b.dataset.cs] = !o[b.dataset.cs]; try { localStorage.setItem("cal_src", JSON.stringify(o)); } catch(_) {} renderCal(); if (o[b.dataset.cs] && (b.dataset.cs === "krx" || b.dataset.cs === "kis") && !calD[b.dataset.cs]) calFetch(); });
+$("#calDay").addEventListener("click", e => { const b = e.target.closest("[data-cdel]"); if (!b) return; calMSave(calM().filter(x => String(x.id) !== b.dataset.cdel)); renderCal(); });
+$("#calAdd").addEventListener("click", () => {
+  const d = $("#calInD").value, w = Number($("#calInW").value);
+  if (!d || !w) { alert("날짜와 손익을 적어주세요"); return; }
+  const a = calM(); a.push({id: Date.now(), d, won: w, memo: $("#calInM").value.trim()}); calMSave(a);
+  $("#calInW").value = ""; $("#calInM").value = ""; calSel = d; calYM = [Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1]; renderCal();
+});
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js"); } catch(e) {} }
 window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, renderSwing, renderHold, setTab};
 setTimeout(() => { dayGate(); pumpGate(); }, 0);
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
-if (!["swing", "day", "pumpscan", "paper", "bt"].includes(start)) start = "day";
+if (!["swing", "day", "pumpscan", "paper", "bt", "cal"].includes(start)) start = "day";
 setTab(start);
 ["swing", "day", "pumpscan"].forEach(k => { if (k !== start) poll(k); });
 }
+
 </script>
 </body>
 </html>

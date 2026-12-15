@@ -116,6 +116,67 @@ def price(code):
     return float(j["output"]["stck_prpr"])
 
 
+def fills(start, end):
+    """체결 내역(최근 3개월) → [dict(date, time, side, code, name, qty, price)]"""
+    out, fk, nk, cont = [], "", "", ""
+    trs = _tr("TTTC0081R", "VTTC0081R", "TTTC8001R", "VTTC8001R")
+    tr = trs[0]
+    for _ in range(20):
+        time.sleep(0.6)
+        h = _h(tr)
+        if cont:
+            h["tr_cont"] = "N"
+        p = dict(CANO=CANO, ACNT_PRDT_CD=PRDT, INQR_STRT_DT=start, INQR_END_DT=end, SLL_BUY_DVSN_CD="00", INQR_DVSN="00",
+                 PDNO="", CCLD_DVSN="01", ORD_GNO_BRNO="", ODNO="", INQR_DVSN_3="00", INQR_DVSN_1="",
+                 CTX_AREA_FK100=fk, CTX_AREA_NK100=nk, EXCG_ID_DVSN_CD="KRX")
+        r = requests.get(f"{BASE}/uapi/domestic-stock/v1/trading/inquire-daily-ccld", headers=h, params=p, timeout=20)
+        j = r.json()
+        if j.get("rt_cd") != "0":
+            if tr == trs[0] and not out:
+                tr = trs[1]
+                continue
+            raise RuntimeError(f"체결 내역 조회 실패: {j.get('msg1')}")
+        for x in j.get("output1", []):
+            q = int(float(x.get("tot_ccld_qty") or 0))
+            if q > 0:
+                out.append(dict(date=x["ord_dt"], time=x.get("ord_tmd", ""), side="sell" if x.get("sll_buy_dvsn_cd") == "01" else "buy",
+                                code=x["pdno"], name=x.get("prdt_name", x["pdno"]), qty=q, price=float(x.get("avg_prvs") or 0)))
+        fk, nk = j.get("ctx_area_fk100", ""), j.get("ctx_area_nk100", "")
+        cont = r.headers.get("tr_cont", "")
+        if cont not in ("M", "F") or not nk.strip():
+            break
+    return out
+
+
+def realized(days=90, cost=0.25):
+    """체결 내역으로 실현 손익 (선입선출, 수수료·세금 왕복 cost% 대략) → [dict(date, name, code, won, pct)]"""
+    from datetime import datetime, timedelta
+    end = datetime.now() + timedelta(hours=9)
+    fs = fills((end - timedelta(days=days)).strftime("%Y%m%d"), end.strftime("%Y%m%d"))
+    fs.sort(key=lambda x: (x["date"], x["time"]))
+    lots, res = {}, []
+    for f in fs:
+        if f["side"] == "buy":
+            lots.setdefault(f["code"], []).append([f["qty"], f["price"]])
+            continue
+        q, cost_sum = f["qty"], 0.0
+        while q > 0 and lots.get(f["code"]):
+            lot = lots[f["code"]][0]
+            t = min(q, lot[0])
+            cost_sum += t * lot[1]
+            lot[0] -= t
+            q -= t
+            if lot[0] == 0:
+                lots[f["code"]].pop(0)
+        sold = f["qty"] - q
+        if sold <= 0 or cost_sum <= 0:
+            continue
+        won = sold * f["price"] - cost_sum - (sold * f["price"]) * cost / 100
+        d = f["date"]
+        res.append(dict(date=f"{d[:4]}-{d[4:6]}-{d[6:]}", name=f["name"], code=f["code"], won=round(won), pct=round(won / cost_sum * 100, 2)))
+    return res
+
+
 def check():
     if not (KEY and SECRET and len(CANO) == 8):
         return False, "GitHub Secrets에 KIS_APP_KEY / KIS_APP_SECRET / KIS_ACCOUNT(8자리)가 다 있는지 확인해주세요"

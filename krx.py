@@ -738,6 +738,7 @@ def live(prog=lambda m: None):
                         paper=dict(start=f"{PAPER_START:%Y-%m-%d}", capital=PAPER_CAPITAL, pool=pool, bank=pf["bank"], realized=real,
                                    unreal=unreal, equity=PAPER_CAPITAL + real + unreal, trades=len(closed),
                                    wins=sum(1 for t in closed if t["won"] > 0),
+                                   closed=[dict(sell=f"{t['sell']:%Y-%m-%d}", won=round(t["won"]), name=t["name"], kind=t.get("kind")) for t in closed],
                                    recent=[dict(name=t["name"], code=t["code"], kind=t.get("kind"), buy=f"{t['buy']:%Y-%m-%d}", sell=f"{t['sell']:%Y-%m-%d}",
                                                 why=t["why"], pct=t["pct"], won=t["won"]) for t in sorted(closed, key=lambda t: t["sell"], reverse=True)[:15]])))
     return dict(time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), today=f"{today:%Y-%m-%d}", next=f"{nxt:%Y-%m-%d}",
@@ -861,6 +862,44 @@ def api_live():
 @app.get("/api/live")
 def api_live_status():
     return jsonify(state=LIVEJOB["state"], msg=LIVEJOB["msg"], result=LIVEJOB["result"])
+
+
+@app.after_request
+def _cors(r):
+    if request.path.startswith("/api/cal/"):
+        r.headers["Access-Control-Allow-Origin"] = "*"
+    return r
+
+
+@app.get("/api/cal/krx")
+def cal_krx():
+    """수익달력용: 국장 모의매매(📈+🚀 추천) 끝난 매매 — 마지막으로 '오늘 신호 불러오기'한 결과 기준"""
+    r = LIVEJOB.get("result")
+    if not r:
+        if LIVEJOB["state"] != "running":
+            threading.Thread(target=lambda: LIVEJOB.update(result=live(), state="done", at=time.time()), daemon=True).start()
+        return jsonify(ok=False, msg="국장 모의매매를 계산 중이에요. 3~4분 뒤 다시 열어주세요.")
+    pp = r["strategies"][0]["paper"]
+    return jsonify(ok=True, time=r["time"], trades=pp.get("closed", []))
+
+
+KIS_CACHE = {}
+
+
+@app.get("/api/cal/kis")
+def cal_kis():
+    """수익달력용: 한투 모의투자 자동매매 실현 손익 (Render 환경변수에 KIS 키가 있어야 함)"""
+    try:
+        import kis
+        if not (kis.KEY and kis.SECRET and len(kis.CANO) == 8):
+            return jsonify(ok=False, msg="Render 환경변수에 KIS_APP_KEY · KIS_APP_SECRET · KIS_ACCOUNT를 넣어야 보여요")
+        if KIS_CACHE.get("at", 0) > time.time() - 600:
+            return jsonify(ok=True, time=KIS_CACHE["time"], trades=KIS_CACHE["trades"])
+        tr = kis.realized(90)
+        KIS_CACHE.update(at=time.time(), time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), trades=tr)
+        return jsonify(ok=True, time=KIS_CACHE["time"], trades=tr)
+    except Exception as e:
+        return jsonify(ok=False, msg=f"한투 조회 실패: {str(e)[:120]}")
 
 
 @app.get("/api/csv")
