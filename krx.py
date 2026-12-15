@@ -827,8 +827,7 @@ table{border-collapse:collapse;font-size:13px;width:100%}td,th{padding:6px 4px;b
 td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d32}.dn{color:#c62828}
 .wrap{overflow-x:auto}
 </style></head><body><header>📈 국장 스윙 스캐너 <small style="font-weight:400;opacity:.8">백테스트</small></header>
-<div class="card"><b>📌 오늘 신호 · 모의매매</b><p class="note">장 마감 30분 전(15시쯤)에 누르면 지금 가격으로 계산해요. 1~2분 걸려요.<br>
-<b>오늘 정리</b>는 동시호가(15:20~15:30)에 팔고, <b>내일 주문</b>은 내일 아침 지정가로 걸어요. 모의매매는 500만 원으로 2026-12-15 신호부터 자동으로 기록돼요.</p>
+<div class="card"><b>📌 오늘 신호 · 모의매매</b><p class="note">15시쯤 누르면 지금 가격으로 계산해요 (1~2분).</p>
 <button id="lv">오늘 신호 불러오기</button><div id="lvMsg" class="note" style="margin-top:8px"></div></div>
 <div id="lvRes"></div>
 <div class="card"><b>1. 데이터 점검</b><p class="note">네이버 금융에서 종목 목록과 일봉이 잘 오는지 먼저 확인해요. 10초쯤 걸려요.</p>
@@ -862,27 +861,25 @@ $("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Conten
 poll();
 
 const nf=v=>Math.round(v).toLocaleString("ko-KR");
-function showLive(r){if(!r){return;}
-const k=r.kospi,nq=r.nasdaq;
-let h=`<div class="card"><b>${r.today} 기준</b> <small class="note">(${r.time} 계산)</small><p class="note">
-코스피 ${k.close.toLocaleString("ko-KR",{maximumFractionDigits:2})} · 50일선 ${k.up?'<span class="up">위 (정상 금액)</span>':'<span class="dn">아래 (금액 절반)</span>'}<br>
-간밤 나스닥 ${nq?`<span class="${cl(nq.chg)}">${nq.chg>=0?"+":""}${nq.chg.toFixed(1)}%</span> (${nq.date})`:"-"}<br>
-${r.fomcNext?`<span class="dn">⚠️ 내일(${r.next})은 FOMC 날이라 새로 안 사요</span><br>`:""}
-신호 ${r.sigCount}개 · ${r.used}종목 확인${(r.errs||[]).length?"<br>주의: "+r.errs.join(" / "):""}</p></div>`;
-for(const s of r.strategies){const pp=s.paper;
-h+=`<div class="card"><b>${s.name}</b>
-<p class="note">모의매매 (${pp.start}~, 500만 원): <b class="${cl(pp.equity-pp.capital)}">${won(pp.equity-pp.capital)}원 (${((pp.equity/pp.capital-1)*100).toFixed(1)}%)</b><br>
-끝난 매매 ${pp.trades}번 · 성공 ${pp.wins}번${pp.trades?` (${(pp.wins/pp.trades*100).toFixed(0)}%)`:""} · 들고 있는 것 평가 <span class="${cl(pp.unreal)}">${won(pp.unreal)}원</span></p>`;
-h+=`<p><b>🔴 오늘 정리 (동시호가에 팔기)</b></p>`+(s.sold.length?s.sold.map(x=>`<div class="note">• ${x.name} (${x.code}) — ${x.why} · <span class="${cl(x.pct)}">${x.pct>=0?"+":""}${x.pct.toFixed(1)}%</span></div>`).join(""):`<div class="note">없어요</div>`);
-h+=`<p><b>🟢 들고 가요</b></p>`+(s.open.length?s.open.map(x=>`<div class="note">• ${x.name} (${x.code}) ${x.buy} 산 가격 ${nf(x.entry)} → 지금 ${nf(x.now)} <span class="${cl(x.pct)}">${x.pct>=0?"+":""}${x.pct.toFixed(1)}%</span><br>&nbsp;&nbsp;손절 ${nf(x.stop)} · ${x.held}일째 · ${x.left<=1?"<b>내일 종가에 정리 (5일째)</b>":`최대 ${x.left}일 더`} · 2일 RSI ${x.r2==null?"-":x.r2.toFixed(0)} (70 넘으면 정리)</div>`).join(""):`<div class="note">없어요</div>`);
-h+=`<p><b>📝 내일(${r.next}) 지정가 주문 · 빈 자리 ${s.free}/${s.slots}</b></p>`;
-if(r.fomcNext)h+=`<div class="note dn">FOMC 날이라 주문 쉬어요</div>`;
-else{h+=s.orders.length?s.orders.map(x=>`<div class="note">• <b>${x.name}</b> (${x.code}) 오늘 ${nf(x.close)} <span class="${cl(x.chg)}">${x.chg>=0?"+":""}${x.chg.toFixed(1)}%</span> · 2일 RSI ${x.r2.toFixed(1)}<br>&nbsp;&nbsp;지정가 <b>${nf(x.limit)}원</b> (종가 ${s.lb}%) · 손절 ${nf(x.stop)}원 · 모의 금액 ${nf(x.amount)}원 (${x.qty}주)</div>`).join(""):`<div class="note">${s.free?"오늘 신호가 없어요":"자리가 다 찼어요"}</div>`;
-if(s.nqSkip)h+=`<div class="note">※ 내일 아침 간밤 나스닥이 -2% 넘게 빠졌으면 이 주문은 취소해요 (텔레그램으로 알려줘요)</div>`;
-if(s.spare.length)h+=`<div class="note">예비 (자리 나면): ${s.spare.map(x=>x.name).join(", ")}</div>`;}
-if(pp.recent.length)h+=`<p><b>최근 끝난 모의매매</b></p>`+pp.recent.map(x=>`<div class="note">• ${x.sell} ${x.name} ${x.why} <span class="${cl(x.won)}">${x.pct>=0?"+":""}${x.pct.toFixed(1)}% (${won(x.won)}원)</span></div>`).join("");
-h+=`</div>`;}
-$("#lvRes").innerHTML=h;}
+let LVR=null,LVK=(()=>{try{return +localStorage.getItem("krxPick")||0}catch(e){return 0}})();
+function pickLive(k){LVK=k;try{localStorage.setItem("krxPick",k)}catch(e){}showLive(LVR);}
+function showLive(r){if(!r){return;}LVR=r;const k=r.kospi,nq=r.nasdaq,s=r.strategies[LVK]||r.strategies[0],pp=s.paper;
+const sg=v=>`<span class="${cl(v)}">${v>=0?"+":""}${v.toFixed(1)}%</span>`;
+let h=`<div class="card"><div style="display:flex;gap:8px">${r.strategies.map((x,i)=>`<button class="${i===LVK?"":"sub"}" style="margin:0;padding:10px;font-size:14px" onclick="pickLive(${i})">${x.name.split(":")[0]}</button>`).join("")}</div>
+<p class="note" style="margin-bottom:0">${r.today} · 코스피 50일선 ${k.up?'<span class="up">위</span>':'<span class="dn">아래 → 금액 절반</span>'} · 간밤 나스닥 ${nq?sg(nq.chg):"-"}${r.fomcNext?' · <span class="dn">내일 FOMC → 주문 쉬기</span>':""}<br>
+모의매매 <b class="${cl(pp.equity-pp.capital)}">${won(pp.equity-pp.capital)}원</b> (${pp.start}~ · 끝난 ${pp.trades}번 · 성공 ${pp.wins}번)</p></div>`;
+h+=`<div class="card">`;
+if(s.sold.length)h+=`<p style="margin-top:0"><b>🔴 오늘 동시호가에 팔기</b></p>`+s.sold.map(x=>`<div class="note">${x.name} ${sg(x.pct)} · ${x.why}</div>`).join("");
+if(s.open.length)h+=`<p><b>🟢 들고 가기</b></p><table>`+s.open.map(x=>`<tr><td>${x.name}<br><small class="note">${x.held}일째${x.left<=1?" · 내일 정리":""}</small></td><td>${sg(x.pct)}</td><td><small class="note">손절</small><br>${nf(x.stop)}</td></tr>`).join("")+`</table>`;
+if(!s.sold.length&&!s.open.length)h+=`<p class="note" style="margin-top:0">들고 있는 종목 없어요</p>`;
+h+=`<p><b>📝 ${r.next.slice(5).replace("-","/")} 지정가 주문</b> <small class="note">빈 자리 ${s.free}/${s.slots}</small></p>`;
+if(r.fomcNext)h+=`<div class="note dn">FOMC 날이라 쉬어요</div>`;
+else if(!s.orders.length)h+=`<div class="note">${s.free?"신호 없어요":"자리가 다 찼어요"}</div>`;
+else{h+=`<table><tr><th>종목</th><th>지정가</th><th>손절</th></tr>`+s.orders.map(x=>`<tr><td><b>${x.name}</b></td><td><b>${nf(x.limit)}</b></td><td>${nf(x.stop)}</td></tr>`).join("")+`</table>
+<p class="note">한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만${s.nqSkip?" · 내일 아침 나스닥 -2%↓면 취소(텔레그램 알림)":""}</p>
+<details><summary class="note">자세히 (오늘 등락 · RSI · 모의 수량)</summary>${s.orders.map(x=>`<div class="note">${x.name} (${x.code}) 오늘 ${nf(x.close)} ${sg(x.chg)} · 2일 RSI ${x.r2.toFixed(1)} · 모의 ${x.qty?x.qty+"주":"1주 값이 금액보다 커서 못 삼"}</div>`).join("")}</details>`;}
+if(pp.recent.length)h+=`<details><summary class="note">최근 끝난 모의매매</summary>${pp.recent.map(x=>`<div class="note">${x.sell} ${x.name} ${sg(x.pct)} (${won(x.won)}원) · ${x.why}</div>`).join("")}</details>`;
+h+=`</div>`;$("#lvRes").innerHTML=h;}
 async function lpoll(){try{const r=await (await fetch("/api/live")).json();$("#lvMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:"";
 $("#lv").disabled=r.state==="running";showLive(r.result);if(r.state==="running")setTimeout(lpoll,3000);}catch(e){setTimeout(lpoll,5000);}}
 $("#lv").onclick=async()=>{await fetch("/api/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({force:true})});setTimeout(lpoll,800);};
