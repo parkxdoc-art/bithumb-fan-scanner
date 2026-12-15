@@ -100,51 +100,44 @@ def rsi(cl, n=14):
 
 # ── 전략 (단타성 스윙: 며칠만 들고 빠르게 돌림) ──
 ENTRIES = {
-    "E": "E. 상승 중 짧은 눌림: 종가가 60일선 위 + 2일 RSI 10 아래(이틀 새 크게 밀림)",
-    "F": "F. 상승 중 3일 연속 하락: 종가가 60일선 위 + 3일 연속 종가 하락",
-    "G": "G. 20일 고점 돌파: 종가가 직전 20일 고점 위 + 거래량 2배↑ + 60일선 위",
-    "H": "H. 거래량 터진 장대양봉: 하루 +5~15% + 거래량 3배↑ + 고가 근처 마감 + 20일선 위",
+    "E": "E. 짧은 눌림: 2일 RSI 10 아래(이틀 새 크게 밀림) + 실험 이름의 추세 조건(60일선/200일선 위)",
+    "F": "F. 3일 연속 하락: 3일 연속 종가 하락 + 200일선 위",
 }
 EXITS = {
-    "5": "⑤ 종가가 5일선 위로 마감하면 정리 (눌림 회복)",
-    "T": "Ⓣ 익절가 닿으면 정리",
+    "5": "⑤ 종가가 5일선 위로 마감하면 정리",
+    "R": "Ⓡ 2일 RSI가 70 위로 마감하면 정리 (반등 다 먹고 나옴)",
 }
 DEF = dict(days=2920, amount=500000, capital=5000000, maxPos=10, reinvest=50, minValue=30e8, limitBuf=1.0, lowLook=10, lowBuf=1.0,
            maxStop=12.0, maxHold=5, cost=0.25, cooldown=1)
-# o: sl=손절%, tp=익절%, hold=최대 보유일, r2=2일 RSI 기준, mkt=코스피 50일선 위만
+# o: lb=지정가(종가 대비 %, 음수면 종가보다 싸게), sl=손절%, hold=최대 보유일, r2=2일 RSI 기준, ma=추세선(60/200),
+#    rank=같은 날 신호 고르는 순서(val 거래대금 / r2 더 깊게 밀린 순 / rs 60일 강한 순), mkt=코스피 50일선 위만
+_B = {"r2": 10, "ma": 200, "lb": -3, "sl": 8, "hold": 5, "rank": "r2"}
 VARIANTS = [
-    ("E 짧은 눌림 RSI2<10 · 5일선 회복 정리 · 손절 -7% · 최대 5일", "E", "5", {"sl": 7, "hold": 5, "r2": 10}),
-    ("E 짧은 눌림 RSI2<5 · 5일선 회복 정리 · 손절 -7% · 최대 5일", "E", "5", {"sl": 7, "hold": 5, "r2": 5}),
-    ("E 짧은 눌림 RSI2<10 · 5일선 회복 정리 · 손절 -7% · 최대 3일", "E", "5", {"sl": 7, "hold": 3, "r2": 10}),
-    ("E 짧은 눌림 RSI2<10 · 5일선 회복 정리 · 손절 -7% · 최대 5일 + 코스피 50일선 위", "E", "5", {"sl": 7, "hold": 5, "r2": 10, "mkt": True}),
-    ("F 3일 연속 하락 · 5일선 회복 정리 · 손절 -7% · 최대 5일", "F", "5", {"sl": 7, "hold": 5}),
-    ("F 3일 연속 하락 · 5일선 회복 정리 · 손절 -7% · 최대 5일 + 코스피 50일선 위", "F", "5", {"sl": 7, "hold": 5, "mkt": True}),
-    ("G 20일 고점 돌파 · 익절 +8% · 손절 -5% · 최대 5일", "G", "T", {"sl": 5, "tp": 8, "hold": 5}),
-    ("G 20일 고점 돌파 · 익절 +12% · 손절 -6% · 최대 7일", "G", "T", {"sl": 6, "tp": 12, "hold": 7}),
-    ("H 장대양봉 · 익절 +10% · 손절 -5% · 최대 3일", "H", "T", {"sl": 5, "tp": 10, "hold": 3}),
-    ("H 장대양봉 · 익절 +10% · 손절 -5% · 최대 3일 + 코스피 50일선 위", "H", "T", {"sl": 5, "tp": 10, "hold": 3, "mkt": True}),
+    ("1 기준: 지난 실험 1등 그대로 (60일선 · 다음 날 시가 · 5일선 정리 · 거래대금 순)", "E", "5", {"r2": 10, "ma": 60, "lb": 1, "sl": 7, "hold": 5, "rank": "val", "mkt": True}),
+    ("2 200일선 위 · 종가 -2%에 지정가 · RSI2 70 정리 · 깊은 눌림 순", "E", "R", {**_B, "lb": -2}),
+    ("3 200일선 위 · 종가 -3%에 지정가 · RSI2 70 정리 · 깊은 눌림 순", "E", "R", _B),
+    ("4 200일선 위 · 종가 -4%에 지정가 · RSI2 70 정리 · 깊은 눌림 순", "E", "R", {**_B, "lb": -4}),
+    ("5 = 3 + 5일선 회복 정리", "E", "5", _B),
+    ("6 = 3 + 60일 강한 종목 순", "E", "R", {**_B, "rank": "rs"}),
+    ("7 = 3 + 코스피 50일선 위만", "E", "R", {**_B, "mkt": True}),
+    ("8 = 3 + 최대 7일", "E", "R", {**_B, "hold": 7}),
+    ("9 = 3 + RSI2 5 아래만", "E", "R", {**_B, "r2": 5}),
+    ("10 3일 연속 하락 · 200일선 위 · 종가 -3%에 지정가 · RSI2 70 정리", "F", "R", {**_B, "r2": None}),
 ]
 
 
 def _signals(cs):
     cl, vo = [x["c"] for x in cs], [x["v"] for x in cs]
-    s5, s20, s60, va, rs, r2 = sma(cl, 5), sma(cl, 20), sma(cl, 60), sma(vo, 20), rsi(cl), rsi(cl, 2)
+    s5, s20, s60, s200, rs, r2 = sma(cl, 5), sma(cl, 20), sma(cl, 60), sma(cl, 200), rsi(cl), rsi(cl, 2)
     val = sma([x["c"] * x["v"] for x in cs], 20)
     sig = {k: set() for k in ENTRIES}
     for i in range(61, len(cs)):
-        if not (s20[i] and s60[i] and va[i - 1]):
-            continue
-        b, vr = cs[i], vo[i] / va[i - 1]
-        if cl[i] > s60[i] and r2[i] is not None and r2[i] < 10:
+        if r2[i] is not None and r2[i] < 10:
             sig["E"].add(i)
-        if cl[i] > s60[i] and cl[i] < cl[i - 1] < cl[i - 2] < cl[i - 3]:
+        if s200[i] and cl[i] > s200[i] and cl[i] < cl[i - 1] < cl[i - 2] < cl[i - 3]:
             sig["F"].add(i)
-        if cl[i] > max(x["h"] for x in cs[i - 20:i]) and vr >= 2 and cl[i] > s60[i]:
-            sig["G"].add(i)
-        chg = cl[i] / cl[i - 1] - 1
-        if 0.05 <= chg <= 0.15 and vr >= 3 and b["h"] > b["l"] and b["c"] >= b["h"] - (b["h"] - b["l"]) * 0.25 and cl[i] > s20[i]:
-            sig["H"].add(i)
-    return sig, dict(s5=s5, s20=s20, val=val, rs=rs, r2=r2)
+    rs60 = [None if i < 60 else (cl[i] / cl[i - 60] - 1) * 100 for i in range(len(cl))]
+    return sig, dict(s5=s5, s20=s20, s60=s60, s200=s200, val=val, rs=rs, r2=r2, rs60=rs60)
 
 
 def _bt_coin(code, name, cs, p, mkt_ok, start):
@@ -160,9 +153,13 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
                 continue
             if o.get("r2") is not None and not (I["r2"][i] is not None and I["r2"][i] < o["r2"]):
                 continue
+            if o.get("ma"):
+                m = I["s60" if o["ma"] == 60 else "s200"][i]
+                if not (m and cs[i]["c"] > m):
+                    continue
             if o.get("mkt") and not mkt_ok(cs[i]["t"]):
                 continue
-            limit = cs[i]["c"] * (1 + p["limitBuf"] / 100)
+            limit = cs[i]["c"] * (1 + o.get("lb", p["limitBuf"]) / 100)
             k = i + 1
             if cs[k]["l"] > limit:            # 다음 날 지정가 미체결 (갭 상승 후 안 내려옴)
                 continue
@@ -181,6 +178,9 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
                 peak = max(peak, b["h"])
                 if j == k:
                     continue
+                if xk == "R" and I["r2"][j] is not None and I["r2"][j] > 70:
+                    ex, why = b["c"], "RSI2 70 넘어 정리"
+                    break
                 if tp and b["o"] >= tp:
                     ex, why = b["o"], "익절(갭 상승)"
                     break
@@ -198,7 +198,9 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
             pct = (ex / entry - 1) * 100 - p["cost"]
             trades.append(dict(name=name, code=code, mktUp=mkt_ok(cs[i]["t"]), sig=cs[i]["t"], buy=cs[k]["t"], sell=cs[j]["t"], entry=entry,
                                exit=ex, stop=stop, why=why, hold=j - k + 1, pct=pct, won=p["amount"] * pct / 100,
-                               peak=(peak / entry - 1) * 100, rsi=I["rs"][i], val=(I["val"][i] or 0) / 1e8))
+                               peak=(peak / entry - 1) * 100, rsi=I["rs"][i], val=(I["val"][i] or 0) / 1e8,
+                               score={"val": -(I["val"][i] or 0), "r2": I["r2"][i] or 0, "rs": -(I["rs60"][i] or 0)}[o.get("rank", "val")],
+                               gross=p["amount"] * (ex / entry - 1)))
             free = j + p["cooldown"]
         out[vi] = trades
     return out
@@ -207,7 +209,7 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
 def _portfolio(cands, p):
     """돈 한도: 시작 capital원 · 동시에 maxPos종목 · 한 번 = 굴리는 돈 ÷ maxPos
     이긴 매매 수익의 reinvest%만 굴리는 돈에 더하고(복리), 나머지는 따로 빼둠. 손실은 굴리는 돈에서 빠짐."""
-    cands = sorted(cands, key=lambda t: (t["buy"], -t["val"]))
+    cands = sorted(cands, key=lambda t: (t["buy"], t.get("score", -t["val"])))
     pool, bank, open_, taken = float(p["capital"]), 0.0, [], []
     skipped = 0
     for t in cands:
@@ -226,7 +228,7 @@ def _portfolio(cands, p):
         if amt < 10000:
             skipped += 1
             continue
-        x = dict(t, amount=amt, won=amt * t["pct"] / 100)
+        x = dict(t, amount=amt, won=amt * t["pct"] / 100, gross=amt * (t["pct"] + p["cost"]) / 100)
         open_.append(x)
         taken.append(x)
     for o in open_:
@@ -250,7 +252,7 @@ def _summ(trades, p, start, end):
     quarters = [sum(t["won"] for t in trades if q[k] <= t["buy"] < q[k + 1]) for k in range(4)]
     loss = -sum(x for x in w if x < 0)
     down = [t for t in trades if not t.get("mktUp")]
-    return dict(downN=len(down), downWon=sum(t["won"] for t in down), trades=len(trades), winRate=len(wins) / len(w) * 100 if w else 0, total=tot, maxDD=dd,
+    return dict(gross=sum(t.get("gross", 0) for t in trades), downN=len(down), downWon=sum(t["won"] for t in down), trades=len(trades), winRate=len(wins) / len(w) * 100 if w else 0, total=tot, maxDD=dd,
                 pf=sum(wins) / loss if loss else None, first=sum(t["won"] for t in trades if t["buy"] < mid),
                 second=sum(t["won"] for t in trades if t["buy"] >= mid),
                 noTop5=tot - sum(sorted(w, reverse=True)[:5]), quarters=quarters, qStart=[x.strftime("%Y-%m-%d") for x in q[:4]],
@@ -340,7 +342,10 @@ def backtest(p, prog=lambda m: None):
     for v in vs:
         v["mddPct"] = v["maxDD"] / p["capital"] * 100
         v["perDay"] = v["trades"] / tdays
-    ok = [k for k, v in enumerate(vs) if v["perDay"] >= 1 and all(x > 0 for x in v["quarters"]) and v["noTop5"] > 0 and v["retPct"] > kospi["pct"]]
+        v["yearPct"] = (max(1 + v["retPct"] / 100, 0) ** (365 / p["days"]) - 1) * 100
+    for b in bench:
+        b["yearPct"] = ((1 + b["pct"] / 100) ** (365 / p["days"]) - 1) * 100
+    ok = [k for k, v in enumerate(vs) if v["perDay"] >= 1 and all(x > 0 for x in v["quarters"]) and v["noTop5"] > 0]
     best = max(ok or range(len(vs)), key=lambda k: (vs[k]["total"] / vs[k]["maxDD"]) if vs[k]["maxDD"] else vs[k]["total"])
     return dict(time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
                 start=start.strftime("%Y-%m-%d"), end=end.strftime("%Y-%m-%d"), variants=vs, best=best, passed=ok, kospi=kospi, bench=bench,
@@ -424,15 +429,15 @@ def api_csv():
     qs = r["variants"][0]["qStart"]
     k = r["kospi"]
     w.writerow([f"비교: 코스피 그냥 들고 있기 {k['start']:,.0f} → {k['end']:,.0f} = {k['pct']:+.1f}% ({p['capital']:,}원이면 {k['won']:+,.0f}원)"])
-    w.writerow(["비교 방법", "수익률%", "가장 크게 빠진 폭%", "사고판 횟수"])
+    w.writerow(["비교 방법", "수익률%", "1년 평균(복리)%", "가장 크게 빠진 폭%", "사고판 횟수"])
     for b in r.get("bench", []):
-        w.writerow([b["name"], round(b["pct"], 1), round(-b["mdd"], 1), b["switches"]])
+        w.writerow([b["name"], round(b["pct"], 1), round(b.get("yearPct", 0), 1), round(-b["mdd"], 1), b["switches"]])
     w.writerow([])
-    w.writerow(["실험", "하루 평균 매매", "끝 수익률%", "굴리는 돈(원)", "빼둔 돈(원)", "가장 크게 빠진 폭%(시작 돈 기준)", "신호", "자리 없어 못 산 신호", "참고: 돈 한도 없을 때 손익(원)",
+    w.writerow(["실험", "하루 평균 매매", "1년 평균(복리)%", "비용 빼기 전 손익(원)", "끝 수익률%", "굴리는 돈(원)", "빼둔 돈(원)", "가장 크게 빠진 폭%(시작 돈 기준)", "신호", "자리 없어 못 산 신호", "참고: 돈 한도 없을 때 손익(원)",
                 "코스피 50일선 아래서 산 매매", "그때 손익(원)", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈", "앞쪽 절반(원)", "뒤쪽 절반(원)",
                 "큰 수익 5번 빼면(원)", "평균 보유(일)", "청산 종류"] + [f"{d}~ 구간(원)" for d in qs] + ["통과"])
     for k, v in enumerate(r["variants"]):
-        w.writerow([v["name"], round(v["perDay"], 2), round(v["retPct"], 1), round(v["pool"]), round(v["bank"]), round(-v["mddPct"], 1), v["cands"], v["skipped"], round(v["unlimited"]),
+        w.writerow([v["name"], round(v["perDay"], 2), round(v["yearPct"], 1), round(v["gross"]), round(v["retPct"], 1), round(v["pool"]), round(v["bank"]), round(-v["mddPct"], 1), v["cands"], v["skipped"], round(v["unlimited"]),
                     v["downN"], round(v["downWon"]), v["trades"], round(v["winRate"], 1), round(v["total"]), round(v["maxDD"]),
                     "" if v["pf"] is None else round(v["pf"], 2), round(v["first"]), round(v["second"]), round(v["noTop5"]),
                     round(v["avgHold"], 1), v["exits"]] + [round(x) for x in v["quarters"]] + ["⭐" if k == r["best"] else ("통과" if k in r["passed"] else "")])
@@ -467,7 +472,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <div class="card"><b>1. 데이터 점검</b><p class="note">네이버 금융에서 종목 목록과 일봉이 잘 오는지 먼저 확인해요. 10초쯤 걸려요.</p>
 <button class="sub" id="chk">데이터 점검</button><div id="chkOut" class="note"></div></div>
 <div class="card"><b>2. 짧은 스윙 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 이긴 수익의 50%만 다시 굴려요(복리).<br>
-신호 다음 날 지정가(종가 +1%)로 사고, 3~7일 안에 정리해요. 하루 평균 1번 넘게 사고파는 걸 목표로 해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
+크게 밀린 종목을 신호 다음 날 종가보다 싸게 지정가로 사고, 반등하면 5~7일 안에 정리해요. 하루 평균 1번 넘게 사고파는 걸 목표로 해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
 <button id="bt">백테스트 시작</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 <script>
@@ -476,9 +481,9 @@ const won=v=>(v>=0?"+":"")+Math.round(v).toLocaleString("ko-KR");const cl=v=>v>=
 $("#chk").onclick=async()=>{$("#chkOut").textContent="확인 중…";try{const r=await (await fetch("/api/check")).json();
 $("#chkOut").innerHTML=(r.ok?"✅ 정상이에요":"❌ 문제가 있어요")+`<br>종목 목록 ${r.stocks||0}개 (${(r.sample||[]).join(", ")})<br>삼성전자 ${r.samsung||"-"}<br>코스피 ${r.kospi||"-"}`+((r.errs||[]).length?`<br>오류: ${r.errs.join(" / ")}`:"")+(r.sec?` · ${r.sec}초`:"");}catch(e){$("#chkOut").textContent="서버가 깨어나는 중일 수 있어요. 1분 뒤 다시 눌러주세요.";}};
 function show(r){if(!r){$("#res").innerHTML="";return;}const vs=r.variants,k=r.kospi;
-const rows=vs.map((v,i)=>`<tr${i===r.best?' style="background:#fff8e1"':""}><td>${i===r.best?"⭐ ":""}${(r.passed||[]).includes(i)?"✅ ":""}${v.name}</td><td class="${cl(v.retPct)}">${v.retPct>=0?"+":""}${v.retPct.toFixed(1)}%</td><td>${v.trades}<br><small>하루 ${(v.perDay||0).toFixed(1)}번</small></td><td>${v.winRate.toFixed(0)}%</td><td class="${cl(v.total)}">${won(v.total)}</td><td class="dn">${won(-v.maxDD)}<br><small>-${(v.mddPct||0).toFixed(1)}%</small></td><td class="${cl(v.noTop5)}">${won(v.noTop5)}</td><td class="${cl(v.downWon)}">${won(v.downWon)} (${v.downN})</td><td>${v.quarters.map(q=>`<span class="${cl(q)}">${q>=0?"+":""}${Math.round(q/1e4)}</span>`).join(" / ")}</td></tr>`).join("");
+const rows=vs.map((v,i)=>`<tr${i===r.best?' style="background:#fff8e1"':""}><td>${i===r.best?"⭐ ":""}${(r.passed||[]).includes(i)?"✅ ":""}${v.name}</td><td class="${cl(v.retPct)}">${v.retPct>=0?"+":""}${v.retPct.toFixed(1)}%<br><small>1년 ${(v.yearPct||0).toFixed(1)}%</small></td><td>${v.trades}<br><small>하루 ${(v.perDay||0).toFixed(1)}번</small></td><td>${v.winRate.toFixed(0)}%</td><td class="${cl(v.total)}">${won(v.total)}</td><td class="dn">${won(-v.maxDD)}<br><small>-${(v.mddPct||0).toFixed(1)}%</small></td><td class="${cl(v.noTop5)}">${won(v.noTop5)}</td><td class="${cl(v.downWon)}">${won(v.downWon)} (${v.downN})</td><td>${v.quarters.map(q=>`<span class="${cl(q)}">${q>=0?"+":""}${Math.round(q/1e4)}</span>`).join(" / ")}</td></tr>`).join("");
 $("#res").innerHTML=`<div class="card"><b>결과 · ${r.start} ~ ${r.end}</b><p class="note">${r.stocks}종목 중 ${r.used}개 계산 · <span class="up">초록 = 수익</span>, <span class="dn">빨강 = 손실</span> · 구간은 만 원 단위<br>
-${(r.bench||[]).map(b=>`비교 · ${b.name}: <b class="${cl(b.pct)}">${b.pct>=0?"+":""}${b.pct.toFixed(1)}%</b> (가장 크게 빠진 폭 <span class="dn">-${b.mdd.toFixed(1)}%</span>)`).join("<br>")}<br>✅ = 하루 평균 1번↑ + 4구간 모두 플러스 + 큰 수익 5번 빼도 플러스 + 코스피보다 나음</p>
+${(r.bench||[]).map(b=>`비교 · ${b.name}: <b class="${cl(b.pct)}">${b.pct>=0?"+":""}${b.pct.toFixed(1)}%</b> (1년 ${(b.yearPct||0).toFixed(1)}%) (가장 크게 빠진 폭 <span class="dn">-${b.mdd.toFixed(1)}%</span>)`).join("<br>")}<br>✅ = 하루 평균 1번↑ + 4구간(2년씩) 모두 플러스 + 큰 수익 5번 빼도 플러스</p>
 <div class="wrap"><table><tr><th>실험</th><th>수익률</th><th>매매</th><th>승률</th><th>총 손익</th><th>최대 손실 구간</th><th>큰 수익 5번 빼면</th><th>코스피 50일선 아래서 산 것</th><th>4구간</th></tr>${rows}</table></div>
 <a class="btn" href="/api/csv">백테스트 CSV 저장</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
