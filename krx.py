@@ -545,6 +545,19 @@ def _market(n, errs):
     return idx, i50, mkt_ok, last_nq
 
 
+def tick(p):
+    """국장 호가 단위 (2023년~ 코스피·코스닥 같음)"""
+    for lim, t in ((2000, 1), (5000, 5), (20000, 10), (50000, 50), (200000, 100), (500000, 500)):
+        if p < lim:
+            return t
+    return 1000
+
+
+def floor_tick(p):
+    t = tick(p)
+    return int(p // t * t)
+
+
 def _next_day(t):
     d = t + timedelta(days=1)
     while d.weekday() >= 5:
@@ -609,7 +622,7 @@ def live(prog=lambda m: None):
                 now = cs[-1]["c"]
                 pnl = t["amount"] * ((now / t["entry"] - 1) * 100 - p["cost"]) / 100
                 unreal += pnl
-                opn.append(dict(name=t["name"], code=code, buy=f"{t['buy']:%Y-%m-%d}", entry=t["entry"], now=now, stop=t["stop"],
+                opn.append(dict(name=t["name"], code=code, buy=f"{t['buy']:%Y-%m-%d}", entry=t["entry"], now=now, stop=floor_tick(t["stop"]),
                                 pct=(now / t["entry"] - 1) * 100, amount=t["amount"], won=pnl, held=held, left=o.get("hold", 5) - held,
                                 r2=_signals(cs)[1]["r2"][-1]))
             else:
@@ -631,8 +644,8 @@ def live(prog=lambda m: None):
         for x in sigs:
             if x["code"] in holding:
                 continue
-            lim = x["close"] * (1 + lb / 100)
-            orders.append(dict(x, limit=lim, stop=lim * (1 - o["sl"] / 100), amount=amt, qty=int(amt // lim) if lim else 0))
+            lim = floor_tick(x["close"] * (1 + lb / 100))
+            orders.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - o["sl"] / 100)), amount=amt, qty=int(amt // lim) if lim else 0))
         real = sum(t["won"] for t in closed)
         out.append(dict(name=vn, lb=lb, nqSkip=bool(o.get("nqSkip")), slots=mp, free=free, orders=orders[:free], spare=orders[free:free + 5],
                         open=opn, sold=sold, bought=bought, fomc=fomc,
