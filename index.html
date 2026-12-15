@@ -16,8 +16,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,
 main{max-width:560px;margin:0 auto;padding:22px 16px 60px}
 h1{font-size:28px;line-height:1.1;margin:0 0 4px;letter-spacing:-.5px}
 .sub{color:var(--sub);font-size:14px;margin:0 0 14px}
-.seg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
-.seg button{border:0;background:none;padding:11px 4px;border-radius:10px;font-size:15px;font-weight:700;color:var(--sub)}
+.seg{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
+.seg button{border:0;background:none;padding:11px 2px;border-radius:10px;font-size:14px;font-weight:700;color:var(--sub)}
 .seg button[aria-selected=true]{background:#fff;color:var(--g);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
 .btn{width:100%;border:0;border-radius:14px;background:var(--g);color:#fff;font-size:17px;font-weight:700;padding:15px;margin-top:12px}
@@ -48,9 +48,15 @@ input[type=number],input[type=text]{width:100%;font-size:16px;padding:10px;borde
 .stat{background:var(--bg);border-radius:12px;padding:10px 8px;text-align:center}
 .stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums}.stat span{font-size:12px;color:var(--sub)}
 .up{color:var(--up)}.dn{color:var(--warn)}
-.calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:10px}.calg div{min-height:52px;border-radius:8px;padding:4px 3px;font-size:11px;text-align:center;background:#f6f8f7;cursor:pointer;line-height:1.3}
-.calg .h{min-height:0;background:none;font-weight:700;color:var(--sub);cursor:default}.calg .e{background:none;cursor:default}.calg .pos{background:#e6f4ec}.calg .neg{background:#fbeaea}.calg .sel{outline:2px solid var(--g)}.calg .today b{color:var(--g);text-decoration:underline}
-.calg b{display:block;font-size:12px}
+.calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px}.calg div{min-height:64px;border-radius:10px;padding:5px 3px;font-size:12px;background:#f6f8f7;border:1px solid transparent;cursor:pointer;line-height:1.25;overflow:hidden}
+.calg .h{min-height:0;background:none;border:0;font-weight:700;color:var(--sub);cursor:default;text-align:center;font-size:13px}.calg .e{background:none;cursor:default}
+.calg .pos{background:#e6f4ec;border-color:#bfe3cd}.calg .neg{background:#fbeaea;border-color:#f1c6c6}.calg .sel{outline:2px solid var(--blue);outline-offset:-1px}
+.calg .n{display:block;font-size:12px;color:var(--sub)}.calg .sun .n,.calg .hol .n{color:var(--warn)}.calg .sat .n{color:var(--blue)}.calg .today .n{font-weight:800;text-decoration:underline}
+.calg .v{display:block;font-weight:800;font-size:12px;letter-spacing:-.6px;margin-top:3px;word-break:break-all}.calg .hn{display:block;font-size:9.5px;letter-spacing:-.5px;white-space:nowrap;color:var(--warn);font-weight:700;margin-top:3px}
+.calk{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-bottom:12px;background:var(--card)}
+.calk div{padding:12px 14px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}.calk div:nth-child(2n){border-right:0}.calk div:nth-child(n+3){border-bottom:0}
+.calk small{display:block;color:var(--sub);font-size:13px}.calk b{display:block;font-size:20px;letter-spacing:-.3px;margin-top:2px}.calk i{font-style:normal;font-size:12px;color:var(--sub)}
+.calnav{width:auto!important;margin:0!important;padding:8px 12px!important;font-size:14px!important}
 table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
 td,th{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
 td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:600;font-size:12px}
@@ -174,13 +180,15 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 </section>
 
 <section data-p="cal" hidden>
+<div class="tabs" id="calSrc" style="margin:0 0 10px;flex-wrap:wrap"></div>
+<div class="calk" id="calKpi"></div>
 <div class="card">
-  <div class="row" style="align-items:center"><button type="button" class="btn2" id="calPrev" style="width:auto;padding:8px 14px">◀</button><b id="calTitle" style="font-size:18px"></b><button type="button" class="btn2" id="calNext" style="width:auto;padding:8px 14px">▶</button></div>
-  <div class="tabs" id="calSrc" style="margin:10px 0 0;flex-wrap:wrap"></div>
+  <div class="row" style="align-items:center"><button type="button" class="btn2 calnav" id="calPrev">◀</button><b id="calTitle" style="font-size:19px"></b><button type="button" class="btn2 calnav" id="calNext">▶</button></div>
   <div id="calSum" class="note" style="margin-top:8px"></div>
   <div class="calg" id="calGrid"></div>
   <p class="note" id="calMsg" style="margin:8px 0 0"></p>
 </div>
+<div class="card" id="calChart"></div>
 <div class="card" id="calDay"></div>
 <div class="card">
   <b>✍️ 내 실제 매매 손익 적기</b>
@@ -1055,6 +1063,24 @@ function calEntries(){
 }
 const kw = v => { const a = Math.abs(v), sg = v > 0 ? "+" : v < 0 ? "-" : ""; return a >= 10000 ? sg + (a / 10000).toFixed(a >= 100000 ? 0 : 1) + "만" : sg + Math.round(a).toLocaleString("ko-KR"); };
 const kwon = v => (v > 0 ? "+" : v < 0 ? "-" : "") + Math.round(Math.abs(v)).toLocaleString("ko-KR") + "원";
+const CALHOL = {"2026-12-25":"성탄절","2026-12-31":"증시 휴장","2027-01-01":"신정","2027-02-08":"설날","2027-02-09":"대체공휴일","2027-03-01":"삼일절","2027-05-05":"어린이날","2027-05-13":"부처님오신날","2027-08-16":"대체공휴일","2027-09-14":"추석","2027-09-15":"추석","2027-09-16":"추석","2027-10-04":"대체공휴일","2027-10-11":"대체공휴일","2027-12-27":"대체공휴일","2027-12-31":"증시 휴장"};
+function calChart(all){
+  const by = {}; all.forEach(e => { by[e.d] = (by[e.d] || 0) + e.won; });
+  const ds = Object.keys(by).sort(); let c = 0; const pts = ds.map(d => (c += by[d], [d, c]));
+  if (pts.length < 2) { $("#calChart").innerHTML = `<b>누적 손익</b><p class="note" style="margin:6px 0 0">매매가 이틀 이상 쌓이면 그래프가 나와요</p>`; return; }
+  const vs = pts.map(p => p[1]), hi = Math.max(0, ...vs), lo = Math.min(0, ...vs), W = 340, H = 170, L = 52, R = 10, T = 12, B = 22;
+  const X = i => L + (W - L - R) * i / (pts.length - 1), Y = v => T + (H - T - B) * (hi - v) / ((hi - lo) || 1), y0 = Y(0);
+  const line = pts.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(""), area = `${line}L${X(pts.length - 1).toFixed(1)},${y0}L${L},${y0}Z`;
+  const ticks = [hi, (hi + lo) / 2, lo].filter((v, i, a) => a.indexOf(v) === i).map(v => `<text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="10" fill="#5f6b64">${kw(v)}</text><line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e2e7e3"/>`).join("");
+  const xl = [0, Math.floor((pts.length - 1) / 2), pts.length - 1].map(i => `<text x="${X(i)}" y="${H - 6}" text-anchor="${i ? (i === pts.length - 1 ? "end" : "middle") : "start"}" font-size="10" fill="#5f6b64">${pts[i][0].slice(5).replace("-", "/")}</text>`).join("");
+  const last = pts[pts.length - 1];
+  $("#calChart").innerHTML = `<b>누적 손익</b><div class="note"><b class="${last[1] >= 0 ? "up" : "dn"}" style="font-size:17px">${kwon(last[1])}</b> · 최고 <span class="up">${kwon(hi)}</span> · 최저 <span class="dn">${kwon(lo)}</span></div>
+  <svg viewBox="0 0 ${W} ${H}" style="width:100%;margin-top:6px"><defs><clipPath id="cAb"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath><clipPath id="cBe"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>${ticks}
+  <path d="${area}" fill="#1f8f5a" opacity=".15" clip-path="url(#cAb)"/><path d="${area}" fill="#c0392b" opacity=".15" clip-path="url(#cBe)"/>
+  <line x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}" stroke="#9aa59f" stroke-dasharray="3 3"/>
+  <path d="${line}" fill="none" stroke="#1f8f5a" stroke-width="2.2" clip-path="url(#cAb)"/><path d="${line}" fill="none" stroke="#c0392b" stroke-width="2.2" clip-path="url(#cBe)"/>
+  <circle cx="${X(pts.length - 1)}" cy="${Y(last[1])}" r="4" fill="${last[1] >= 0 ? "#1f8f5a" : "#c0392b"}"/>${xl}</svg>`;
+}
 function renderCal(){
   const [y, m] = calYM, on = calOn(), all = calEntries(), mk = `${y}-${String(m + 1).padStart(2, "0")}`;
   $("#calTitle").textContent = `${y}년 ${m + 1}월`;
@@ -1066,12 +1092,18 @@ function renderCal(){
   const per = CALSRC.filter(([k]) => on[k]).map(([k, n]) => { const v = all.filter(e => e.src === k && e.d.startsWith(mk)).reduce((s, e) => s + e.won, 0); return `${n.split(" ")[0]} <span class="${v >= 0 ? "up" : "dn"}">${kwon(v)}</span>`; }).join(" · ");
   $("#calSum").innerHTML = `이번 달 <b class="${sum >= 0 ? "up" : "dn"}" style="font-size:17px">${kwon(sum)}</b> · 수익 난 날 ${days.filter(d => tot(d) > 0).length}일 · 손실 난 날 ${days.filter(d => tot(d) < 0).length}일<br>${per}`;
   const first = new Date(y, m, 1).getDay(), n = new Date(y, m + 1, 0).getDate(), today = ymd(new Date());
-  let h = ["일", "월", "화", "수", "목", "금", "토"].map(d => `<div class="h">${d}</div>`).join("") + "<div class='e'></div>".repeat(first);
+  $("#calPrev").textContent = `◀ ${m ? m : 12}월`; $("#calNext").textContent = `${m < 11 ? m + 2 : 1}월 ▶`;
+  const sumOf = f => all.filter(f).reduce((s, e) => s + e.won, 0), allDays = [...new Set(all.map(e => e.d))], cum = sumOf(() => true);
+  const kc = v => v > 0 ? "up" : v < 0 ? "dn" : "";
+  const tdv = sumOf(e => e.d === today), mv = sumOf(e => e.d.startsWith(mk));
+  $("#calKpi").innerHTML = `<div><small>오늘 판 것만</small><b class="${kc(tdv)}">${kwon(tdv)}</b></div><div><small>이번 달</small><b class="${kc(mv)}">${kwon(mv)}</b></div><div><small>누적 손익</small><b class="${kc(cum)}">${kwon(cum)}</b><i>${all.length}건</i></div><div><small>매매일수</small><b>${allDays.length}일</b><i>하루 평균 <span class="${kc(cum)}">${kwon(allDays.length ? cum / allDays.length : 0)}</span></i></div>`;
+  let h = ["일", "월", "화", "수", "목", "금", "토"].map((d, i) => `<div class="h"${i === 0 ? ' style="color:var(--warn)"' : i === 6 ? ' style="color:var(--blue)"' : ""}>${d}</div>`).join("") + "<div class='e'></div>".repeat(first);
   for (let i = 1; i <= n; i++) {
-    const d = `${mk}-${String(i).padStart(2, "0")}`, t = tot(d), has = by[d];
-    h += `<div data-cd="${d}" class="${has ? (t > 0 ? "pos" : t < 0 ? "neg" : "") : ""}${d === calSel ? " sel" : ""}${d === today ? " today" : ""}"><b>${i}</b>${has ? `<span class="${t >= 0 ? "up" : "dn"}">${kw(t)}</span>` : ""}</div>`;
+    const d = `${mk}-${String(i).padStart(2, "0")}`, t = tot(d), has = by[d], wd = (first + i - 1) % 7, hol = CALHOL[d];
+    h += `<div data-cd="${d}" class="${has ? (t > 0 ? "pos" : t < 0 ? "neg" : "") : ""}${wd === 0 ? " sun" : wd === 6 ? " sat" : ""}${hol ? " hol" : ""}${d === calSel ? " sel" : ""}${d === today ? " today" : ""}"><span class="n">${i}</span>${has ? `<span class="v ${t >= 0 ? "up" : "dn"}">${kw(t)}</span>` : ""}${hol ? `<span class="hn">${hol}</span>` : ""}</div>`;
   }
   $("#calGrid").innerHTML = h;
+  calChart(all);
   const sel = (all.filter(e => e.d === calSel));
   const nm = Object.fromEntries(CALSRC);
   $("#calDay").innerHTML = `<b>${calSel.slice(5).replace("-", "/")} 매매</b>` + (sel.length ? `<table style="margin-top:6px">${sel.map(e => `<tr><td>${nm[e.src].split(" ")[0]} ${esc(e.name)}</td><td class="${e.won >= 0 ? "up" : "dn"}">${kwon(e.won)}</td><td>${e.id ? `<button type="button" class="btn2" data-cdel="${e.id}" style="padding:4px 8px;width:auto;color:var(--warn)">삭제</button>` : ""}</td></tr>`).join("")}</table><p class="note" style="margin:6px 0 0">합계 <b class="${tot(calSel) >= 0 ? "up" : "dn"}">${kwon(sel.reduce((s, e) => s + e.won, 0))}</b></p>` : `<p class="note" style="margin:6px 0 0">이날 끝난 매매가 없어요</p>`);
