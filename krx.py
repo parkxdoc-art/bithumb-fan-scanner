@@ -205,6 +205,43 @@ COMMON = ("공통 규칙: 코스피·코스닥 시총 상위 300 · 20일 평균
           "정리: 2일 RSI 70 넘으면 그날 종가 / 5일 지나면 / 산 가격 -12% 손절")
 
 
+# ── 급등 후 눌림 (실험) ──
+# spk=급등 기준(하루 +%), volx=급등날 거래량 배수, win=급등 뒤 며칠 안, pb=급등날 종가에서 몇 % 빠지면, keep=급등날 시가 위에서만
+_P = {"pump": True, "spk": 15, "volx": 3, "win": 5, "pb": 10, "keep": True, "r2": None, "ma": None,
+      "lb": -2, "sl": 10, "hold": 5, "rank": "val", "pos": 10, "half": True, "fomcSkip": True}
+PUMP = [
+    ("P1 +15%↑ 급등 → 5일 안에 -10% 눌림 · 시가 지지 · 종가 -2% 지정가 · 반등(RSI2 70) 정리 · 손절 -10% · 5일", "P", "R", _P),
+    ("P2 = P1 + 눌림 -15%", "P", "R", {**_P, "pb": 15}),
+    ("P3 상한가(+29%↑) → -10% 눌림", "P", "R", {**_P, "spk": 29}),
+    ("P4 상한가(+29%↑) → -15% 눌림", "P", "R", {**_P, "spk": 29, "pb": 15}),
+    ("P5 = P1 + 익절 +10%", "P", "R", {**_P, "tp": 10}),
+    ("P6 = P1 + 최대 7일", "P", "R", {**_P, "hold": 7}),
+    ("P7 = P1 + 지정가 종가 그대로", "P", "R", {**_P, "lb": 0}),
+    ("P8 = P1 + 급등날 거래량 5배↑", "P", "R", {**_P, "volx": 5}),
+    ("P9 = P1 + 200일선 위만", "P", "R", {**_P, "ma": 200}),
+    ("P10 = P1 + 시가 지지 없음", "P", "R", {**_P, "keep": False}),
+]
+SETS = {"final": None, "pump": PUMP}
+PUMP_COMMON = ("급등 후 눌림 공통: 시총 상위 300 · 거래대금 30억↑ · 급등날 거래량 3배↑(P8은 5배) · 급등 하나에 신호 한 번 · 다음 날 지정가 하루만 · "
+               "10자리 · 코스피 50일선 아래면 금액 절반 · FOMC 앞뒤 쉬기 · 정리: 2일 RSI 70↑ / 최대 보유일 / 손절")
+
+
+def _psig(cs, o, I):
+    """급등날 뒤 win일 안에, 종가가 급등날 종가보다 pb% 이상 빠졌을 때 (keep이면 급등날 시가 위)"""
+    out, va = [], I["va"]
+    last = -999
+    for i in range(22, len(cs)):
+        for j in range(max(21, i - o["win"]), i):
+            c0 = cs[j - 1]["c"]
+            if c0 <= 0 or (cs[j]["c"] / c0 - 1) * 100 < o["spk"] or not va[j - 1] or cs[j]["v"] < va[j - 1] * o["volx"]:
+                continue
+            if cs[i]["c"] <= cs[j]["c"] * (1 - o["pb"] / 100) and (not o["keep"] or cs[i]["c"] > cs[j]["o"]) and j > last:
+                out.append(i)
+                last = j            # 급등 하나에 신호 한 번
+                break
+    return out
+
+
 def _signals(cs):
     cl, vo = [x["c"] for x in cs], [x["v"] for x in cs]
     s5, s20, s60, s200, rs, r2 = sma(cl, 5), sma(cl, 20), sma(cl, 60), sma(cl, 200), rsi(cl), rsi(cl, 2)
@@ -216,16 +253,16 @@ def _signals(cs):
         if s200[i] and cl[i] > s200[i] and cl[i] < cl[i - 1] < cl[i - 2] < cl[i - 3]:
             sig["F"].add(i)
     rs60 = [None if i < 60 else (cl[i] / cl[i - 60] - 1) * 100 for i in range(len(cl))]
-    return sig, dict(s5=s5, s20=s20, s60=s60, s200=s200, val=val, rs=rs, r2=r2, rs60=rs60)
+    return sig, dict(s5=s5, s20=s20, s60=s60, s200=s200, val=val, rs=rs, r2=r2, rs60=rs60, va=sma(vo, 20))
 
 
-def _bt_coin(code, name, cs, p, mkt_ok, start):
+def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None):
     sig, I = _signals(cs)
     out = {}
-    for vi, (vn, ek, xk, o) in enumerate(VARIANTS):
+    for vi, (vn, ek, xk, o) in enumerate(vlist or VARIANTS):
         trades, free = [], 0
         H = o.get("hold", p["maxHold"])
-        for i in sorted(sig[ek]):
+        for i in (_psig(cs, o, I) if ek == "P" else sorted(sig[ek])):
             if i < free or i + 1 >= len(cs) or cs[i]["t"] < start:
                 continue
             if (I["val"][i] or 0) < p["minValue"]:
@@ -388,6 +425,8 @@ JOB = dict(state="idle", msg="", result=None, check=None)
 
 
 def backtest(p, prog=lambda m: None):
+    p0 = p
+    VL = SETS.get((p or {}).get("set")) or VARIANTS
     p = {**DEF, **{k: v for k, v in (p or {}).items() if k in DEF}}
     prog("종목 목록 받는 중…")
     uni, errs = universe()
@@ -427,7 +466,7 @@ def backtest(p, prog=lambda m: None):
 
     end = idx[-1]["t"]
     start = end - timedelta(days=p["days"])
-    per = {k: [] for k in range(len(VARIANTS))}
+    per = {k: [] for k in range(len(VL))}
     done, used = [0], [0]
 
     def one(u):
@@ -439,7 +478,7 @@ def backtest(p, prog=lambda m: None):
         if len(cs) < 120:
             return None
         used[0] += 1
-        return _bt_coin(code, name, cs, p, mkt_ok, start)
+        return _bt_coin(code, name, cs, p, mkt_ok, start, VL)
 
     with ThreadPoolExecutor(6) as ex:
         for r in ex.map(one, uni):
@@ -448,7 +487,7 @@ def backtest(p, prog=lambda m: None):
                     per[k] += v
     prog("계산 중…")
     vs, takenAll = [], {}
-    for k, (vn, ek, xk, o) in enumerate(VARIANTS):
+    for k, (vn, ek, xk, o) in enumerate(VL):
         unl = sum(t["won"] for t in per[k])
         taken, pf = _portfolio(per[k], p, o.get("pos"), o)
         takenAll[k] = taken
@@ -501,7 +540,7 @@ def backtest(p, prog=lambda m: None):
         v["posMonths"] = sum(1 for d in ms.values() if d["won"] > 0)
     ok = [k for k, v in enumerate(vs) if v["perDay"] >= 1 and all(x > 0 for x in v["quarters"]) and v["noTop5"] > 0]
     best = max(ok or range(len(vs)), key=lambda k: (vs[k]["total"] / vs[k]["maxDD"]) if vs[k]["maxDD"] else vs[k]["total"])
-    return dict(time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
+    return dict(set=(p0 or {}).get("set", "final"), time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
                 start=start.strftime("%Y-%m-%d"), end=end.strftime("%Y-%m-%d"), variants=vs, best=best, passed=ok, kospi=kospi, bench=bench,
                 trades=sorted(takenAll[best], key=lambda t: t["buy"]),
                 tradesBy=[sorted(takenAll[k], key=lambda t: t["buy"]) for k in range(len(vs))], errs=errs)
@@ -791,7 +830,7 @@ def api_csv():
                     "" if v["pf"] is None else round(v["pf"], 2), round(v["first"]), round(v["second"]), round(v["noTop5"]),
                     round(v["avgHold"], 1), v["exits"]] + [round(x) for x in v["quarters"]] + ["⭐" if k == r["best"] else ("통과" if k in r["passed"] else "")])
     w.writerow([])
-    w.writerow([COMMON])
+    w.writerow([PUMP_COMMON if r.get("set") == "pump" else COMMON])
     vs = r["variants"]
     w.writerow([])
     w.writerow(["연도별"] + sum([[f"{v['name']} 매매", "성공률%", "손익(원)", "그해 수익률%"] for v in vs], []))
@@ -848,7 +887,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <div class="card"><b>2. 최종 3가지 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
 200일선 위에서 이틀 새 크게 밀린 종목을 다음 날 종가보다 싸게 사요. 코스피 50일선 아래면 금액 절반, FOMC 발표 앞뒤는 쉬어요.<br>
 반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
-<button id="bt">백테스트 시작</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
+<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 백테스트 (실험)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 <script>
 const $=s=>document.querySelector(s);
@@ -864,13 +903,14 @@ return `<div class="card"><b>${v.name}</b>
 플러스인 달 ${v.posMonths||0}/${Object.keys(v.months||{}).length} · 총 손익 <span class="${cl(v.total)}">${won(v.total)}원</span></p>
 <div class="wrap"><table><tr><th>연도</th><th>매매</th><th>성공률</th><th>손익(원)</th><th>수익률</th></tr>
 ${ys.map(y=>{const d=v.years[y];return `<tr><td>${y}</td><td>${d.n}</td><td>${d.winRate.toFixed(0)}%</td><td class="${cl(d.won)}">${won(d.won)}</td><td>${pc(d.pct)}</td></tr>`}).join("")}</table></div></div>`}).join("");
-$("#res").innerHTML=`<div class="card"><b>결과 · ${r.start} ~ ${r.end}</b><p class="note">${r.stocks}종목 중 ${r.used}개 계산 · <span class="up">초록 = 수익</span>, <span class="dn">빨강 = 손실</span><br>
+$("#res").innerHTML=`<div class="card"><b>${r.set==="pump"?"🚀 급등 후 눌림 ":""}결과 · ${r.start} ~ ${r.end}</b><p class="note">${r.stocks}종목 중 ${r.used}개 계산 · <span class="up">초록 = 수익</span>, <span class="dn">빨강 = 손실</span><br>
 ${(r.bench||[]).map(b=>`비교 · ${b.name}: 1년 ${pc(b.yearPct||0)} (가장 크게 빠진 폭 <span class="dn">-${b.mdd.toFixed(1)}%</span>)`).join("<br>")}
 ${(r.errs||[]).length?`<br>주의: ${r.errs.join(" / ")}`:""}</p></div>${cards}
 <div class="card"><a class="btn" href="/api/csv">백테스트 CSV 저장 (월별·매매 기록 포함)</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
-$("#bt").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
+$("#bt").disabled=$("#bt2").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
 $("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});poll();};
+$("#bt2").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"pump"})});poll();};
 poll();
 
 const nf=v=>Math.round(v).toLocaleString("ko-KR");
