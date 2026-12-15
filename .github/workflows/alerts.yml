@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exchange: [bithumb, upbit]   # 빗썸·업비트 따로 확인해서 알림 ([빗썸] / [업비트] 머리말)
+        exchange: [bithumb, upbit, krx]   # 빗썸·업비트 코인 알림 + 국장 스윙 알림([국장], 평일 8시·15시대)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,7 +52,8 @@ jobs:
           end=$(( $(date +%s) + 19800 ))     # 5시간 30분 동안
           test=$FIRST_TEST
           while :; do
-            ALERT_TEST=$test python alerts.py || echo "이번 확인 실패 (다음 시간에 다시)"
+            if [ "$EXCHANGE" = "krx" ]; then script=krx_alerts.py; else script=alerts.py; fi
+            ALERT_TEST=$test python $script || echo "이번 확인 실패 (다음 시간에 다시)"
             test=0
             now=$(date +%s)
             next=$(( (now / 3600 + 1) * 3600 + 180 ))   # 다음 정각 + 3분

@@ -1,0 +1,145 @@
+"""국장 스윙 텔레그램 알림 — GitHub Actions가 매시 3분에 실행 (코인 알림과 같은 이어 달리기 안에서)
+
+- 15시대(장 마감 27분 전): 오늘 정리할 종목(동시호가에 팔기) + 들고 가는 종목 + 내일 지정가 주문
+- 8시대(장 시작 전): 간밤 나스닥 확인 → ⚖️ 추천(균형)은 -2% 넘게 빠졌으면 주문 취소, FOMC 날이면 쉬기
+- 같은 날 같은 알림은 한 번만 (alerts_state_krx.json)
+"""
+import json
+import os
+import sys
+import traceback
+from datetime import datetime
+
+import requests
+
+import krx
+
+STATE = "alerts_state_krx.json"
+TOKEN = os.environ.get("TELEGRAM_TOKEN", "").strip()
+CHAT = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+APP = os.environ.get("KRX_APP_URL") or "https://krx-swing-scanner.onrender.com"
+TAG = "[국장] "
+
+
+def send(text):
+    r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", timeout=20,
+                      data=dict(chat_id=CHAT, text=TAG + text, parse_mode="HTML", disable_web_page_preview="true")).json()
+    if not r.get("ok"):
+        print("텔레그램 전송 실패:", r)
+
+
+def load():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save(st):
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False)
+
+
+def w(v):
+    return f"{round(v):,}"
+
+
+def sw(v):
+    return f"{'+' if v >= 0 else ''}{round(v):,}"
+
+
+def sg(v):
+    return f"{'+' if v >= 0 else ''}{v:.1f}%"
+
+
+def stock(x):
+    return f'<a href="https://m.stock.naver.com/domestic/stock/{x["code"]}/total">{x["name"]}</a>'
+
+
+def evening(st, now):
+    r = krx.live()
+    if r["today"] != f"{now:%Y-%m-%d}":
+        print("오늘은 장이 안 열렸어요", r["today"])
+        return
+    k = r["kospi"]
+    head = (f"📊 <b>{r['today']} 국장 스윙</b> (장 마감 전 {now:%H:%M} 가격 기준)\n"
+            f"코스피 50일선 {'위 → 정상 금액' if k['up'] else '아래 → 금액 절반'}"
+            + (f" · 간밤 나스닥 {sg(r['nasdaq']['chg'])}" if r.get("nasdaq") else ""))
+    if r["fomcNext"]:
+        head += f"\n⚠️ 내일({r['next']})은 FOMC 날이라 새로 안 사요"
+    msgs, orders = [head], {}
+    for s in r["strategies"]:
+        pp = s["paper"]
+        m = [f"<b>{s['name']}</b>",
+             f"모의매매 {pp['start']}~: <b>{sw(pp['equity'] - pp['capital'])}원 ({sg((pp['equity'] / pp['capital'] - 1) * 100)})</b> · 끝난 매매 {pp['trades']}번 성공 {pp['wins']}번"]
+        if s["sold"]:
+            m.append("\n🔴 <b>오늘 동시호가(15:20~15:30)에 팔기</b>")
+            m += [f"• {stock(x)} — {x['why']} {sg(x['pct'])}" for x in s["sold"]]
+        if s["open"]:
+            m.append("\n🟢 <b>들고 가요</b>")
+            m += [f"• {stock(x)} {sg(x['pct'])} · 손절 {w(x['stop'])} · {x['held']}일째"
+                  + (" → <b>내일 종가 정리</b>" if x["left"] <= 1 else "") for x in s["open"]]
+        if not r["fomcNext"]:
+            if s["orders"]:
+                m.append(f"\n📝 <b>내일 지정가 주문</b> (빈 자리 {s['free']}/{s['slots']})")
+                m += [f"• {stock(x)} 지정가 <b>{w(x['limit'])}원</b> · 손절 {w(x['stop'])}원" for x in s["orders"]]
+                if s["nqSkip"]:
+                    m.append("※ 내일 아침 8시에 간밤 나스닥 확인해서 -2% 넘게 빠졌으면 취소 알림 보내요")
+            else:
+                m.append("\n📝 내일 주문: " + ("자리가 다 찼어요" if not s["free"] else "신호 없어요"))
+        orders[s["name"]] = dict(nqSkip=s["nqSkip"], names=[x["name"] for x in s["orders"]])
+        msgs.append("\n".join(m))
+    st["orders"] = dict(date=r["next"], fomc=r["fomcNext"], by=orders)
+    send("\n\n".join(msgs) + f"\n\n<a href=\"{APP}\">국장 스캐너 열기</a>")
+
+
+def morning(st, now):
+    od = st.get("orders") or {}
+    if od.get("date") != f"{now:%Y-%m-%d}":
+        print("오늘 걸 주문 기록이 없어요")
+        return
+    names = [n for v in od["by"].values() for n in v["names"]]
+    if od.get("fomc") or not names:
+        return
+    errs = []
+    _, _, _, nq = krx._market(60, errs)
+    chg = nq["chg"] if nq else None
+    lines = [f"🌅 <b>{now:%m-%d} 국장 주문 확인</b>",
+             f"간밤 나스닥 {sg(chg) if chg is not None else '확인 못 함'}" + (f" ({nq['date']})" if nq else "")]
+    for name, v in od["by"].items():
+        if not v["names"]:
+            continue
+        if v["nqSkip"] and chg is not None and chg <= -2:
+            lines.append(f"\n<b>{name}</b>\n❌ 나스닥 급락이라 오늘 주문 <b>취소</b>: {', '.join(v['names'])}")
+        else:
+            lines.append(f"\n<b>{name}</b>\n✅ 어제 알려준 지정가 그대로 걸어요: {', '.join(v['names'])}")
+    send("\n".join(lines))
+
+
+def main():
+    if not (TOKEN and CHAT):
+        print("TELEGRAM_TOKEN / TELEGRAM_CHAT_ID가 없어요")
+        sys.exit(1)
+    now = datetime.now(krx.KST).replace(tzinfo=None)
+    st = load()
+    test = os.environ.get("ALERT_TEST") == "1"
+    key = None
+    try:
+        if now.isoweekday() <= 5 and now.hour == 15 and now.minute < 25 and st.get("evening") != f"{now:%Y-%m-%d}":
+            evening(st, now)
+            st["evening"] = key = f"{now:%Y-%m-%d}"
+        elif now.isoweekday() <= 5 and now.hour == 8 and st.get("morning") != f"{now:%Y-%m-%d}":
+            morning(st, now)
+            st["morning"] = key = f"{now:%Y-%m-%d}"
+        elif test:
+            send(f"🔔 국장 알림 테스트 ({now:%m-%d %H:%M})\n평일 8시대에 주문 확인, 15시대에 정리·내일 주문 알림이 와요.")
+    except Exception as e:
+        traceback.print_exc()
+        send(f"⚠️ 국장 알림 오류: {str(e)[:120]}")
+    save(st)
+    print(f"{now:%Y-%m-%d %H:%M} 국장 알림 {'보냄 ' + key if key else '없음'}")
+
+
+if __name__ == "__main__":
+    main()
