@@ -877,6 +877,7 @@ def cal_krx():
     r = LIVEJOB.get("result")
     if not r:
         if LIVEJOB["state"] != "running":
+            LIVEJOB.update(state="running", msg="수익달력용 모의매매 계산 중")
             threading.Thread(target=lambda: LIVEJOB.update(result=live(), state="done", at=time.time()), daemon=True).start()
         return jsonify(ok=False, msg="국장 모의매매를 계산 중이에요. 3~4분 뒤 다시 열어주세요.")
     pp = r["strategies"][0]["paper"]
@@ -984,7 +985,34 @@ button.sub,a.sub{background:#fdecee;color:#a3142a;box-shadow:none}
 table{border-collapse:collapse;font-size:13px;width:100%}td,th{padding:6px 4px;border-bottom:1px solid #eef1f4;text-align:right;white-space:nowrap}
 td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d32}.dn{color:#c62828}
 .wrap{overflow-x:auto}
+.tabs2{display:flex;gap:6px;margin:12px 12px 0;background:#f1e1e3;padding:5px;border-radius:14px}.tabs2 button{margin:0;padding:10px;font-size:15px;background:none;color:#8c1024;box-shadow:none}.tabs2 button.on{background:#fff;box-shadow:0 1px 3px rgba(140,16,36,.15)}
+.srcs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 12px 0}.srcs button{width:auto;margin:0;padding:8px 14px;font-size:14px;border-radius:20px}.srcs button.off{background:#fdecee;color:#a3142a;box-shadow:none}
+.calk{display:grid;grid-template-columns:1fr 1fr;margin:12px;border:1px solid #f3e3e5;border-radius:16px;overflow:hidden;background:#fff}
+.calk div{padding:12px 14px;border-right:1px solid #f3e3e5;border-bottom:1px solid #f3e3e5}.calk div:nth-child(2n){border-right:0}.calk div:nth-child(n+3){border-bottom:0}
+.calk small{display:block;color:#5b6670;font-size:13px}.calk b{display:block;font-size:20px;margin-top:2px}.calk i{font-style:normal;font-size:12px;color:#5b6670}
+.cnav{display:flex;align-items:center;justify-content:space-between}.cnav button{width:auto;margin:0;padding:8px 12px;font-size:14px}
+.calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:12px}.calg div{min-height:64px;border-radius:10px;padding:5px 3px;font-size:12px;background:#faf6f6;border:1px solid transparent;cursor:pointer;line-height:1.25;overflow:hidden}
+.calg .h{min-height:0;background:none;border:0;font-weight:700;color:#5b6670;cursor:default;text-align:center;font-size:13px}.calg .e{background:none;cursor:default}
+.calg .pos{background:#e8f5e9;border-color:#c3e3c5}.calg .neg{background:#fdecee;border-color:#f5c6cc}.calg .sel{outline:2px solid #1d6fb8;outline-offset:-1px}
+.calg .n{display:block;color:#5b6670}.calg .sun .n,.calg .hol .n{color:#c62828}.calg .sat .n{color:#1d6fb8}.calg .today .n{font-weight:800;text-decoration:underline}
+.calg .v{display:block;font-weight:800;font-size:12px;letter-spacing:-.6px;margin-top:3px;word-break:break-all}.calg .hn{display:block;font-size:9.5px;letter-spacing:-.5px;white-space:nowrap;color:#c62828;font-weight:700;margin-top:3px}
+.cin{width:100%;font-size:16px;padding:10px;border:1px solid #f3e3e5;border-radius:10px;margin-top:4px;box-sizing:border-box}
 </style></head><body><header><img src="/static/krx-icon-192.png" alt="">국장 스윙 스캐너</header>
+<div class="tabs2"><button id="tbS" class="on">📌 스캐너</button><button id="tbC">📅 수익달력</button></div>
+<div id="pCal" hidden>
+<div class="srcs" id="calSrc"></div>
+<div class="calk" id="calKpi"></div>
+<div class="card"><div class="cnav"><button class="sub" id="calPrev">◀</button><b id="calTitle" style="font-size:19px"></b><button class="sub" id="calNext">▶</button></div>
+<div id="calSum" class="note" style="margin-top:8px"></div><div class="calg" id="calGrid"></div><p class="note" id="calMsg" style="margin:8px 0 0"></p></div>
+<div class="card" id="calChart"></div>
+<div class="card" id="calDay"></div>
+<div class="card"><b>✍️ 내 실제 매매 손익 적기</b>
+<div class="note" style="margin-top:8px">날짜<input class="cin" type="date" id="calInD"></div>
+<div class="note">손익(원, 손실은 -)<input class="cin" type="number" id="calInW" step="1000" placeholder="예: 35000 또는 -12000"></div>
+<div class="note">메모 (종목 등)<input class="cin" type="text" id="calInM" placeholder="예: 삼성전자 일부 정리"></div>
+<button id="calAdd">추가</button><p class="note" style="margin:6px 0 0">직접 적은 기록은 이 폰의 국장 앱에만 저장돼요.</p></div>
+</div>
+<div id="pScan">
 <div class="card"><b>📌 오늘 신호 · 모의매매</b><p class="note">15시쯤 누르면 지금 가격으로 계산해요 (1~2분).</p>
 <button id="lv">오늘 신호 불러오기</button><div id="lvMsg" class="note" style="margin-top:8px"></div></div>
 <div id="lvRes"></div>
@@ -995,6 +1023,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
 <button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
+</div>
 <script>
 const $=s=>document.querySelector(s);
 const won=v=>(v>=0?"+":"")+Math.round(v).toLocaleString("ko-KR");const cl=v=>v>=0?"up":"dn";
@@ -1046,4 +1075,65 @@ async function lpoll(){try{const r=await (await fetch("/api/live")).json();$("#l
 $("#lv").disabled=r.state==="running";showLive(r.result);if(r.state==="running")setTimeout(lpoll,3000);}catch(e){setTimeout(lpoll,5000);}}
 $("#lv").onclick=async()=>{await fetch("/api/live",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({force:true})});setTimeout(lpoll,800);};
 lpoll();
+
+const CALSRC=[["krx","📈 국장 모의"],["kis","🤖 한투 자동"],["me","✍️ 내 매매"]];
+const CALHOL={"2026-12-25":"성탄절","2026-12-31":"증시 휴장","2027-01-01":"신정","2027-02-08":"설날","2027-02-09":"대체공휴일","2027-03-01":"삼일절","2027-05-05":"어린이날","2027-05-13":"부처님오신날","2027-08-16":"대체공휴일","2027-09-14":"추석","2027-09-15":"추석","2027-09-16":"추석","2027-10-04":"대체공휴일","2027-10-11":"대체공휴일","2027-12-27":"대체공휴일","2027-12-31":"증시 휴장"};
+const lsG=(k,d)=>{try{return JSON.parse(localStorage.getItem(k)||d)}catch(e){return JSON.parse(d)}},lsS=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+const calM=()=>lsG("kcal_manual","[]"),calOn=()=>Object.assign({krx:true,kis:true,me:true},lsG("kcal_src","{}"));
+const calD={krx:null,kis:null,msg:{}};
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+let calYM=(()=>{const d=new Date();return[d.getFullYear(),d.getMonth()]})(),calSel=ymd(new Date());
+const kw=v=>{const a=Math.abs(v),sg=v>0?"+":v<0?"-":"";return a>=10000?sg+(a/10000).toFixed(a>=100000?0:1)+"만":sg+Math.round(a).toLocaleString("ko-KR")};
+const kwon=v=>(v>0?"+":v<0?"-":"")+Math.round(Math.abs(v)).toLocaleString("ko-KR")+"원",kc=v=>v>0?"up":v<0?"dn":"";
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function calEntries(){const on=calOn(),o=[];
+if(on.krx&&calD.krx)calD.krx.forEach(t=>o.push({d:t.sell,won:t.won,src:"krx",name:(t.kind==="P"?"🚀 ":"📈 ")+t.name}));
+if(on.kis&&calD.kis)calD.kis.forEach(t=>o.push({d:t.date,won:t.won,src:"kis",name:t.name}));
+if(on.me)calM().forEach(t=>o.push({d:t.d,won:t.won,src:"me",name:t.memo||"직접 입력",id:t.id}));return o;}
+function calChart(all){const by={};all.forEach(e=>{by[e.d]=(by[e.d]||0)+e.won});const ds=Object.keys(by).sort();let c=0;const pts=ds.map(d=>(c+=by[d],[d,c]));
+if(pts.length<2){$("#calChart").innerHTML=`<b>누적 손익</b><p class="note" style="margin:6px 0 0">매매가 이틀 이상 쌓이면 그래프가 나와요</p>`;return;}
+const vs=pts.map(p=>p[1]),hi=Math.max(0,...vs),lo=Math.min(0,...vs),W=340,H=170,L=52,R=10,T=12,B=22;
+const X=i=>L+(W-L-R)*i/(pts.length-1),Y=v=>T+(H-T-B)*(hi-v)/((hi-lo)||1),y0=Y(0);
+const line=pts.map((p,i)=>`${i?"L":"M"}${X(i).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(""),area=`${line}L${X(pts.length-1).toFixed(1)},${y0}L${L},${y0}Z`;
+const ticks=[hi,(hi+lo)/2,lo].filter((v,i,a)=>a.indexOf(v)===i).map(v=>`<text x="${L-6}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="#5b6670">${kw(v)}</text><line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#f3e3e5"/>`).join("");
+const xl=[0,Math.floor((pts.length-1)/2),pts.length-1].map(i=>`<text x="${X(i)}" y="${H-6}" text-anchor="${i?(i===pts.length-1?"end":"middle"):"start"}" font-size="10" fill="#5b6670">${pts[i][0].slice(5).replace("-","/")}</text>`).join("");
+const last=pts[pts.length-1];
+$("#calChart").innerHTML=`<b>누적 손익</b><div class="note"><b class="${kc(last[1])}" style="font-size:17px">${kwon(last[1])}</b> · 최고 <span class="up">${kwon(hi)}</span> · 최저 <span class="dn">${kwon(lo)}</span></div>
+<svg viewBox="0 0 ${W} ${H}" style="width:100%;margin-top:6px"><defs><clipPath id="cAb"><rect x="0" y="0" width="${W}" height="${y0}"/></clipPath><clipPath id="cBe"><rect x="0" y="${y0}" width="${W}" height="${H}"/></clipPath></defs>${ticks}
+<path d="${area}" fill="#2e7d32" opacity=".15" clip-path="url(#cAb)"/><path d="${area}" fill="#c62828" opacity=".15" clip-path="url(#cBe)"/>
+<line x1="${L}" x2="${W-R}" y1="${y0}" y2="${y0}" stroke="#9aa5ae" stroke-dasharray="3 3"/>
+<path d="${line}" fill="none" stroke="#2e7d32" stroke-width="2.2" clip-path="url(#cAb)"/><path d="${line}" fill="none" stroke="#c62828" stroke-width="2.2" clip-path="url(#cBe)"/>
+<circle cx="${X(pts.length-1)}" cy="${Y(last[1])}" r="4" fill="${last[1]>=0?"#2e7d32":"#c62828"}"/>${xl}</svg>`;}
+function renderCal(){const[y,m]=calYM,on=calOn(),all=calEntries(),mk=`${y}-${String(m+1).padStart(2,"0")}`,today=ymd(new Date());
+$("#calTitle").textContent=`${y}년 ${m+1}월`;$("#calPrev").textContent=`◀ ${m?m:12}월`;$("#calNext").textContent=`${m<11?m+2:1}월 ▶`;
+$("#calSrc").innerHTML=CALSRC.map(([k,n])=>`<button data-cs="${k}" class="${on[k]?"":"off"}">${n}</button>`).join("");
+const sumOf=f=>all.filter(f).reduce((s,e)=>s+e.won,0),days=[...new Set(all.map(e=>e.d))],cum=sumOf(()=>true),tdv=sumOf(e=>e.d===today),mv=sumOf(e=>e.d.startsWith(mk));
+$("#calKpi").innerHTML=`<div><small>오늘 판 것만</small><b class="${kc(tdv)}">${kwon(tdv)}</b></div><div><small>이번 달</small><b class="${kc(mv)}">${kwon(mv)}</b></div><div><small>누적 손익</small><b class="${kc(cum)}">${kwon(cum)}</b><i>${all.length}건</i></div><div><small>매매일수</small><b>${days.length}일</b><i>하루 평균 <span class="${kc(cum)}">${kwon(days.length?cum/days.length:0)}</span></i></div>`;
+const by={};all.forEach(e=>{if(e.d.startsWith(mk))(by[e.d]=by[e.d]||[]).push(e)});const tot=d=>(by[d]||[]).reduce((s,e)=>s+e.won,0),md=Object.keys(by);
+const per=CALSRC.filter(([k])=>on[k]).map(([k,n])=>{const v=sumOf(e=>e.src===k&&e.d.startsWith(mk));return `${n.split(" ")[0]} <span class="${kc(v)}">${kwon(v)}</span>`}).join(" · ");
+$("#calSum").innerHTML=`수익 난 날 ${md.filter(d=>tot(d)>0).length}일 · 손실 난 날 ${md.filter(d=>tot(d)<0).length}일<br>${per}`;
+const first=new Date(y,m,1).getDay(),n=new Date(y,m+1,0).getDate();
+let h=["일","월","화","수","목","금","토"].map((d,i)=>`<div class="h"${i===0?' style="color:#c62828"':i===6?' style="color:#1d6fb8"':""}>${d}</div>`).join("")+"<div class='e'></div>".repeat(first);
+for(let i=1;i<=n;i++){const d=`${mk}-${String(i).padStart(2,"0")}`,t=tot(d),has=by[d],wd=(first+i-1)%7,hol=CALHOL[d];
+h+=`<div data-cd="${d}" class="${has?(t>0?"pos":t<0?"neg":""):""}${wd===0?" sun":wd===6?" sat":""}${hol?" hol":""}${d===calSel?" sel":""}${d===today?" today":""}"><span class="n">${i}</span>${has?`<span class="v ${t>=0?"up":"dn"}">${kw(t)}</span>`:""}${hol?`<span class="hn">${hol}</span>`:""}</div>`;}
+$("#calGrid").innerHTML=h;calChart(all);
+const sel=all.filter(e=>e.d===calSel),nm=Object.fromEntries(CALSRC);
+$("#calDay").innerHTML=`<b>${calSel.slice(5).replace("-","/")} 매매</b>`+(sel.length?`<table style="margin-top:6px">${sel.map(e=>`<tr><td>${nm[e.src].split(" ")[0]} ${esc(e.name)}</td><td class="${kc(e.won)}">${kwon(e.won)}</td><td>${e.id?`<button class="sub" data-cdel="${e.id}" style="padding:4px 10px;width:auto;margin:0">삭제</button>`:""}</td></tr>`).join("")}</table><p class="note" style="margin:6px 0 0">합계 <b class="${kc(sel.reduce((s,e)=>s+e.won,0))}">${kwon(sel.reduce((s,e)=>s+e.won,0))}</b></p>`:`<p class="note" style="margin:6px 0 0">이날 끝난 매매가 없어요</p>`);
+$("#calMsg").innerHTML=Object.values(calD.msg).filter(Boolean).join("<br>");if(!$("#calInD").value)$("#calInD").value=calSel;}
+async function calFetch(){const on=calOn();for(const[k,p,n]of[["krx","/api/cal/krx","📈 국장 모의"],["kis","/api/cal/kis","🤖 한투 자동"]]){if(!on[k])continue;
+calD.msg[k]=`${n}: 불러오는 중…`;renderCal();
+try{const ac=new AbortController();setTimeout(()=>ac.abort(),240000);let r=await (await fetch(p,{signal:ac.signal})).json();
+if(!r.ok&&k==="krx"&&/다시|잠시/.test(r.msg||"")){calD.msg[k]=`${n}: ${r.msg}`;renderCal();for(let i=0;i<8&&!r.ok;i++){await new Promise(z=>setTimeout(z,20000));r=await (await fetch(p)).json();}}
+if(r.ok){calD[k]=r.trades;calD.msg[k]=`${n}: ${r.time} 기준 · 끝난 매매 ${r.trades.length}번`;}else calD.msg[k]=`${n}: ${r.msg}`;}
+catch(e){calD.msg[k]=`${n}: 응답이 없어요. 잠시 뒤 수익달력 탭을 다시 눌러주세요.`;}renderCal();}}
+function tab(c){$("#pCal").hidden=!c;$("#pScan").hidden=c;$("#tbC").className=c?"on":"";$("#tbS").className=c?"":"on";try{localStorage.setItem("krxTab",c?"cal":"scan")}catch(e){}if(c){renderCal();calFetch();}}
+$("#tbS").onclick=()=>tab(false);$("#tbC").onclick=()=>tab(true);
+$("#calPrev").onclick=()=>{calYM=calYM[1]?[calYM[0],calYM[1]-1]:[calYM[0]-1,11];renderCal()};
+$("#calNext").onclick=()=>{calYM=calYM[1]<11?[calYM[0],calYM[1]+1]:[calYM[0]+1,0];renderCal()};
+$("#calGrid").onclick=e=>{const c=e.target.closest("[data-cd]");if(!c)return;calSel=c.dataset.cd;$("#calInD").value=calSel;renderCal()};
+$("#calSrc").onclick=e=>{const b=e.target.closest("[data-cs]");if(!b)return;const o=calOn();o[b.dataset.cs]=!o[b.dataset.cs];lsS("kcal_src",o);renderCal();if(o[b.dataset.cs]&&b.dataset.cs!=="me"&&!calD[b.dataset.cs])calFetch()};
+$("#calDay").onclick=e=>{const b=e.target.closest("[data-cdel]");if(!b)return;lsS("kcal_manual",calM().filter(x=>String(x.id)!==b.dataset.cdel));renderCal()};
+$("#calAdd").onclick=()=>{const d=$("#calInD").value,w=Number($("#calInW").value);if(!d||!w){alert("날짜와 손익을 적어주세요");return;}
+const a=calM();a.push({id:Date.now(),d,won:w,memo:$("#calInM").value.trim()});lsS("kcal_manual",a);$("#calInW").value="";$("#calInM").value="";calSel=d;calYM=[+d.slice(0,4),+d.slice(5,7)-1];renderCal()};
+try{if(localStorage.getItem("krxTab")==="cal")tab(true)}catch(e){}
 </script></body></html>"""
