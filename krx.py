@@ -110,8 +110,9 @@ EXITS = {
     "2": "② 저점 이탈 + 최고가 대비 -10%",
     "3": "③ 저점 이탈 + 최고가 대비 -15%",
     "4": "④ 저점 이탈 + 종가가 20일선 아래 마감",
+    "T": "⏱ 시간 정리: 산 뒤 N일 안에 +3%를 한 번도 못 넘으면 그날 종가에 정리 (돈이 오래 묶이지 않게)",
 }
-DEF = dict(days=730, amount=500000, capital=5000000, maxPos=10, reinvest=50, minValue=30e8, limitBuf=1.0, lowLook=10, lowBuf=1.0,
+DEF = dict(days=2920, amount=500000, capital=5000000, maxPos=10, reinvest=50, minValue=30e8, limitBuf=1.0, lowLook=10, lowBuf=1.0,
            maxStop=12.0, maxHold=20, cost=0.25, cooldown=5)
 VARIANTS = [
     ("A 큰 하락 후 반등 · 최고가 -15%", "A", "3", {}),
@@ -124,6 +125,11 @@ VARIANTS = [
     ("B 박스 돌파 · 최고가 -15% + 코스피 50일선 위", "B", "3", {"mkt": True}),
     ("C 정배열 눌림 · 최고가 -10% + 코스피 50일선 위", "C", "2", {"mkt": True}),
     ("D 기준용 · 최고가 -15% + 코스피 50일선 위", "D", "3", {"mkt": True}),
+    # 시간 정리 (2026-12-15): 오래 들고만 있는 매매는 돈이 묶이니까 빨리 정리
+    ("C 정배열 눌림 · 최고가 -10% + 코스피 50일선 위 + ⏱ 5일", "C", "2", {"mkt": True, "ts": 5}),
+    ("C 정배열 눌림 · 최고가 -10% + 코스피 50일선 위 + ⏱ 10일", "C", "2", {"mkt": True, "ts": 10}),
+    ("A 큰 하락 후 반등 · 최고가 -15% + 코스피 50일선 위 + ⏱ 10일", "A", "3", {"mkt": True, "ts": 10}),
+    ("B 박스 돌파 · 최고가 -10% + 코스피 50일선 위 + ⏱ 5일", "B", "2", {"mkt": True, "ts": 5}),
 ]
 
 
@@ -190,6 +196,9 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
                     break
                 if xk == "4" and I["s20"][j] and b["c"] < I["s20"][j]:
                     ex, why = b["c"], "20일선 이탈"
+                    break
+                if o.get("ts") and j - k + 1 >= o["ts"] and peak < entry * 1.03:
+                    ex, why = b["c"], f"⏱ {o['ts']}일 안에 +3% 못 감"
                     break
             else:
                 pass
@@ -319,13 +328,32 @@ def backtest(p, prog=lambda m: None):
         s.update(name=vn, entry=ek, exitKey=xk, unlimited=unl, cands=len(per[k]), skipped=pf["skipped"],
                  pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - p["capital"]) / p["capital"] * 100)
         vs.append(s)
-    k0 = bisect_right(its, start) - 1
-    kospi = dict(start=ic[max(k0, 0)], end=ic[-1], pct=(ic[-1] / ic[max(k0, 0)] - 1) * 100)
+    k0 = max(bisect_right(its, start) - 1, 0)
+    kospi = dict(start=ic[k0], end=ic[-1], pct=(ic[-1] / ic[k0] - 1) * 100)
     kospi["won"] = p["capital"] * kospi["pct"] / 100
+    i200 = sma(ic, 200)
+
+    def run(ma):
+        """코스피 지수를 그대로 사고팔기: 전날 종가가 이동평균 위면 들고, 아래면 현금 (바꿀 때마다 비용 0.1%)"""
+        eq, top, mdd, inn, sw = 1.0, 1.0, 0.0, None, 0
+        for k in range(k0 + 1, len(ic)):
+            want = True if ma is None else (ma[k - 1] is not None and ic[k - 1] > ma[k - 1])
+            if inn is not None and want != inn:
+                eq *= 0.999
+                sw += 1
+            inn = want
+            if want:
+                eq *= ic[k] / ic[k - 1]
+            top, mdd = max(top, eq), max(mdd, 1 - eq / max(top, eq))
+        return dict(pct=(eq - 1) * 100, mdd=mdd * 100, switches=sw)
+    bench = [dict(name="코스피 그냥 들고 있기", **run(None)), dict(name="코스피 50일선 위일 때만 들고 있기", **run(i50)),
+             dict(name="코스피 200일선 위일 때만 들고 있기", **run(i200))]
+    for v in vs:
+        v["mddPct"] = v["maxDD"] / p["capital"] * 100
     ok = [k for k, v in enumerate(vs) if v["trades"] >= 30 and all(x > 0 for x in v["quarters"]) and v["noTop5"] > 0 and v["retPct"] > kospi["pct"]]
     best = max(ok or range(len(vs)), key=lambda k: (vs[k]["total"] / vs[k]["maxDD"]) if vs[k]["maxDD"] else vs[k]["total"])
     return dict(time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
-                start=start.strftime("%Y-%m-%d"), end=end.strftime("%Y-%m-%d"), variants=vs, best=best, passed=ok, kospi=kospi,
+                start=start.strftime("%Y-%m-%d"), end=end.strftime("%Y-%m-%d"), variants=vs, best=best, passed=ok, kospi=kospi, bench=bench,
                 trades=sorted(takenAll[best], key=lambda t: t["buy"]), errs=errs)
 
 
@@ -406,11 +434,15 @@ def api_csv():
     qs = r["variants"][0]["qStart"]
     k = r["kospi"]
     w.writerow([f"비교: 코스피 그냥 들고 있기 {k['start']:,.0f} → {k['end']:,.0f} = {k['pct']:+.1f}% ({p['capital']:,}원이면 {k['won']:+,.0f}원)"])
-    w.writerow(["실험", "끝 수익률%", "굴리는 돈(원)", "빼둔 돈(원)", "신호", "자리 없어 못 산 신호", "참고: 돈 한도 없을 때 손익(원)",
+    w.writerow(["비교 방법", "수익률%", "가장 크게 빠진 폭%", "사고판 횟수"])
+    for b in r.get("bench", []):
+        w.writerow([b["name"], round(b["pct"], 1), round(-b["mdd"], 1), b["switches"]])
+    w.writerow([])
+    w.writerow(["실험", "끝 수익률%", "굴리는 돈(원)", "빼둔 돈(원)", "가장 크게 빠진 폭%(시작 돈 기준)", "신호", "자리 없어 못 산 신호", "참고: 돈 한도 없을 때 손익(원)",
                 "코스피 50일선 아래서 산 매매", "그때 손익(원)", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈", "앞쪽 절반(원)", "뒤쪽 절반(원)",
                 "큰 수익 5번 빼면(원)", "평균 보유(일)", "청산 종류"] + [f"{d}~ 구간(원)" for d in qs] + ["통과"])
     for k, v in enumerate(r["variants"]):
-        w.writerow([v["name"], round(v["retPct"], 1), round(v["pool"]), round(v["bank"]), v["cands"], v["skipped"], round(v["unlimited"]),
+        w.writerow([v["name"], round(v["retPct"], 1), round(v["pool"]), round(v["bank"]), round(-v["mddPct"], 1), v["cands"], v["skipped"], round(v["unlimited"]),
                     v["downN"], round(v["downWon"]), v["trades"], round(v["winRate"], 1), round(v["total"]), round(v["maxDD"]),
                     "" if v["pf"] is None else round(v["pf"], 2), round(v["first"]), round(v["second"]), round(v["noTop5"]),
                     round(v["avgHold"], 1), v["exits"]] + [round(x) for x in v["quarters"]] + ["⭐" if k == r["best"] else ("통과" if k in r["passed"] else "")])
@@ -444,8 +476,8 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 </style></head><body><header>📈 국장 스윙 스캐너 <small style="font-weight:400;opacity:.8">백테스트</small></header>
 <div class="card"><b>1. 데이터 점검</b><p class="note">네이버 금융에서 종목 목록과 일봉이 잘 오는지 먼저 확인해요. 10초쯤 걸려요.</p>
 <button class="sub" id="chk">데이터 점검</button><div id="chkOut" class="note"></div></div>
-<div class="card"><b>2. 스윙 백테스트 (2년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 이긴 수익의 50%만 다시 굴려요(복리).<br>
-신호 다음 날 지정가(종가 +1%)로 사고, 손절은 최근 10일 최저가 -1%예요. 5~10분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
+<div class="card"><b>2. 스윙 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 이긴 수익의 50%만 다시 굴려요(복리).<br>
+신호 다음 날 지정가(종가 +1%)로 사고, 손절은 최근 10일 최저가 -1%예요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
 <button id="bt">백테스트 시작</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 <script>
@@ -454,9 +486,9 @@ const won=v=>(v>=0?"+":"")+Math.round(v).toLocaleString("ko-KR");const cl=v=>v>=
 $("#chk").onclick=async()=>{$("#chkOut").textContent="확인 중…";try{const r=await (await fetch("/api/check")).json();
 $("#chkOut").innerHTML=(r.ok?"✅ 정상이에요":"❌ 문제가 있어요")+`<br>종목 목록 ${r.stocks||0}개 (${(r.sample||[]).join(", ")})<br>삼성전자 ${r.samsung||"-"}<br>코스피 ${r.kospi||"-"}`+((r.errs||[]).length?`<br>오류: ${r.errs.join(" / ")}`:"")+(r.sec?` · ${r.sec}초`:"");}catch(e){$("#chkOut").textContent="서버가 깨어나는 중일 수 있어요. 1분 뒤 다시 눌러주세요.";}};
 function show(r){if(!r){$("#res").innerHTML="";return;}const vs=r.variants,k=r.kospi;
-const rows=vs.map((v,i)=>`<tr${i===r.best?' style="background:#fff8e1"':""}><td>${i===r.best?"⭐ ":""}${(r.passed||[]).includes(i)?"✅ ":""}${v.name}</td><td class="${cl(v.retPct)}">${v.retPct>=0?"+":""}${v.retPct.toFixed(1)}%</td><td>${v.trades}</td><td>${v.winRate.toFixed(0)}%</td><td class="${cl(v.total)}">${won(v.total)}</td><td class="dn">${won(-v.maxDD)}</td><td class="${cl(v.noTop5)}">${won(v.noTop5)}</td><td class="${cl(v.downWon)}">${won(v.downWon)} (${v.downN})</td><td>${v.quarters.map(q=>`<span class="${cl(q)}">${q>=0?"+":""}${Math.round(q/1e4)}</span>`).join(" / ")}</td></tr>`).join("");
+const rows=vs.map((v,i)=>`<tr${i===r.best?' style="background:#fff8e1"':""}><td>${i===r.best?"⭐ ":""}${(r.passed||[]).includes(i)?"✅ ":""}${v.name}</td><td class="${cl(v.retPct)}">${v.retPct>=0?"+":""}${v.retPct.toFixed(1)}%</td><td>${v.trades}</td><td>${v.winRate.toFixed(0)}%</td><td class="${cl(v.total)}">${won(v.total)}</td><td class="dn">${won(-v.maxDD)}<br><small>-${(v.mddPct||0).toFixed(1)}%</small></td><td class="${cl(v.noTop5)}">${won(v.noTop5)}</td><td class="${cl(v.downWon)}">${won(v.downWon)} (${v.downN})</td><td>${v.quarters.map(q=>`<span class="${cl(q)}">${q>=0?"+":""}${Math.round(q/1e4)}</span>`).join(" / ")}</td></tr>`).join("");
 $("#res").innerHTML=`<div class="card"><b>결과 · ${r.start} ~ ${r.end}</b><p class="note">${r.stocks}종목 중 ${r.used}개 계산 · <span class="up">초록 = 수익</span>, <span class="dn">빨강 = 손실</span> · 구간은 만 원 단위<br>
-비교: <b>코스피 그냥 들고 있기 <span class="${cl(k.pct)}">${k.pct>=0?"+":""}${k.pct.toFixed(1)}%</span></b> (500만 원이면 ${won(k.won)}원)<br>✅ = 매매 30번↑ + 4구간 모두 플러스 + 큰 수익 5번 빼도 플러스 + 코스피보다 나음</p>
+${(r.bench||[]).map(b=>`비교 · ${b.name}: <b class="${cl(b.pct)}">${b.pct>=0?"+":""}${b.pct.toFixed(1)}%</b> (가장 크게 빠진 폭 <span class="dn">-${b.mdd.toFixed(1)}%</span>)`).join("<br>")}<br>✅ = 매매 30번↑ + 4구간 모두 플러스 + 큰 수익 5번 빼도 플러스 + 코스피보다 나음</p>
 <div class="wrap"><table><tr><th>실험</th><th>수익률</th><th>매매</th><th>승률</th><th>총 손익</th><th>최대 손실 구간</th><th>큰 수익 5번 빼면</th><th>코스피 50일선 아래서 산 것</th><th>4구간</th></tr>${rows}</table></div>
 <a class="btn" href="/api/csv">백테스트 CSV 저장</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
