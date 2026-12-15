@@ -111,18 +111,18 @@ DEF = dict(days=2920, amount=500000, capital=5000000, maxPos=10, reinvest=50, mi
            maxStop=12.0, maxHold=5, cost=0.25, cooldown=1)
 # o: lb=지정가(종가 대비 %, 음수면 종가보다 싸게), sl=손절%, hold=최대 보유일, r2=2일 RSI 기준, ma=추세선(60/200),
 #    rank=같은 날 신호 고르는 순서(val 거래대금 / r2 더 깊게 밀린 순 / rs 60일 강한 순), mkt=코스피 50일선 위만
-_B = {"r2": 10, "ma": 200, "lb": -3, "sl": 8, "hold": 5, "rank": "r2", "pos": 20}
+_B = {"r2": 10, "ma": 200, "lb": -3, "sl": 8, "hold": 5, "rank": "r2", "pos": 10}
 VARIANTS = [
-    ("1 지난 1등 그대로: 종가 -3% 지정가 · 10자리", "E", "R", {**_B, "pos": 10}),
-    ("2 종가 -4% 지정가 · 10자리", "E", "R", {**_B, "lb": -4, "pos": 10}),
-    ("3 종가 -3% 지정가 · 20자리", "E", "R", _B),
-    ("4 종가 -4% 지정가 · 20자리", "E", "R", {**_B, "lb": -4}),
-    ("5 종가 -3% · 20자리 + 코스피 50일선 위만", "E", "R", {**_B, "mkt": True}),
-    ("6 종가 -4% · 20자리 + 코스피 50일선 위만", "E", "R", {**_B, "lb": -4, "mkt": True}),
-    ("7 종가 -3% · 20자리 · 최대 7일", "E", "R", {**_B, "hold": 7}),
-    ("8 종가 -3% · 20자리 · RSI2 5 아래만", "E", "R", {**_B, "r2": 5}),
-    ("9 종가 -4% · 20자리 · 최대 7일", "E", "R", {**_B, "lb": -4, "hold": 7}),
-    ("10 종가 -3% · 20자리 · 최대 7일 + 코스피 50일선 위만", "E", "R", {**_B, "hold": 7, "mkt": True}),
+    ("1 지난 1등: 종가 -3% 지정가 · 10자리 · 손절 -8% · 5일", "E", "R", _B),
+    ("2 종가 -4% 지정가 · 10자리 · 손절 -8% · 5일", "E", "R", {**_B, "lb": -4}),
+    ("3 종가 -3.5% 지정가 · 10자리", "E", "R", {**_B, "lb": -3.5}),
+    ("4 = 1 + 손절 -12%", "E", "R", {**_B, "sl": 12}),
+    ("5 = 2 + 손절 -12%", "E", "R", {**_B, "lb": -4, "sl": 12}),
+    ("6 = 1 + RSI2 80 넘으면 정리(더 오래 먹기)", "E", "R", {**_B, "x2": 80}),
+    ("7 = 1 + RSI2 5 아래만", "E", "R", {**_B, "r2": 5}),
+    ("8 = 1 + 15자리", "E", "R", {**_B, "pos": 15}),
+    ("9 = 1 + 최대 7일", "E", "R", {**_B, "hold": 7}),
+    ("10 = 2 + 손절 -12% + 최대 7일", "E", "R", {**_B, "lb": -4, "sl": 12, "hold": 7}),
 ]
 
 
@@ -178,8 +178,8 @@ def _bt_coin(code, name, cs, p, mkt_ok, start):
                 peak = max(peak, b["h"])
                 if j == k:
                     continue
-                if xk == "R" and I["r2"][j] is not None and I["r2"][j] > 70:
-                    ex, why = b["c"], "RSI2 70 넘어 정리"
+                if xk == "R" and I["r2"][j] is not None and I["r2"][j] > o.get("x2", 70):
+                    ex, why = b["c"], f"RSI2 {o.get('x2', 70)} 넘어 정리"
                     break
                 if tp and b["o"] >= tp:
                     ex, why = b["o"], "익절(갭 상승)"
@@ -251,11 +251,12 @@ def _portfolio(cands, p, maxPos=None):
 def _summ(trades, p, start, end):
     trades = sorted(trades, key=lambda t: t["sell"])
     w = [t["won"] for t in trades]
-    tot, eq, top, dd = 0.0, 0.0, 0.0, 0.0
+    tot, eq, top, dd, ddp = 0.0, 0.0, 0.0, 0.0, 0.0
     for x in w:
         eq += x
         top = max(top, eq)
         dd = max(dd, top - eq)
+        ddp = max(ddp, (top - eq) / (p["capital"] + top))
         tot += x
     wins = [x for x in w if x > 0]
     mid = start + (end - start) / 2
@@ -263,7 +264,7 @@ def _summ(trades, p, start, end):
     quarters = [sum(t["won"] for t in trades if q[k] <= t["buy"] < q[k + 1]) for k in range(4)]
     loss = -sum(x for x in w if x < 0)
     down = [t for t in trades if not t.get("mktUp")]
-    return dict(gross=sum(t.get("gross", 0) for t in trades), downN=len(down), downWon=sum(t["won"] for t in down), trades=len(trades), winRate=len(wins) / len(w) * 100 if w else 0, total=tot, maxDD=dd,
+    return dict(ddPct=ddp * 100, gross=sum(t.get("gross", 0) for t in trades), downN=len(down), downWon=sum(t["won"] for t in down), trades=len(trades), winRate=len(wins) / len(w) * 100 if w else 0, total=tot, maxDD=dd,
                 pf=sum(wins) / loss if loss else None, first=sum(t["won"] for t in trades if t["buy"] < mid),
                 second=sum(t["won"] for t in trades if t["buy"] >= mid),
                 noTop5=tot - sum(sorted(w, reverse=True)[:5]), quarters=quarters, qStart=[x.strftime("%Y-%m-%d") for x in q[:4]],
@@ -351,7 +352,7 @@ def backtest(p, prog=lambda m: None):
              dict(name="코스피 200일선 위일 때만 들고 있기", **run(i200))]
     tdays = max(len(ic) - 1 - k0, 1)
     for v in vs:
-        v["mddPct"] = v["maxDD"] / p["capital"] * 100
+        v["mddPct"] = v["ddPct"]
         v["perDay"] = v["trades"] / tdays
         v["yearPct"] = (max(1 + v["retPct"] / 100, 0) ** (365 / p["days"]) - 1) * 100
     for b in bench:
@@ -444,7 +445,7 @@ def api_csv():
     for b in r.get("bench", []):
         w.writerow([b["name"], round(b["pct"], 1), round(b.get("yearPct", 0), 1), round(-b["mdd"], 1), b["switches"]])
     w.writerow([])
-    w.writerow(["실험", "하루 평균 매매", "1년 평균(복리)%", "비용 빼기 전 손익(원)", "끝 수익률%", "굴리는 돈(원)", "빼둔 돈(원)", "가장 크게 빠진 폭%(시작 돈 기준)", "신호", "자리 없어 못 산 신호", "참고: 돈 한도 없을 때 손익(원)",
+    w.writerow(["실험", "하루 평균 매매", "1년 평균(복리)%", "비용 빼기 전 손익(원)", "끝 수익률%", "굴리는 돈(원)", "빼둔 돈(원)", "가장 크게 빠진 폭%(그때까지 최고 돈 기준)", "신호", "자리 없어 못 산 신호", "참고: 돈 한도 없을 때 손익(원)",
                 "코스피 50일선 아래서 산 매매", "그때 손익(원)", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈", "앞쪽 절반(원)", "뒤쪽 절반(원)",
                 "큰 수익 5번 빼면(원)", "평균 보유(일)", "청산 종류"] + [f"{d}~ 구간(원)" for d in qs] + ["통과"])
     for k, v in enumerate(r["variants"]):
