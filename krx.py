@@ -674,7 +674,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 const $=s=>document.querySelector(s);
 const won=v=>(v>=0?"+":"")+Math.round(v).toLocaleString("ko-KR");const cl=v=>v>=0?"up":"dn";
 $("#chk").onclick=async()=>{$("#chkOut").textContent="확인 중…";try{const ac=new AbortController();setTimeout(()=>ac.abort(),60000);const r=await (await fetch("/api/check",{signal:ac.signal})).json();
-$("#chkOut").innerHTML=(r.ok?"✅ 정상이에요":"❌ 문제가 있어요")+`<br>종목 목록 ${r.stocks||0}개 (${(r.sample||[]).join(", ")})<br>삼성전자 ${r.samsung||"-"}<br>코스피 ${r.kospi||"-"}`+((r.errs||[]).length?`<br>오류: ${r.errs.join(" / ")}`:"")+(r.sec?` · ${r.sec}초`:"");}catch(e){$("#chkOut").textContent="응답이 없어요. 새로고침하고 1분 뒤 다시 눌러주세요.";}};
+$("#chkOut").innerHTML=(r.ok?"✅ 정상이에요":"❌ 문제가 있어요")+`<br>종목 목록 ${r.stocks||0}개 (${(r.sample||[]).join(", ")})<br>삼성전자 ${r.samsung||"-"}<br>코스피 ${r.kospi||"-"}`+((r.errs||[]).length?`<br>${r.errs.map(e=>e.includes("못 받음")?"❌ "+e:"🇺🇸 "+e).join("<br>")}`:"")+(r.sec?` · ${r.sec}초`:"");}catch(e){$("#chkOut").textContent="응답이 없어요. 새로고침하고 1분 뒤 다시 눌러주세요.";}};
 function show(r){if(!r){$("#res").innerHTML="";return;}const vs=r.variants;
 const pc=v=>`<span class="${cl(v)}">${v>=0?"+":""}${v.toFixed(1)}%</span>`;
 const cards=vs.map(v=>{const ys=Object.keys(v.years||{}).sort();
