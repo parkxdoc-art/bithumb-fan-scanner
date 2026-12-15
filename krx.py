@@ -1,3 +1,4 @@
+import os
 """국장(코스피·코스닥) 스윙 백테스트 — 코인 스캐너와 따로 도는 앱
 
 Render 시작 명령: gunicorn -w 1 --threads 4 -b 0.0.0.0:$PORT krx:app
@@ -781,6 +782,21 @@ def nocache(r):
     return r
 
 
+@app.get("/manifest.json")
+def manifest():
+    return jsonify(name="국장 스윙 스캐너", short_name="국장 스윙", start_url="/", scope="/", display="standalone",
+                   background_color="#f7f3f3", theme_color="#a3142a", lang="ko",
+                   icons=[dict(src="/static/krx-icon-192.png", sizes="192x192", type="image/png"),
+                          dict(src="/static/krx-icon-512.png", sizes="512x512", type="image/png"),
+                          dict(src="/static/krx-icon-maskable.png", sizes="512x512", type="image/png", purpose="maskable")])
+
+
+@app.get("/sw.js")
+def sw():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "sw.js"), encoding="utf-8") as f:
+        return Response(f.read(), mimetype="application/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/")
 def home():
     return Response(PAGE, mimetype="text/html")
@@ -914,17 +930,22 @@ def _log(w, name, trades):
 
 
 PAGE = """<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>국장 스윙 스캐너</title><style>
-body{font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;margin:0;background:#f4f6f8;color:#1b1f23}
-header{background:#1f3a5f;color:#fff;padding:14px 16px;font-size:18px;font-weight:700}
-.card{background:#fff;border-radius:14px;margin:12px;padding:14px 16px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
-button,a.btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:#1f3a5f;color:#fff;font-size:16px;font-weight:700;text-align:center;text-decoration:none;margin-top:8px}
-button.sub,a.sub{background:#e8edf3;color:#1f3a5f}
+<title>국장 스윙 스캐너</title>
+<link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#a3142a">
+<link rel="icon" href="/static/krx-icon-192.png"><link rel="apple-touch-icon" href="/static/krx-icon-192.png">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="국장 스윙"><style>
+body{font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;margin:0;background:#f7f3f3;color:#1b1f23}
+header{background:linear-gradient(135deg,#c41e3a,#8c1024);color:#fff;padding:16px;font-size:19px;font-weight:800;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:5;box-shadow:0 2px 8px rgba(140,16,36,.25)}
+header img{width:30px;height:30px;border-radius:8px}
+.card{background:#fff;border-radius:16px;margin:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(140,16,36,.08);border:1px solid #f3e3e5}
+button,a.btn{display:block;width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(135deg,#c41e3a,#a3142a);color:#fff;font-size:16px;font-weight:700;text-align:center;text-decoration:none;margin-top:8px;box-shadow:0 2px 6px rgba(163,20,42,.25)}
+button:disabled{opacity:.55}
+button.sub,a.sub{background:#fdecee;color:#a3142a;box-shadow:none}
 .note{color:#5b6670;font-size:14px;line-height:1.6}
 table{border-collapse:collapse;font-size:13px;width:100%}td,th{padding:6px 4px;border-bottom:1px solid #eef1f4;text-align:right;white-space:nowrap}
 td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d32}.dn{color:#c62828}
 .wrap{overflow-x:auto}
-</style></head><body><header>📈 국장 스윙 스캐너 <small style="font-weight:400;opacity:.8">백테스트</small></header>
+</style></head><body><header><img src="/static/krx-icon-192.png" alt="">국장 스윙 스캐너</header>
 <div class="card"><b>📌 오늘 신호 · 모의매매</b><p class="note">15시쯤 누르면 지금 가격으로 계산해요 (1~2분).</p>
 <button id="lv">오늘 신호 불러오기</button><div id="lvMsg" class="note" style="margin-top:8px"></div></div>
 <div id="lvRes"></div>
@@ -958,6 +979,7 @@ $("#bt").disabled=$("#bt2").disabled=r.state==="running";show(r.result);if(r.sta
 $("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});poll();};
 $("#bt2").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"pump2"})});poll();};
 poll();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
 
 const nf=v=>Math.round(v).toLocaleString("ko-KR");
 let LVR=null,LVK=(()=>{try{return +localStorage.getItem("krxPick")||0}catch(e){return 0}})();
