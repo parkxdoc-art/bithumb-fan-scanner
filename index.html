@@ -162,7 +162,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <section data-p="pumpscan" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>급등주 최종 규칙</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + 24h 거래대금 10억↑인 코인을 찾아요. 후보마다 <b>진입가·손절가·익절가와 신호 이유</b>를 보여주고, 애매한 건 다음 타임에 다시 확인해줘요.</p>
-  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 1년 백테스트(12/16): 101번, 승률 44%, +123만 원, 가장 크게 잃은 구간 -12만 원 (한 번 50만 원)</p>
+  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 1년 백테스트(12/16): 93번, 승률 46%, +139만 원, 가장 크게 잃은 구간 -11만 원 (한 번 50만 원)</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
@@ -616,7 +616,7 @@ function renderPumpScan(res){
     if (pAmb(r)) return {text: `⏳ 아직 애매해요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 다음 타임에 한 번 더 검색해요.`, done: false};
     return {text: `❌ 힘이 빠졌어요 (RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배). 패스해요.`, done: true};
   }
-  const pumpCard = r => { const buy = r.close * (1 + (res.buf ?? 0.5) / 100); return card(r).replace(/<\/div>$/, "") + orderBox(buy, buy * 0.95, buy * (1 + (res.tgt ?? 15) / 100), `${res.bigRsi ? ((r.rsi || 0) >= res.bigRsi ? '💪 <b>금액 100만 원</b> (RSI 70↑ 강한 신호) · ' : '금액 50만 원 · ') : ''}3시간 안에 안 사지면 취소 · 산 뒤 12시간 안에 <b>${num(buy * 1.03)}</b>원(+3%)을 한 번도 못 넘으면 정리 · 비트코인 24시간 -2% 이하로 빠지면 바로 정리(⚠️ 손절 필요) · 3일 지나면 정리`) + whyBox(pumpWhy(r, res)) + "</div>"; };
+  const pumpCard = r => { const buy = r.close * (1 + (res.buf ?? 0.5) / 100); return card(r).replace(/<\/div>$/, "") + orderBox(buy, buy * 0.95, buy * (1 + (res.tgt ?? 15) / 100), `${res.bigRsi ? ((r.rsi || 0) >= res.bigRsi ? '💪 <b>금액 100만 원</b> (RSI 70↑ 강한 신호) · ' : '금액 50만 원 · ') : ''}3시간 안에 안 사지면 취소 · 산 뒤 12시간 안에 <b>${num(buy * 1.03)}</b>원(+3%)을 한 번도 못 넘으면 정리 · 비트코인 24시간 -2% 이하로 빠지면 바로 정리(⚠️ 손절 필요) · 미국 CPI·고용·FOMC 발표 1시간 전엔 정리 · 3일 지나면 정리`) + whyBox(pumpWhy(r, res)) + "</div>"; };
   const coolCard = cooled.length ? `<div class="card note"><b style="color:var(--ink)">⏸ 판 지 24시간 안 돼서 쉬어요</b>${cooled.map(r => `<br>${esc(r.name)} ${esc(r.symbol)} · ${Math.ceil(pumpCool(r.market))}시간 뒤부터 다시 살 수 있어요`).join("")}</div>` : "";
   const ambCard = ambs.length ? `<div class="card" style="border-color:var(--amber)"><b style="color:var(--amber)">⏳ 애매해요 — 다음 타임에 한 번 더 검색</b><p class="note" style="margin:6px 0 0">기준에 살짝 못 미친 코인이에요. 지금은 사지 말고, 다음 정각 뒤에 다시 검색하면 맨 위에 결과를 알려드려요.</p>${ambs.map(r => `<p class="note" style="margin:8px 0 0"><b>${esc(r.name)}</b> ${esc(r.symbol)} · 거래대금 ${(r.volRatio || 0).toFixed(1)}배${(r.volRatio || 0) < 2 ? " (2배 필요)" : " ✅"} · RSI ${(r.rsi || 0).toFixed(0)}${(r.rsi || 0) < 60 ? " (60 필요)" : " ✅"} · 지금가 ${num(r.close)}</p>`).join("")}</div>` : "";
   out.innerHTML = `<div id="pumpHold"></div>` + followCard(fmsgs) + `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
@@ -820,7 +820,7 @@ async function renderPumpHold(){
     else if (t.status === "손절가 오류(매수 안 함)") { head = "✋ 매수 안 하는 신호예요 (손절가 계산 오류)"; color = "var(--amber)"; }
     else {
       const why = {"손절": "손절가 -5% 닿음", "익절": "익절가 +15% 닿음 🎉", "힘없어 정리": "12시간 안에 +3%를 한 번도 못 넘음", "3일 정리": "산 지 3일 지남",
-                   "손절필요(비트코인 급락)": "비트코인 24시간 −2% 아래로 빠짐"}[t.status] || t.status;
+                   "손절필요(비트코인 급락)": "비트코인 24시간 −2% 아래로 빠짐", "지표 발표 전 정리": "미국 큰 지표 발표 1시간 전이라 정리"}[t.status] || t.status;
       head = `🔴 지금 정리하세요 — ${why}`; color = "var(--red, #c62828)";
     }
     const rows = [["매수가", t.fill ? num(t.fill) + "원" : "-"], ["지금가", t.last ? num(t.last) + "원" : "-"]];
@@ -865,7 +865,7 @@ function pumpWhy(r, res){
              `아직 많이 안 오름 — 24시간 ${pct(r.chg24, 1)}, 7일 ${pct(r.chg7d, 1)}, 일봉 EMA20보다 ${pct(r.dGap, 1)} (경고 없음)`];
   if (r.trend != null && r.trend >= 1) l.push(`1시간 EMA20이 EMA50보다 ${r.trend.toFixed(1)}% 위 — 정배열 상승 흐름`);
   if (res.btc24 != null) l.push(`비트코인 24시간 ${pct(res.btc24, 1)} — ${res.btc24 > -2 ? "시장이 크게 빠지지 않음" : "시장 약세"}`);
-  l.push("1년 백테스트(12/16): 101번, 승률 약 44%, +123만 원 (한 번 50만 원)");
+  l.push("1년 백테스트(12/16): 93번, 승률 약 46%, +139만 원 (한 번 50만 원)");
   return l;
 }
 // 단타: 신호봉 고가 돌파 여부로 상태 판단

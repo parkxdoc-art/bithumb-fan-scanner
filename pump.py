@@ -338,6 +338,9 @@ def live(body=None, progress=lambda d, t, m: None):
         if f["24h등락%"] >= 10:
             warn.append("24시간 +10%↑ 추격 주의")
         # 빗썸 12/16 백테: 최근 6시간 거래량이 하루 평균의 0.8배 미만이면 안 삼 → 승률 38.8→43.6%, 수익↑, 최대 손실 구간↓
+        mk = None if dt.scanner.UPBIT else macro.near(cs[i]["ts"] + timedelta(hours=1))
+        if mk:
+            warn.append(f"{macro.label(*mk)} 발표 전후 (24시간 전~6시간 후는 안 삼)")
         if not dt.scanner.UPBIT and f.get("거래량추세(6h/하루평균)") is not None and f["거래량추세(6h/하루평균)"] < 0.8:
             warn.append(f"최근 6시간 거래량 줄어드는 중 ({f['거래량추세(6h/하루평균)']:.1f}배, 0.8배 필요)")
         if dt.scanner.UPBIT and f.get("볼린저폭%") is not None and f["볼린저폭%"] >= UPBIT_BBW_MAX:
@@ -455,26 +458,13 @@ if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
 
-# ── 미국 지표 발표 (한국 시간). CPI·고용(8:30 ET) = 한국 22:30(서머타임 21:30), FOMC(14:00 ET) = 다음 날 04:00(서머타임 03:00) ──
-def _macro():
-    def dst(d):   # 2025-11-02 ~ 2026-03-08 겨울, 2026-03-08 ~ 2026-11-01 서머타임
-        return datetime(2026, 3, 8) <= d < datetime(2026, 11, 1)
-    ev = []
-    for k, ds in (("CPI", "2025-12-18 2026-01-13 2026-02-13 2026-03-11 2026-04-10 2026-05-12 2026-06-10 2026-07-14 2026-08-12 2026-09-11 2026-10-14 2026-11-10 2026-12-10"),
-                  ("고용", "2025-12-16 2026-01-09 2026-02-11 2026-03-06 2026-04-03 2026-05-08 2026-06-05 2026-07-02 2026-08-07 2026-09-04 2026-10-02 2026-11-06 2026-12-04")):
-        for d in ds.split():
-            t = datetime.strptime(d, "%Y-%m-%d")
-            ev.append((k, t + timedelta(hours=21 if dst(t) else 22, minutes=30)))
-    for d in "2026-01-28 2026-03-18 2026-04-29 2026-06-17 2026-07-29 2026-09-16 2026-10-28 2026-12-09".split():
-        t = datetime.strptime(d, "%Y-%m-%d")
-        ev.append(("FOMC", t + timedelta(days=1, hours=3 if dst(t) else 4)))
-    return sorted(ev, key=lambda x: x[1])
-MACRO = _macro()
+import macro
+MACRO = macro.EVENTS
 
 
 def _near_macro(t, kinds, pre, post):
     """t(한국 시간)가 발표 pre시간 전 ~ post시간 후 사이인지"""
-    return any(k in kinds and e - timedelta(hours=pre) <= t <= e + timedelta(hours=post) for k, e in MACRO)
+    return macro.near(t, kinds, pre, post) is not None
 
 
 # 손절 원인 찾기용 추가 특징 (신호봉 모양)
