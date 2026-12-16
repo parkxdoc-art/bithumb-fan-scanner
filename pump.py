@@ -403,6 +403,9 @@ BT_VARIANTS = [
     ("손절필요 B: 최종 규칙(12~15시 뺌) + 매수가 -3% 아래 마감 & 거래량 줄면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "B"}),
     ("손절필요 C: 최종 규칙(12~15시 뺌) + 비트코인 24시간 -2% 이하로 빠지면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
     ("손절필요 D: 최종 규칙(12~15시 뺌) + 산 뒤 6시간 동안 매수가 위로 못 가면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "D"}),
+    ("다시 사기 비교: 손절필요 C + 판 뒤 바로 다시 살 수 있음 (쉬는 시간 0)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "cd": 0}),
+    ("다시 사기 비교: 손절필요 C + 판 뒤 12시간 쉬기", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "cd": 12}),
+    ("다시 사기 비교: 손절필요 C + 판 뒤 48시간 쉬기", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "cd": 48}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -419,6 +422,9 @@ UPBIT_VARIANTS = [
     ("승률 올리기: 익절 +10%", "core_btc24", 5, 10, 0, 72, 12, 3, True, dict(_UF)),
     ("승률 올리기: 익절 +12%", "core_btc24", 5, 12, 0, 72, 12, 3, True, dict(_UF)),
     ("승률 올리기: +5% 본절 + 익절 +12%", "core_btc24", 5, 12, 0, 72, 12, 3, True, dict(_UF, be=5)),
+    ("다시 사기 비교: 업비트 최종 + 판 뒤 바로 다시 살 수 있음 (쉬는 시간 0)", *_U, dict(_UF, cd=0)),
+    ("다시 사기 비교: 업비트 최종 + 판 뒤 12시간 쉬기", *_U, dict(_UF, cd=12)),
+    ("다시 사기 비교: 업비트 최종 + 판 뒤 48시간 쉬기", *_U, dict(_UF, cd=48)),
     ("참고: RSI 70↑ 강한 신호는 100만 원 (금액만 키운 것)", *_U, dict(_UF, bigRsi=70)),
 ]
 if dt.scanner.UPBIT:
@@ -639,7 +645,7 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                                amount=amt, slots=round(amt / p["invest"]), volRatio=f["vr"], rsi=rs[i],
                                late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100,
                                feat=f.get("feat")))
-            free_at = j + p["cooldown"]
+            free_at = j + opt.get("cd", p["cooldown"])
         out[vi] = (trades, misses)
     return out
 
