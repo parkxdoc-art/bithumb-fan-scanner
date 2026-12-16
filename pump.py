@@ -420,6 +420,10 @@ BT_VARIANTS = [
     ("승률↑ 4+3: 거래량 0.8배↑ + 3시간 +6% 이상은 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "fmax": {"3시간 등락%": 6}}),
     ("승률↑ 4(1.0배): 최근 6시간 거래량이 하루 평균의 1.0배↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 1.0}}),
     ("승률↑ 4(0.6배): 최근 6시간 거래량이 하루 평균의 0.6배↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.6}}),
+    ("밤 정리 비교 기준: 승률↑ 4 (지금 빗썸 규칙)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}}),
+    ("밤 정리 A: 지금 규칙 + 밤 12시에 들고 있으면 무조건 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "night": "all"}),
+    ("밤 정리 B: 지금 규칙 + 밤 12시에 손실 중이면 정리 (수익 중이면 들고 감)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "night": "loss"}),
+    ("밤 정리 C: 지금 규칙 + 밤 12시에 +3% 미만이면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "night": "lt3"}),
     ("승률↑ 본절: 손절필요 C + +5% 오르면 손절가를 매수가로", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "be": 5}),
     ("승률↑ 익절 +10%: 손절필요 C에서 익절만 +10%로", "core_btc24", 5, 10, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
@@ -646,6 +650,12 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                     if hit:
                         ex, why = b["c"] * (1 - slip), "손절필요(" + ex_k + ")"
                         break
+                # 밤 12시 정리: 23시봉이 마감되는 0시에 들고 있으면 정리 (all=무조건, loss=손실 중일 때만, lt3=+3% 미만일 때만)
+                nm = opt.get("night")
+                if nm and (b["ts"] + timedelta(hours=1)).hour == 0 and \
+                   (nm == "all" or (nm == "loss" and b["c"] < entry) or (nm == "lt3" and b["c"] < entry * 1.03)):
+                    ex, why = b["c"] * (1 - slip), "밤12시정리"
+                    break
             if why is None:
                 j = last
                 ex, why = cs[j]["c"] * (1 - slip), "시간청산"
