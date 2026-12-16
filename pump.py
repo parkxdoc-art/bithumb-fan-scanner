@@ -337,6 +337,9 @@ def live(body=None, progress=lambda d, t, m: None):
             warn.append("일봉 과열")
         if f["24h등락%"] >= 10:
             warn.append("24시간 +10%↑ 추격 주의")
+        # 빗썸 12/16 백테: 최근 6시간 거래량이 하루 평균의 0.8배 미만이면 안 삼 → 승률 38.8→43.6%, 수익↑, 최대 손실 구간↓
+        if not dt.scanner.UPBIT and f.get("거래량추세(6h/하루평균)") is not None and f["거래량추세(6h/하루평균)"] < 0.8:
+            warn.append(f"최근 6시간 거래량 줄어드는 중 ({f['거래량추세(6h/하루평균)']:.1f}배, 0.8배 필요)")
         if dt.scanner.UPBIT and f.get("볼린저폭%") is not None and f["볼린저폭%"] >= UPBIT_BBW_MAX:
             warn.append(f"볼린저폭 {f['볼린저폭%']:.0f}% (12↑ 너무 출렁임)")
         return dict(market=m, symbol=m[4:], name=names.get(m, m), time=cs[i]["t"], close=cl[i],
@@ -413,6 +416,10 @@ BT_VARIANTS = [
     ("승률↑ 4: 손절필요 C + 최근 6시간 거래량이 하루 평균의 0.8배↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}}),
     ("승률↑ 1+2: 비트코인 EMA20 위 + 거래대금 20억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 2e9, "skipH": (12, 15), "exit": "C", "fmin": {"비트코인1시간EMA거리%": 0}}),
     ("승률↑ 1+2+3: 위 + 3시간 +6% 이상은 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 2e9, "skipH": (12, 15), "exit": "C", "fmin": {"비트코인1시간EMA거리%": 0}, "fmax": {"3시간 등락%": 6}}),
+    ("승률↑ 4+2: 거래량 0.8배↑ + 거래대금 20억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 2e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}}),
+    ("승률↑ 4+3: 거래량 0.8배↑ + 3시간 +6% 이상은 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "fmax": {"3시간 등락%": 6}}),
+    ("승률↑ 4(1.0배): 최근 6시간 거래량이 하루 평균의 1.0배↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 1.0}}),
+    ("승률↑ 4(0.6배): 최근 6시간 거래량이 하루 평균의 0.6배↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.6}}),
     ("승률↑ 본절: 손절필요 C + +5% 오르면 손절가를 매수가로", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "be": 5}),
     ("승률↑ 익절 +10%: 손절필요 C에서 익절만 +10%로", "core_btc24", 5, 10, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),

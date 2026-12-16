@@ -162,7 +162,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <section data-p="pumpscan" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>급등주 최종 규칙</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + 24h 거래대금 10억↑인 코인을 찾아요. 후보마다 <b>진입가·손절가·익절가와 신호 이유</b>를 보여주고, 애매한 건 다음 타임에 다시 확인해줘요.</p>
-  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 1년 백테스트(12/16 다시 돌림): 131번, 승률 39%, +119만 원, 가장 크게 잃은 구간 -15만 원 (한 번 50만 원)</p>
+  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 1년 백테스트(12/16): 101번, 승률 44%, +123만 원, 가장 크게 잃은 구간 -12만 원 (한 번 50만 원)</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
@@ -865,7 +865,7 @@ function pumpWhy(r, res){
              `아직 많이 안 오름 — 24시간 ${pct(r.chg24, 1)}, 7일 ${pct(r.chg7d, 1)}, 일봉 EMA20보다 ${pct(r.dGap, 1)} (경고 없음)`];
   if (r.trend != null && r.trend >= 1) l.push(`1시간 EMA20이 EMA50보다 ${r.trend.toFixed(1)}% 위 — 정배열 상승 흐름`);
   if (res.btc24 != null) l.push(`비트코인 24시간 ${pct(res.btc24, 1)} — ${res.btc24 > -2 ? "시장이 크게 빠지지 않음" : "시장 약세"}`);
-  l.push("1년 백테스트(12/16): 131번, 승률 약 39%, +119만 원 (한 번 50만 원)");
+  l.push("1년 백테스트(12/16): 101번, 승률 약 44%, +123만 원 (한 번 50만 원)");
   return l;
 }
 // 단타: 신호봉 고가 돌파 여부로 상태 판단
