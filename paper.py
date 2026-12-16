@@ -72,7 +72,7 @@ def _pump(tr, cs, i, btc24=lambda ts: None):
         if j > k and awake and bc is not None and bc <= -2:
             return _result(tr, entry, b["c"] * (1 - SLIP), "손절필요(비트코인 급락)", k, j, cs, amount)
         # 빗썸: 미국 큰 지표(CPI·고용·FOMC) 발표 1시간 전에 들고 있으면 정리 (12/16 백테스트 지표 C 채택)
-        if not dt.scanner.UPBIT and macro.close_bar(b["ts"] + timedelta(hours=1)):
+        if macro.close_bar(b["ts"] + timedelta(hours=1)):
             return _result(tr, entry, b["c"] * (1 - SLIP), "지표 발표 전 정리", k, j, cs, amount)
     if k + max_h <= len(cs) - 1:
         return _result(tr, entry, cs[k + max_h]["c"] * (1 - SLIP), "3일 정리", k, k + max_h, cs, amount)
@@ -80,7 +80,7 @@ def _pump(tr, cs, i, btc24=lambda ts: None):
     note = f"{held}시간째 · 익절 {tgt:.6g} · 손절 {stop:.6g}"
     if held < chk_h:
         note += f" · {chk_h - held}시간 안에 {entry * (1 + chk_p / 100):.6g} 못 넘으면 정리"
-    if not dt.scanner.UPBIT:
+    if True:
         nx = next(((k2, e) for k2, e in macro.EVENTS if cs[-1]["ts"] + timedelta(hours=1) < e <= cs[-1]["ts"] + timedelta(hours=25)), None)
         if nx:
             note += f" · ⚠️ {macro.label(*nx)} 발표 → {nx[1] - timedelta(hours=1):%H}시쯤 정리 예정"

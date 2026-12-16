@@ -338,7 +338,7 @@ def live(body=None, progress=lambda d, t, m: None):
         if f["24h등락%"] >= 10:
             warn.append("24시간 +10%↑ 추격 주의")
         # 빗썸 12/16 백테: 최근 6시간 거래량이 하루 평균의 0.8배 미만이면 안 삼 → 승률 38.8→43.6%, 수익↑, 최대 손실 구간↓
-        mk = None if dt.scanner.UPBIT else macro.near(cs[i]["ts"] + timedelta(hours=1))
+        mk = macro.near(cs[i]["ts"] + timedelta(hours=1))   # 빗썸·업비트 둘 다 (업비트 12/16: 최대 손실 구간 -41만→-30만)
         if mk:
             warn.append(f"{macro.label(*mk)} 발표 전후 (24시간 전~6시간 후는 안 삼)")
         if not dt.scanner.UPBIT and f.get("거래량추세(6h/하루평균)") is not None and f["거래량추세(6h/하루평균)"] < 0.8:
@@ -462,6 +462,7 @@ UPBIT_VARIANTS = [
     ("빗썸 따라: 업비트 최종 + 거래량 0.8배↑ + 지표 C", *_U, dict(_UF, fmin={"거래량추세(6h/하루평균)": 0.8}, macro=_MC)),
     ("빗썸 따라: 업비트 최종 + 거래량 1.0배↑ + 지표 C", *_U, dict(_UF, fmin={"거래량추세(6h/하루평균)": 1.0}, macro=_MC)),
     ("빗썸 규칙 그대로: 지정가 종가 +0.5% · 볼린저폭 제한 없음 + 거래량 0.8배↑ + 지표 C", *_U, dict(_UC, fmin={"거래량추세(6h/하루평균)": 0.8}, macro=_MC)),
+    ("확인: 업비트 실전(RSI 70↑ 100만) + 지표 C", *_U, dict(_UF, bigRsi=70, macro=_MC)),
     ("밤 정리 B 비교: 업비트 최종 + 거래량 0.8배↑ + 지표 C + 밤 12시에 손실 중이면 정리", *_U, dict(_UF, fmin={"거래량추세(6h/하루평균)": 0.8}, macro=_MC, night="loss")),
 ]
 if dt.scanner.UPBIT:
