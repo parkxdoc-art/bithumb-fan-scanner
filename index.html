@@ -162,7 +162,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <section data-p="pumpscan" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>급등주 최종 규칙</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + 24h 거래대금 10억↑인 코인을 찾아요. 후보마다 <b>진입가·손절가·익절가와 신호 이유</b>를 보여주고, 애매한 건 다음 타임에 다시 확인해줘요.</p>
-  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 1년 백테스트(12/16): 93번, 승률 46%, +139만 원, 가장 크게 잃은 구간 -11만 원 (한 번 50만 원)</p>
+  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 1년 백테스트(12/16, 150만×2): 81번, 승률 42%, +286만 원, 가장 크게 잃은 구간 -32만 원</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
@@ -865,7 +865,7 @@ function pumpWhy(r, res){
              `아직 많이 안 오름 — 24시간 ${pct(r.chg24, 1)}, 7일 ${pct(r.chg7d, 1)}, 일봉 EMA20보다 ${pct(r.dGap, 1)} (경고 없음)`];
   if (r.trend != null && r.trend >= 1) l.push(`1시간 EMA20이 EMA50보다 ${r.trend.toFixed(1)}% 위 — 정배열 상승 흐름`);
   if (res.btc24 != null) l.push(`비트코인 24시간 ${pct(res.btc24, 1)} — ${res.btc24 > -2 ? "시장이 크게 빠지지 않음" : "시장 약세"}`);
-  l.push("1년 백테스트(12/16): 93번, 승률 약 46%, +139만 원 (한 번 50만 원)");
+  l.push("1년 백테스트(12/16): 81번, 승률 약 42%, +286만 원 (150만 원 × 2칸)");
   return l;
 }
 // 단타: 신호봉 고가 돌파 여부로 상태 판단
@@ -895,6 +895,8 @@ const SACCS = [
   {key: "swA", name: "스윙 기본형", desc: "한 번 50만 · 최고가 -15% 또는 20일째 정리 · 복리", base: 500000, big: 500000, be: 0},
   {key: "swB", name: "⭐ 스윙 승률형", desc: "한 번 50만 · 기본형 + 산 뒤 +8% 가면 손절선을 산 가격으로 · 복리", base: 500000, big: 500000, be: 8}];
 const ALLACC = ACCS.concat(SACCS);
+// 빗썸 급등주: 한 번 150만 원 · 동시에 2개까지 (12/16 백테스트: 50만×6 +139만 / 150만×2 +286만, 최대 손실 구간 -32만). 업비트는 0 = 계좌 기본 금액
+const PUMP_AMT = 1500000, PUMP_MAX = 2;
 const PC = "paper_cfg2";
 const pKey = acc => "paper_acc_" + acc;
 const pLoad = acc => {
@@ -928,12 +930,13 @@ function pAdd(items, accs = ACCS){
       const bank = bankOf(a.key, cfg), scale = bank / capOf(a.key, cfg);
       if (a.be != null) it.be = a.be;
       const open = all.filter(x => OPEN.includes(x.status));
-      const want = (src.good ? a.big : a.base) * scale;
+      const want = (src.kind === "pump" && PUMP_AMT ? PUMP_AMT : (src.good ? a.big : a.base)) * scale;
       const free = bank - open.reduce((s, x) => s + (x.amount || 0), 0);
       it.amount = Math.round(Math.min(want, free));
       it.added = new Date().toISOString();
       if (open.some(x => x.market === it.market)) it.status = "건너뜀(같은 코인 보유)";
       else if (it.kind === "pump" && pumpCool(it.market, a.key) > 0) it.status = "건너뜀(판 지 24시간 안 됨)";
+      else if (it.kind === "pump" && PUMP_AMT && open.filter(x => x.kind === "pump").length >= PUMP_MAX) it.status = `건너뜀(급등주 ${PUMP_MAX}칸 다 참)`;
       else if (it.amount < 50000) it.status = "건너뜀(남은 돈 없음)";
       else { it.status = "새로 추가"; if (it.amount < want - 1) it.partial = true; }
       all.push(it);
@@ -1146,7 +1149,7 @@ $("#calAdd").addEventListener("click", () => {
   $("#calInW").value = ""; $("#calInM").value = ""; calSel = d; calYM = [Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1]; renderCal();
 });
 if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js"); } catch(e) {} }
-window.paperDebug = {paperAuto, pLoad, renderDay, renderPumpScan, renderSwing, renderHold, setTab};
+window.paperDebug = {paperAuto, pAdd, pLoad, renderDay, renderPumpScan, renderSwing, renderHold, setTab};
 setTimeout(() => { dayGate(); pumpGate(); }, 0);
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}

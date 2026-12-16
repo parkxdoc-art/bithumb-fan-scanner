@@ -373,7 +373,7 @@ def live(body=None, progress=lambda d, t, m: None):
 # ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
 BT_DEFAULTS = dict(
     days=365, topN=60, minValue=1e9,
-    invest=500000, capital=3000000,
+    invest=500000 if dt.scanner.UPBIT else 1500000, capital=3000000,   # 빗썸 급등주: 150만 × 2칸 (12/16 금액 비교)
     feePct=0.04, slipPct=0.05,
     limitBuffer=0.5,   # 지정가 = 신호봉 종가 × (1 + 이 %)
     limitWait=3,       # 몇 시간 안에 안 채워지면 취소
