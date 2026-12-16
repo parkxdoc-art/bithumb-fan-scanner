@@ -7,7 +7,7 @@
   구간별 급등 확률 ÷ 평균 급등 확률 = '배수'(lift)를 계산
 - 1~6월(앞쪽)과 7~12월(뒤쪽)로 나눠서 양쪽 다 배수가 높은 구간만 믿음
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -421,6 +421,10 @@ BT_VARIANTS = [
     ("승률↑ 4(1.0배): 최근 6시간 거래량이 하루 평균의 1.0배↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 1.0}}),
     ("승률↑ 4(0.6배): 최근 6시간 거래량이 하루 평균의 0.6배↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.6}}),
     ("밤 정리 비교 기준: 승률↑ 4 (지금 빗썸 규칙)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}}),
+    ("지표 A: 지금 규칙 + CPI·고용·FOMC 발표 6시간 전~2시간 후 새로 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 6, "post": 2}}),
+    ("지표 B: A + 발표 1시간 전에 들고 있는 것도 정리 (무포지션)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 6, "post": 2, "close": True}}),
+    ("지표 C: B를 넓게 — 발표 24시간 전~6시간 후 안 삼 + 1시간 전 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}}),
+    ("지표 D: B를 CPI·FOMC만 (고용 발표는 그냥 둠)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "macro": {"kinds": ("CPI", "FOMC"), "pre": 6, "post": 2, "close": True}}),
     ("밤 정리 A: 지금 규칙 + 밤 12시에 들고 있으면 무조건 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "night": "all"}),
     ("밤 정리 B: 지금 규칙 + 밤 12시에 손실 중이면 정리 (수익 중이면 들고 감)", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "night": "loss"}),
     ("밤 정리 C: 지금 규칙 + 밤 12시에 +3% 미만이면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "night": "lt3"}),
@@ -449,6 +453,28 @@ UPBIT_VARIANTS = [
 ]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
+
+
+# ── 미국 지표 발표 (한국 시간). CPI·고용(8:30 ET) = 한국 22:30(서머타임 21:30), FOMC(14:00 ET) = 다음 날 04:00(서머타임 03:00) ──
+def _macro():
+    def dst(d):   # 2025-11-02 ~ 2026-03-08 겨울, 2026-03-08 ~ 2026-11-01 서머타임
+        return datetime(2026, 3, 8) <= d < datetime(2026, 11, 1)
+    ev = []
+    for k, ds in (("CPI", "2025-12-18 2026-01-13 2026-02-13 2026-03-11 2026-04-10 2026-05-12 2026-06-10 2026-07-14 2026-08-12 2026-09-11 2026-10-14 2026-11-10 2026-12-10"),
+                  ("고용", "2025-12-16 2026-01-09 2026-02-11 2026-03-06 2026-04-03 2026-05-08 2026-06-05 2026-07-02 2026-08-07 2026-09-04 2026-10-02 2026-11-06 2026-12-04")):
+        for d in ds.split():
+            t = datetime.strptime(d, "%Y-%m-%d")
+            ev.append((k, t + timedelta(hours=21 if dst(t) else 22, minutes=30)))
+    for d in "2026-01-28 2026-03-18 2026-04-29 2026-06-17 2026-07-29 2026-09-16 2026-10-28 2026-12-09".split():
+        t = datetime.strptime(d, "%Y-%m-%d")
+        ev.append(("FOMC", t + timedelta(days=1, hours=3 if dst(t) else 4)))
+    return sorted(ev, key=lambda x: x[1])
+MACRO = _macro()
+
+
+def _near_macro(t, kinds, pre, post):
+    """t(한국 시간)가 발표 pre시간 전 ~ post시간 후 사이인지"""
+    return any(k in kinds and e - timedelta(hours=pre) <= t <= e + timedelta(hours=post) for k, e in MACRO)
 
 
 # 손절 원인 찾기용 추가 특징 (신호봉 모양)
@@ -595,6 +621,9 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 continue
             if opt.get("vrMax") and f["vr"] >= opt["vrMax"]:
                 continue
+            mo = opt.get("macro")
+            if mo and _near_macro(cs[i]["ts"] + timedelta(hours=1), mo["kinds"], mo["pre"], mo["post"]):
+                continue
             if any(ft.get(k) is None or ft[k] < v for k, v in opt.get("fmin", {}).items()):
                 continue
             if any(ft.get(k) is not None and ft[k] >= v for k, v in opt.get("fmax", {}).items()):
@@ -649,6 +678,12 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                         hit = j - k + 1 >= 6 and peak < entry * 1.005
                     if hit:
                         ex, why = b["c"] * (1 - slip), "손절필요(" + ex_k + ")"
+                        break
+                # 지표 발표 1시간 전에 들고 있으면 정리
+                if mo and mo.get("close"):
+                    te = b["ts"] + timedelta(hours=1)
+                    if any(k in mo["kinds"] and e - timedelta(hours=1, minutes=30) < te <= e - timedelta(minutes=30) for k, e in MACRO):
+                        ex, why = b["c"] * (1 - slip), "지표전정리"
                         break
                 # 밤 12시 정리: 23시봉이 마감되는 0시에 들고 있으면 정리 (all=무조건, loss=손실 중일 때만, lt3=+3% 미만일 때만)
                 nm = opt.get("night")
