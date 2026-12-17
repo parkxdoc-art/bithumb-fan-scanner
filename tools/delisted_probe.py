@@ -12,6 +12,8 @@ try:
                                  "fromDate": "2019-01-01", "toDate": "2026-12-17", "searchType": "", "marketType": ""},
                       headers=H, timeout=30)
     print("KIND", r.status_code, len(r.text))
+    i = r.text.find("<tbody")
+    print("HTML샘플", re.sub(r"\s+", " ", r.text[i:i + 1500]))
     # 행: 회사명, 종목코드, 폐지일, 사유
     for m in re.finditer(r"<tr>(.*?)</tr>", r.text, re.S):
         tds = [re.sub(r"<.*?>", "", x).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", m.group(1), re.S)]
