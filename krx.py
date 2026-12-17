@@ -90,18 +90,41 @@ def _us_naver(sym, t):
     return out, st
 
 
+US_CACHE = {}
+
+
+def _us_stooq(sym, t):
+    """stooq 일봉 CSV (Date,Open,High,Low,Close,Volume)"""
+    code = {"^IXIC": "^ndq", "^VIX": "^vix"}.get(sym, sym)
+    r = S.get(f"https://stooq.com/q/d/l/?s={code}&i=d", timeout=t, headers={"User-Agent": "Mozilla/5.0"})
+    out = {}
+    for line in r.text.splitlines()[1:]:
+        p = line.split(",")
+        if len(p) >= 5:
+            try:
+                out[datetime.strptime(p[0], "%Y-%m-%d").date()] = float(p[4])
+            except ValueError:
+                pass
+    return out, r.status_code
+
+
 def fetch_us(sym, t=10, hosts=None):
-    """미국 지수 일봉 {미국 날짜: 종가}. 네이버 해외지수 → 연준 통계(FRED) → 야후. 실패 이유는 US_ERR에 남김"""
+    """미국 지수 일봉 {미국 날짜: 종가}. 네이버 해외지수 → 연준 통계(FRED) → 야후 → stooq. 실패하면 6시간 안에 받아 둔 값을 씀"""
     errs = []
-    for nm, fn in (("네이버", _us_naver), ("FRED", _us_fred), ("야후", _us_yahoo)):
+    c = US_CACHE.get(sym)
+    for nm, fn in (("네이버", _us_naver), ("FRED", _us_fred), ("야후", _us_yahoo), ("stooq", _us_stooq)):
         try:
             out, st = fn(sym, t)
             if len(out) >= 500:
                 US_ERR[sym] = f"{nm}에서 받음"
+                US_CACHE[sym] = (time.time(), out)
                 return out
             errs.append(f"{nm} {st} {len(out)}일")
         except Exception as e:
             errs.append(f"{nm} {type(e).__name__}")
+    if c and time.time() - c[0] < 6 * 3600:
+        US_ERR[sym] = "지금은 못 받아서 " + ", ".join(errs) + f" · {int((time.time() - c[0]) / 60)}분 전에 받은 값 사용"
+        return c[1]
     US_ERR[sym] = ", ".join(errs)
     return {}
 
