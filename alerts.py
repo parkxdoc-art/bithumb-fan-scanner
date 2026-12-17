@@ -157,7 +157,8 @@ def pump_alerts(st, now):
         buf = res.get("buf", 0.5)
         buy = r["close"] * (1 + buf / 100)
         msgs.append(
-            f"🚀 <b>급등주 후보 · {coin(r)}</b> ({r['symbol']})\n"
+            f"🚀 <b>급등주 후보 · {coin(r)}</b> ({r['symbol']})"
+            + (f" · {r['recent']['hours']}시간 전 신호" if r.get("recent") else "") + "\n"
             f"· 진입가 <b>{n(buy)}</b>원 이하 (지정가 = 종가 {buf:+g}%, 3시간 유지)\n"
             + (f"· 금액 <b>{'100만 원 (RSI 70↑ 강한 신호)' if (r.get('rsi') or 0) >= res['bigRsi'] else '50만 원'}</b>\n" if res.get("bigRsi") else "")
             + f"· 손절가 {n(buy * 0.95)}원 (-5%) · 익절가 {n(buy * (1 + res.get("tgt", 15) / 100))}원 (+{res.get("tgt", 15)}%)\n"

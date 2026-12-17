@@ -325,27 +325,47 @@ def live(body=None, progress=lambda d, t, m: None):
         va = sma(vo, 20)
         rs = dt.rsi_series(cl, 14)
         i = len(cs) - 1                       # 마감된 마지막 1시간봉
-        f = features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at)
-        if not f:
+
+        def sig(k):
+            f = features(cs, k, cl, vo, e20, e50, e480, va, rs, btc_at)
+            if not f:
+                return None
+            hits = [name for name, fn in LIVE_RULES if fn(f)]
+            core = "거래대금 2배↑" in hits and "RSI 60↑" in hits
+            warn = []
+            if f["7일등락%"] is not None and f["7일등락%"] >= 30:
+                warn.append("7일 +30%↑ 이미 많이 오름")
+            if f["일봉EMA20거리%"] is not None and f["일봉EMA20거리%"] >= 15:
+                warn.append("일봉 과열")
+            if f["24h등락%"] >= 10:
+                warn.append("24시간 +10%↑ 추격 주의")
+            mk = macro.near(cs[k]["ts"] + timedelta(hours=1))   # 빗썸·업비트 둘 다 (업비트 12/16: 최대 손실 구간 -41만→-30만)
+            if mk:
+                warn.append(f"{macro.label(*mk)} 발표 전후 (24시간 전~6시간 후는 안 삼)")
+            # 빗썸 12/16 백테: 최근 6시간 거래량이 하루 평균의 0.8배 미만이면 안 삼 → 승률 38.8→43.6%, 수익↑, 최대 손실 구간↓
+            if not dt.scanner.UPBIT and f.get("거래량추세(6h/하루평균)") is not None and f["거래량추세(6h/하루평균)"] < 0.8:
+                warn.append(f"최근 6시간 거래량 줄어드는 중 ({f['거래량추세(6h/하루평균)']:.1f}배, 0.8배 필요)")
+            if dt.scanner.UPBIT and f.get("볼린저폭%") is not None and f["볼린저폭%"] >= UPBIT_BBW_MAX:
+                warn.append(f"볼린저폭 {f['볼린저폭%']:.0f}% (12↑ 너무 출렁임)")
+            return f, hits, core, warn
+
+        got = sig(i)
+        if not got:
             return None
-        hits = [name for name, fn in LIVE_RULES if fn(f)]
-        core = "거래대금 2배↑" in hits and "RSI 60↑" in hits
-        warn = []
-        if f["7일등락%"] is not None and f["7일등락%"] >= 30:
-            warn.append("7일 +30%↑ 이미 많이 오름")
-        if f["일봉EMA20거리%"] is not None and f["일봉EMA20거리%"] >= 15:
-            warn.append("일봉 과열")
-        if f["24h등락%"] >= 10:
-            warn.append("24시간 +10%↑ 추격 주의")
-        # 빗썸 12/16 백테: 최근 6시간 거래량이 하루 평균의 0.8배 미만이면 안 삼 → 승률 38.8→43.6%, 수익↑, 최대 손실 구간↓
-        mk = macro.near(cs[i]["ts"] + timedelta(hours=1))   # 빗썸·업비트 둘 다 (업비트 12/16: 최대 손실 구간 -41만→-30만)
-        if mk:
-            warn.append(f"{macro.label(*mk)} 발표 전후 (24시간 전~6시간 후는 안 삼)")
-        if not dt.scanner.UPBIT and f.get("거래량추세(6h/하루평균)") is not None and f["거래량추세(6h/하루평균)"] < 0.8:
-            warn.append(f"최근 6시간 거래량 줄어드는 중 ({f['거래량추세(6h/하루평균)']:.1f}배, 0.8배 필요)")
-        if dt.scanner.UPBIT and f.get("볼린저폭%") is not None and f["볼린저폭%"] >= UPBIT_BBW_MAX:
-            warn.append(f"볼린저폭 {f['볼린저폭%']:.0f}% (12↑ 너무 출렁임)")
-        return dict(market=m, symbol=m[4:], name=names.get(m, m), time=cs[i]["t"], close=cl[i],
+        k, (f, hits, core, warn) = i, got
+        recent = None
+        if not (core and not warn):
+            # 지정가는 3시간 유지 → 1~2시간 전 봉에서 신호가 났으면 그 신호가 아직 살아 있음 (텔레그램 알림과 화면을 맞춤)
+            for back in (1, 2):
+                j = i - back
+                g = sig(j) if j > 200 else None
+                if g and g[2] and not g[3]:
+                    lim = cl[j] * (1 + LIVE_BUF / 100)
+                    k, (f, hits, core, warn) = j, g
+                    recent = dict(hours=back, now=cl[i], left=3 - back,
+                                  filled=min(cs[q]["l"] for q in range(j + 1, i + 1)) <= lim)
+                    break
+        return dict(market=m, symbol=m[4:], name=names.get(m, m), time=cs[k]["t"], close=cl[k], recent=recent,
                     score=len(hits), core=core, hits=hits, warn=warn,
                     volRatio=f["24h거래대금/7일평균"], rsi=f["RSI"], trend=f["EMA20-50거리%"],
                     chg24=f["24h등락%"], chg7d=f["7일등락%"], dGap=f["일봉EMA20거리%"],
