@@ -1169,7 +1169,9 @@ let h=`<div class="card"><div style="display:flex;gap:8px">${r.strategies.map((x
 h+=`<div class="card">`;
 const ic=x=>x.kind==="P"?"🚀":"📈";
 h+=`<p class="note" style="margin-top:0"><b>${s.name}</b></p>`;
-if(s.sold.length)h+=`<p><b>🔴 오늘 동시호가에 팔기</b></p>`+s.sold.map(x=>`<div class="note">${ic(x)} ${x.name} ${sg(x.pct)} · ${x.why}</div>`).join("");
+{const tpS=s.sold.filter(x=>x.why.startsWith("익절")),clS=s.sold.filter(x=>!x.why.startsWith("익절"));
+if(tpS.length)h+=`<p><b>🎯 오늘 익절됨</b> <small class="note">(걸어둔 +3% 지정가 매도로 장중에 팔림)</small></p>`+tpS.map(x=>`<div class="note">${ic(x)} ${x.name} ${sg(x.pct)} · ${x.why.includes("갭")?"아침에 갭 상승해서 시가에":"장중에 익절가에"} 팔림</div>`).join("");
+if(clS.length)h+=`<p><b>🔴 오늘 동시호가에 팔기</b></p>`+clS.map(x=>`<div class="note">${ic(x)} ${x.name} ${sg(x.pct)} · ${x.why}</div>`).join("");}
 if(s.open.length)h+=`<p><b>🟢 들고 가기</b></p><table>`+s.open.map(x=>`<tr><td>${ic(x)} ${x.name}<br><small class="note">${x.held}일째${x.left<=1?" · 내일 정리":""}</small></td><td>${sg(x.pct)}</td><td><small class="note">손절${x.tp?" / 익절":""}</small><br>${nf(x.stop)}${x.tp?" / "+nf(x.tp):""}</td></tr>`).join("")+`</table>`;
 if(!s.sold.length&&!s.open.length)h+=`<p class="note">들고 있는 종목 없어요</p>`;
 h+=`<p><b>📝 ${r.next.slice(5).replace("-","/")} 지정가 주문</b> <small class="note">빈 자리 ${s.free}/${s.slots}</small></p>`;

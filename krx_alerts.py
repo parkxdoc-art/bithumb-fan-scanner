@@ -81,9 +81,14 @@ def evening(st, now):
             msgs.append(f"<i>참고 · {s['name']} 모의: {perf}</i>")
             continue
         m = [f"💰 모의매매 {pp['start']}~: <b>{perf}</b>"]
-        if s["sold"]:
+        tpS = [x for x in s["sold"] if x["why"].startswith("익절")]
+        clS = [x for x in s["sold"] if not x["why"].startswith("익절")]
+        if tpS:
+            m.append("\n🎯 <b>오늘 익절됨</b> (+3% 지정가 매도)")
+            m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])}" for x in tpS]
+        if clS:
             m.append("\n🔴 <b>오늘 15:20~15:30에 팔기</b>")
-            m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])} ({x['why']})" for x in s["sold"]]
+            m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])} ({x['why']})" for x in clS]
         if s["open"]:
             m.append("\n🟢 <b>들고 가요</b>")
             m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])}" + (" → <b>내일 종가 정리</b>" if x["left"] <= 1 else "") for x in s["open"]]
