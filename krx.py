@@ -332,6 +332,26 @@ COMBOS["tp"] = [
 ]
 UNI = {"pump2": 500, "tp": 500}
 SETS = {"final": None, "pump": PUMP, "pump2": PUMP2, "tp": TPSET}
+# 12/17 나스닥 시험: 최종본(둘 다 익절 +3%) + 간밤 나스닥 급락이면 안 사기 / 들고 있으면 시가에 정리
+_E3, _P3 = {**_FE, "lb": -4, "tp": 3}, {**_Q2, "tp": 3}
+NQSET = [
+    ("📈 최종 (익절 +3%)", "E", "R", _E3),
+    ("🚀 최종 (익절 +3%)", "P", "R", _P3),
+    ("📈 최종 + 나스닥 -2%↓면 시가 정리", "E", "R", {**_E3, "nqExit": 2}),
+    ("🚀 최종 + 나스닥 -2%↓면 시가 정리", "P", "R", {**_P3, "nqExit": 2}),
+    ("📈 최종 + 나스닥 -1.5%↓면 시가 정리", "E", "R", {**_E3, "nqExit": 1.5}),
+    ("🚀 최종 + 나스닥 -1.5%↓면 시가 정리", "P", "R", {**_P3, "nqExit": 1.5}),
+]
+COMBOS["nq"] = [
+    ("⭐ 최종본 그대로 (비교 기준)", [0, 1], {**_FE, "lb": -4}),
+    ("최종 + 나스닥 -2%↓ 날 안 사기", [0, 1], {**_FE, "lb": -4, "nqSkip": True}),
+    ("최종 + 나스닥 -2%↓면 들고 있는 것 시가 정리", [2, 3], {**_FE, "lb": -4}),
+    ("최종 + 나스닥 -2%↓ 안 사기 + 시가 정리", [2, 3], {**_FE, "lb": -4, "nqSkip": True}),
+    ("최종 + 나스닥 -1.5%↓ 안 사기", [0, 1], {**_FE, "lb": -4, "nqSkip": True, "nqThr": 1.5}),
+    ("최종 + 나스닥 -1.5%↓ 안 사기 + 시가 정리", [4, 5], {**_FE, "lb": -4, "nqSkip": True, "nqThr": 1.5}),
+]
+UNI["nq"] = 500
+SETS["nq"] = NQSET
 PUMP_COMMON = ("급등 후 눌림 공통: 시총 상위 300 · 거래대금 30억↑ · 급등날 거래량 3배↑(P8은 5배) · 급등 하나에 신호 한 번 · 다음 날 지정가 하루만 · "
                "10자리 · 코스피 50일선 아래면 금액 절반 · FOMC 앞뒤 쉬기 · 정리: 2일 RSI 70↑ / 최대 보유일 / 손절")
 
@@ -404,6 +424,9 @@ def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None, rank=0):
                 b = cs[j]
                 if j > k and b["o"] <= stop:                       # 갭 하락으로 손절가 아래 시작
                     ex, why = b["o"], "손절(갭 하락)"
+                    break
+                if j > k and o.get("nqExit") and hasattr(mkt_ok, "us") and mkt_ok.us(b["t"])[0] <= -o["nqExit"]:
+                    ex, why = b["o"], f"나스닥 -{o['nqExit']:g}%↓ 다음 날 시가 정리"
                     break
                 if b["l"] <= stop:
                     ex, why = stop, "손절"
@@ -486,7 +509,7 @@ def _portfolio(cands, p, maxPos=None, o=None):
         if o.get("perDay") and today.get(t["buy"], 0) >= o["perDay"]:
             skipped += 1
             continue
-        if (o.get("nqSkip") and t.get("nq", 0) <= -2) or (o.get("vixSkip") and t.get("vix", 0) >= o["vixSkip"]) \
+        if (o.get("nqSkip") and t.get("nq", 0) <= -float(o.get("nqThr", 2))) or (o.get("vixSkip") and t.get("vix", 0) >= o["vixSkip"]) \
                 or (o.get("fomcSkip") and t.get("fomc")):
             skipped += 1
             continue
@@ -1039,7 +1062,7 @@ def api_csv():
                     "" if v["pf"] is None else round(v["pf"], 2), round(v["first"]), round(v["second"]), round(v["noTop5"]),
                     round(v["avgHold"], 1), v["exits"]] + [round(x) for x in v["quarters"]] + ["⭐" if k == r["best"] else ("통과" if k in r["passed"] else "")])
     w.writerow([])
-    w.writerow([PUMP_COMMON if r.get("set") in ("pump", "pump2", "tp") else COMMON])
+    w.writerow([PUMP_COMMON if r.get("set") in ("pump", "pump2", "tp", "nq") else COMMON])
     vs = r["variants"]
     w.writerow([])
     w.writerow(["연도별"] + sum([[f"{v['name']} 매매", "성공률%", "손익(원)", "그해 수익률%"] for v in vs], []))
@@ -1130,7 +1153,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <div class="card"><b>2. 최종 3가지 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
 200일선 위에서 이틀 새 크게 밀린 종목을 다음 날 종가보다 싸게 사요. 코스피 50일선 아래면 금액 절반, FOMC 발표 앞뒤는 쉬어요.<br>
 반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
-<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><button id="bt4" class="sub">🧪 위 시험 + 상장폐지 종목 포함 (생존자 편향 확인 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
+<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><button id="bt5" class="sub">🇺🇸 나스닥 급락 시험: 안 사기 · 시가 정리 (상장폐지 포함 · 30~40분)</button><button id="bt4" class="sub">🧪 위 시험 + 상장폐지 종목 포함 (생존자 편향 확인 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 </details>
 </div>
@@ -1153,10 +1176,11 @@ ${(r.bench||[]).map(b=>`비교 · ${b.name}: 1년 ${pc(b.yearPct||0)} (가장 �
 ${(r.errs||[]).length?`<br>주의: ${r.errs.join(" / ")}`:""}</p></div>${cards}
 <div class="card"><a class="btn" href="/api/csv">백테스트 CSV 저장 (월별·매매 기록 포함)</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
-$("#bt").disabled=$("#bt2").disabled=$("#bt3").disabled=$("#bt4").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
+$("#bt").disabled=$("#bt2").disabled=$("#bt3").disabled=$("#bt4").disabled=$("#bt5").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
 $("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});poll();};
 $("#bt2").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"pump2"})});poll();};
 $("#bt3").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp"})});poll();};
+$("#bt5").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"nq",delist:true})});poll();};
 $("#bt4").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp",delist:true})});poll();};
 poll();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
