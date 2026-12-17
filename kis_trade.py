@@ -13,7 +13,7 @@ import kis
 import krx
 
 AMT = float(os.environ.get("KIS_AMOUNT") or 1000000)     # 종목당 금액
-SLOTS = int(os.environ.get("KIS_SLOTS") or 4)
+SLOTS = int(os.environ.get("KIS_SLOTS") or 10)      # 12/17: 모의매매처럼 10자리
 SL = {"E": 12, "P": 10}
 TP = {"E": 3, "P": 3}      # 12/17 최종본: 둘 다 익절 +3%
 
@@ -48,6 +48,14 @@ def plan(st, r, now):
 
 def _buy(S, today, out):
     p = S.get("plan") or {}
+    try:                                # 직접 넣은 계획(kis_plan.json)에 force가 있으면 자동 계획보다 우선
+        import json
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "kis_plan.json"), encoding="utf-8") as f:
+            q = json.load(f)
+        if q.get("date") == today and q.get("force"):
+            p = S["plan"] = q
+    except Exception:
+        pass
     if p.get("date") != today:          # 자동 계획이 없으면 저장소의 kis_plan.json(직접 넣은 계획)을 씀
         try:
             import json
