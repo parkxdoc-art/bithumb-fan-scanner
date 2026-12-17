@@ -823,11 +823,12 @@ def _next_day(t):
 
 # 실전에 쓰는 신호 두 가지와, 그걸 섞은 전략
 # 12/17 최종본: 📈+🚀 둘 다 익절 +3% (8년·상장폐지 230개 포함: 1년 27.4% · 최대 -7.4% · 이긴 비율 70% · 매년 플러스)
-LIVE_V = [("📈 크게 밀린 종목", "E", "R", {**_FE, "lb": -4, "tp": 3}),
-          ("🚀 급등 후 눌림", "P", "R", {**_Q, "volx": 5, "tp": 3}),
+NQ_UP = (0.5, 1)      # 12/18 최종: 간밤 나스닥 +0.5%↑면 지정가 1% 덜 낮게 (📈 -3% · 🚀 -1%)
+LIVE_V = [("📈 크게 밀린 종목", "E", "R", {**_FE, "lb": -4, "tp": 3, "nqUpLb": NQ_UP}),
+          ("🚀 급등 후 눌림", "P", "R", {**_Q, "volx": 5, "tp": 3, "nqUpLb": NQ_UP}),
           ("📈 예전 규칙 (익절 없음)", "E", "R", {**_FE, "lb": -4}),
           ("🚀 예전 규칙 (익절 +10%)", "P", "R", {**_Q, "volx": 5})]
-LIVE_S = [("📈+🚀 최종 (익절 +3%)", [0, 1], {**_FE, "lb": -4}),
+LIVE_S = [("📈+🚀 최종 (익절 +3% · 나스닥↑면 지정가 1% 올림)", [0, 1], {**_FE, "lb": -4}),
           ("📈+🚀 예전 규칙 (비교용)", [2, 3], {**_FE, "lb": -4})]
 
 
@@ -865,10 +866,10 @@ def live(prog=lambda m: None):
         got = []
         base = dict(code=u[0], name=u[1], mk=u[2], close=cs[i]["c"], r2=I["r2"][i] or 0, val=val / 1e8, chg=(cs[i]["c"] / cs[i - 1]["c"] - 1) * 100)
         if rank < oE["top"] and I["r2"][i] is not None and I["r2"][i] < 10 and I["s200"][i] and cs[i]["c"] > I["s200"][i] and val >= oE.get("minV", p["minValue"]):
-            got.append(dict(base, kind="E", lb=oE["lb"], sl=oE["sl"], tp=oE.get("tp"), pri=I["r2"][i]))
+            got.append(dict(base, kind="E", lb=oE["lb"], nqUp=bool(oE.get("nqUpLb")), sl=oE["sl"], tp=oE.get("tp"), pri=I["r2"][i]))
         ps = _psig(cs, oP, I)
         if ps and ps[-1] == i and val >= oP["minV"]:
-            got.append(dict(base, kind="P", lb=oP["lb"], sl=oP["sl"], tp=oP["tp"], pri=-1))
+            got.append(dict(base, kind="P", lb=oP["lb"], nqUp=bool(oP.get("nqUpLb")), sl=oP["sl"], tp=oP["tp"], pri=-1))
         # 들고 있는 종목 표시에 필요한 최근 30일만 남김 (메모리 아끼기)
         return u, cs[-30:], r, got, I["r2"][i]
 
@@ -920,7 +921,8 @@ def live(prog=lambda m: None):
                 continue
             seen.add(x["code"])
             lim = floor_tick(x["close"] * (1 + x["lb"] / 100))
-            orders.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - x["sl"] / 100)), tpPrice=floor_tick(lim * (1 + tpk[x["kind"]] / 100)) if tpk.get(x["kind"]) else None,
+            up = floor_tick(x["close"] * (1 + (x["lb"] + NQ_UP[1]) / 100)) if x.get("nqUp") else None
+            orders.append(dict(x, limit=lim, limitUp=up, stop=floor_tick(lim * (1 - x["sl"] / 100)), tpPrice=floor_tick(lim * (1 + tpk[x["kind"]] / 100)) if tpk.get(x["kind"]) else None,
                                amount=amt, qty=int(amt // lim) if lim else 0))
         real = sum(t["won"] for t in closed)
         out.append(dict(name=sn, nqSkip=False, slots=mp, free=free, orders=orders[:free], spare=orders[free:free + 5],
@@ -1267,7 +1269,7 @@ if(!s.sold.length&&!s.open.length)h+=`<p class="note">들고 있는 종목 없�
 h+=`<p><b>📝 ${r.next.slice(5).replace("-","/")} 지정가 주문</b> <small class="note">빈 자리 ${s.free}/${s.slots}</small></p>`;
 if(r.fomcNext)h+=`<div class="note dn">FOMC 날이라 쉬어요</div>`;
 else if(!s.orders.length)h+=`<div class="note">${s.free?"신호 없어요":"자리가 다 찼어요"}</div>`;
-else{const hasTp=s.orders.some(x=>x.tpPrice);h+=`<table><tr><th>종목</th><th>지정가</th><th>손절</th>${hasTp?"<th>익절</th>":""}</tr>`+s.orders.map(x=>`<tr><td>${ic(x)} <b>${x.name}</b></td><td><b>${nf(x.limit)}</b></td><td>${nf(x.stop)}</td>${hasTp?`<td>${x.tpPrice?nf(x.tpPrice):"-"}</td>`:""}</tr>`).join("")+`</table>
+else{const hasTp=s.orders.some(x=>x.tpPrice);h+=`<table><tr><th>종목</th><th>지정가</th><th>손절</th>${hasTp?"<th>익절</th>":""}</tr>`+s.orders.map(x=>`<tr><td>${ic(x)} <b>${x.name}</b></td><td><b>${nf(x.limit)}</b>${x.limitUp?`<br><small class="note">🇺🇸↑면 ${nf(x.limitUp)}</small>`:""}</td><td>${nf(x.stop)}</td>${hasTp?`<td>${x.tpPrice?nf(x.tpPrice):"-"}</td>`:""}</tr>`).join("")+`</table>
 <p class="note">📈 크게 밀린 종목(종가 -4%, 익절 +3%) · 🚀 급등 후 눌림(종가 -2%, 익절 +3%) · 한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만</p>
 <details><summary class="note">자세히 (오늘 등락 · RSI · 모의 수량)</summary>${s.orders.map(x=>`<div class="note">${ic(x)} ${x.name} (${x.code}) 오늘 ${nf(x.close)} ${sg(x.chg)} · 2일 RSI ${x.r2.toFixed(1)} · 모의 ${x.qty?x.qty+"주":"1주 값이 금액보다 커서 못 삼"}</div>`).join("")}</details>`;}
 if(pp.recent.length)h+=`<details><summary class="note">최근 끝난 모의매매</summary>${pp.recent.map(x=>`<div class="note">${x.sell} ${ic(x)} ${x.name} ${sg(x.pct)} (${won(x.won)}원) · ${x.why}</div>`).join("")}</details>`;
