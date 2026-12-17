@@ -159,8 +159,9 @@ def delisted(since="2018-12-01"):
     """KIND 상장폐지 목록 (코스피·코스닥, 이전상장·스팩 빼고) → [(코드, 이름, 시장, 0)]"""
     out = []
     try:
-        r = S.post("https://kind.krx.co.kr/investwarn/delcompany.do",
-                   data={"method": "searchDelCompanySub", "currentPageSize": "5000", "pageIndex": "1",
+        import requests
+        r = requests.post("https://kind.krx.co.kr/investwarn/delcompany.do",
+                   data={"method": "searchDelCompanySub", "currentPageSize": "3000", "pageIndex": "1",
                          "fromDate": since, "toDate": datetime.now(KST).strftime("%Y-%m-%d"), "searchType": "", "marketType": ""},
                    headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
         for m in re.finditer(r"<tr[^>]*>(.*?)</tr>", r.text, re.S):
@@ -177,8 +178,8 @@ def delisted(since="2018-12-01"):
             code = cid.group(1) + "0"
             DELISTED[code] = dt.group(1)
             out.append((code, name + " (폐지)", "KOSDAQ" if mk.group(1) == "코스닥" else "KOSPI", 0))
-    except Exception:
-        pass
+    except Exception as e:
+        print("KIND 실패", e)
     return out
 
 
