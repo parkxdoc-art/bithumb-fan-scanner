@@ -898,7 +898,7 @@ const SACCS = [
   {key: "swB", name: "⭐ 스윙 승률형", desc: "한 번 50만 · 기본형 + 산 뒤 +8% 가면 손절선을 산 가격으로 · 복리", base: 500000, big: 500000, be: 8}];
 const ALLACC = ACCS.concat(SACCS);
 // 빗썸 급등주: 한 번 150만 원 · 동시에 2개까지 (12/16 백테스트: 50만×6 +139만 / 150만×2 +286만, 최대 손실 구간 -32만). 업비트는 0 = 계좌 기본 금액
-const PUMP_AMT = 1500000, PUMP_MAX = 2;
+const PUMP_AMT = 1500000, PUMP_BIG = 1500000, PUMP_MAX = 2;   // 업비트: 50만 · RSI 70↑ 강한 신호 100만 (실전 규칙과 같게)
 const PC = "paper_cfg2";
 const pKey = acc => "paper_acc_" + acc;
 const pLoad = acc => {
@@ -932,7 +932,7 @@ function pAdd(items, accs = ACCS){
       const bank = bankOf(a.key, cfg), scale = bank / capOf(a.key, cfg);
       if (a.be != null) it.be = a.be;
       const open = all.filter(x => OPEN.includes(x.status));
-      const want = (src.kind === "pump" && PUMP_AMT ? PUMP_AMT : (src.good ? a.big : a.base)) * scale;
+      const want = (src.kind === "pump" && PUMP_AMT ? (src.good ? PUMP_BIG : PUMP_AMT) : (src.good ? a.big : a.base)) * scale;
       const free = bank - open.reduce((s, x) => s + (x.amount || 0), 0);
       it.amount = Math.round(Math.min(want, free));
       it.added = new Date().toISOString();
