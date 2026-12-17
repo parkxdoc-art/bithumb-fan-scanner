@@ -180,6 +180,15 @@ def delisted(since="2018-12-01"):
             out.append((code, name + " (폐지)", "KOSDAQ" if mk.group(1) == "코스닥" else "KOSPI", 0))
     except Exception as e:
         print("KIND 실패", e)
+    if not out:      # Render에서 KIND가 막힐 때: GitHub에서 받아 둔 목록(delisted.json, 12/17)
+        try:
+            import json
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "delisted.json"), encoding="utf-8") as f:
+                for c, n, m, d in json.load(f):
+                    DELISTED[c] = d
+                    out.append((c, n, m, 0))
+        except Exception as e:
+            print("delisted.json 실패", e)
     return out
 
 
