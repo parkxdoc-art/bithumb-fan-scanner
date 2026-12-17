@@ -260,13 +260,14 @@ _B4 = {**_B, "lb": -4}
 # vixHalf/vixSkip=VIX가 N 이상이면 금액 절반/안 삼 · fomcSkip=FOMC 발표 당일·다음 날 안 삼
 _FIN = {**_B, "fomcSkip": True}
 VARIANTS = [
+    ("⭐ 📈 최종: 종가 -4% · 익절 +3% · FOMC 쉬기", "E", "R", {**_FIN, "lb": -4, "tp": 3}),
     ("⚖️ 추천(균형): 종가 -3% · FOMC·나스닥 급락 날 쉬기", "E", "R", {**_FIN, "nqSkip": True}),
     ("📈 최고 수익: 종가 -4% · FOMC 쉬기", "E", "R", {**_FIN, "lb": -4}),
     ("🛡️ 최소 손실: 종가 -4% · FOMC·나스닥 급락 날 쉬기", "E", "R", {**_FIN, "lb": -4, "nqSkip": True}),
 ]
 COMMON = ("공통 규칙: 코스피·코스닥 시총 상위 300 · 20일 평균 거래대금 30억↑ · 200일선 위 · 2일 RSI 10 아래(이틀 새 크게 밀림) → 다음 날 종가보다 싸게 지정가 · "
           "깊게 밀린 순서로 10자리 · 코스피 50일선 아래면 금액 절반 · FOMC 발표 당일·다음 날은 안 삼 · "
-          "정리: 2일 RSI 70 넘으면 그날 종가 / 5일 지나면 / 산 가격 -12% 손절")
+          "정리: 익절 +3%(⭐ 최종만) / 2일 RSI 70 넘으면 그날 종가 / 5일 지나면 / 산 가격 -12% 손절")
 
 
 # ── 급등 후 눌림 (실험) ──
@@ -738,10 +739,13 @@ def _next_day(t):
 
 
 # 실전에 쓰는 신호 두 가지와, 그걸 섞은 전략
-LIVE_V = [("📈 크게 밀린 종목", "E", "R", {**_FE, "lb": -4}),
-          ("🚀 급등 후 눌림", "P", "R", {**_Q, "volx": 5})]
-LIVE_S = [("📈+🚀 최고 수익 + 급등 눌림", [0, 1], {**_FE, "lb": -4}),
-          ("📈 최고 수익 (비교용)", [0], {**_FE, "lb": -4})]
+# 12/17 최종본: 📈+🚀 둘 다 익절 +3% (8년·상장폐지 230개 포함: 1년 27.4% · 최대 -7.4% · 이긴 비율 70% · 매년 플러스)
+LIVE_V = [("📈 크게 밀린 종목", "E", "R", {**_FE, "lb": -4, "tp": 3}),
+          ("🚀 급등 후 눌림", "P", "R", {**_Q, "volx": 5, "tp": 3}),
+          ("📈 예전 규칙 (익절 없음)", "E", "R", {**_FE, "lb": -4}),
+          ("🚀 예전 규칙 (익절 +10%)", "P", "R", {**_Q, "volx": 5})]
+LIVE_S = [("📈+🚀 최종 (익절 +3%)", [0, 1], {**_FE, "lb": -4}),
+          ("📈+🚀 예전 규칙 (비교용)", [2, 3], {**_FE, "lb": -4})]
 
 
 def live(prog=lambda m: None):
@@ -778,7 +782,7 @@ def live(prog=lambda m: None):
         got = []
         base = dict(code=u[0], name=u[1], mk=u[2], close=cs[i]["c"], r2=I["r2"][i] or 0, val=val / 1e8, chg=(cs[i]["c"] / cs[i - 1]["c"] - 1) * 100)
         if rank < oE["top"] and I["r2"][i] is not None and I["r2"][i] < 10 and I["s200"][i] and cs[i]["c"] > I["s200"][i] and val >= oE.get("minV", p["minValue"]):
-            got.append(dict(base, kind="E", lb=oE["lb"], sl=oE["sl"], tp=None, pri=I["r2"][i]))
+            got.append(dict(base, kind="E", lb=oE["lb"], sl=oE["sl"], tp=oE.get("tp"), pri=I["r2"][i]))
         ps = _psig(cs, oP, I)
         if ps and ps[-1] == i and val >= oP["minV"]:
             got.append(dict(base, kind="P", lb=oP["lb"], sl=oP["sl"], tp=oP["tp"], pri=-1))
@@ -802,6 +806,7 @@ def live(prog=lambda m: None):
     for sn, ks, o in LIVE_S:
         cands = [t for k in ks for t in per[k]]
         kinds = {LIVE_V[k][1] for k in ks}
+        tpk = {LIVE_V[k][1]: LIVE_V[k][3].get("tp") for k in ks}     # 전략마다 익절 다름 (최종 +3% / 예전 규칙)
         taken, pf = _portfolio(cands, {**p, "capital": PAPER_CAPITAL}, o.get("pos"), o)
         mp = o.get("pos") or p["maxPos"]
         opn, sold, closed = [], [], []
@@ -832,7 +837,7 @@ def live(prog=lambda m: None):
                 continue
             seen.add(x["code"])
             lim = floor_tick(x["close"] * (1 + x["lb"] / 100))
-            orders.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - x["sl"] / 100)), tpPrice=floor_tick(lim * (1 + x["tp"] / 100)) if x["tp"] else None,
+            orders.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - x["sl"] / 100)), tpPrice=floor_tick(lim * (1 + tpk[x["kind"]] / 100)) if tpk.get(x["kind"]) else None,
                                amount=amt, qty=int(amt // lim) if lim else 0))
         real = sum(t["won"] for t in closed)
         out.append(dict(name=sn, nqSkip=False, slots=mp, free=free, orders=orders[:free], spare=orders[free:free + 5],
@@ -1158,7 +1163,7 @@ let LVR=null,LVK=(()=>{try{return +localStorage.getItem("krxPick")||0}catch(e){r
 function pickLive(k){LVK=k;try{localStorage.setItem("krxPick",k)}catch(e){}showLive(LVR);}
 function showLive(r){if(!r){return;}LVR=r;const k=r.kospi,nq=r.nasdaq,s=r.strategies[LVK]||r.strategies[0],pp=s.paper;
 const sg=v=>`<span class="${cl(v)}">${v>=0?"+":""}${v.toFixed(1)}%</span>`;
-let h=`<div class="card"><div style="display:flex;gap:8px">${r.strategies.map((x,i)=>`<button class="${i===LVK?"":"sub"}" style="margin:0;padding:10px;font-size:14px" onclick="pickLive(${i})">${i===0?"📈+🚀 추천":"📈 비교용"}</button>`).join("")}</div>
+let h=`<div class="card"><div style="display:flex;gap:8px">${r.strategies.map((x,i)=>`<button class="${i===LVK?"":"sub"}" style="margin:0;padding:10px;font-size:14px" onclick="pickLive(${i})">${i===0?"📈+🚀 최종 (익절 +3%)":"예전 규칙"}</button>`).join("")}</div>
 <p class="note" style="margin-bottom:0">${r.today} · 코스피 50일선 ${k.up?'<span class="up">위</span>':'<span class="dn">아래 → 금액 절반</span>'} · 간밤 나스닥 ${nq?sg(nq.chg):"-"}${r.fomcNext?' · <span class="dn">내일 FOMC → 주문 쉬기</span>':""}<br>
 모의매매 <b class="${cl(pp.equity-pp.capital)}">${won(pp.equity-pp.capital)}원</b> (${pp.start}~ · 끝난 ${pp.trades}번 · 성공 ${pp.wins}번)</p></div>`;
 h+=`<div class="card">`;
@@ -1171,7 +1176,7 @@ h+=`<p><b>📝 ${r.next.slice(5).replace("-","/")} 지정가 주문</b> <small c
 if(r.fomcNext)h+=`<div class="note dn">FOMC 날이라 쉬어요</div>`;
 else if(!s.orders.length)h+=`<div class="note">${s.free?"신호 없어요":"자리가 다 찼어요"}</div>`;
 else{const hasTp=s.orders.some(x=>x.tpPrice);h+=`<table><tr><th>종목</th><th>지정가</th><th>손절</th>${hasTp?"<th>익절</th>":""}</tr>`+s.orders.map(x=>`<tr><td>${ic(x)} <b>${x.name}</b></td><td><b>${nf(x.limit)}</b></td><td>${nf(x.stop)}</td>${hasTp?`<td>${x.tpPrice?nf(x.tpPrice):"-"}</td>`:""}</tr>`).join("")+`</table>
-<p class="note">📈 크게 밀린 종목(종가 -4%) · 🚀 급등 후 눌림(종가 -2%, 익절 +10%) · 한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만</p>
+<p class="note">📈 크게 밀린 종목(종가 -4%, 익절 +3%) · 🚀 급등 후 눌림(종가 -2%, 익절 +3%) · 한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만</p>
 <details><summary class="note">자세히 (오늘 등락 · RSI · 모의 수량)</summary>${s.orders.map(x=>`<div class="note">${ic(x)} ${x.name} (${x.code}) 오늘 ${nf(x.close)} ${sg(x.chg)} · 2일 RSI ${x.r2.toFixed(1)} · 모의 ${x.qty?x.qty+"주":"1주 값이 금액보다 커서 못 삼"}</div>`).join("")}</details>`;}
 if(pp.recent.length)h+=`<details><summary class="note">최근 끝난 모의매매</summary>${pp.recent.map(x=>`<div class="note">${x.sell} ${ic(x)} ${x.name} ${sg(x.pct)} (${won(x.won)}원) · ${x.why}</div>`).join("")}</details>`;
 h+=`</div>`;$("#lvRes").innerHTML=h;}

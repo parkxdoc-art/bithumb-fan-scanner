@@ -15,7 +15,7 @@ import krx
 AMT = float(os.environ.get("KIS_AMOUNT") or 1000000)     # 종목당 금액
 SLOTS = int(os.environ.get("KIS_SLOTS") or 4)
 SL = {"E": 12, "P": 10}
-TP = {"P": 10}
+TP = {"E": 3, "P": 3}      # 12/17 최종본: 둘 다 익절 +3%
 
 
 def _w(v):
@@ -123,6 +123,18 @@ def run(st, now, r=None):
             print("한투: 오늘은 장이 안 열렸어요")
             return
         pos = S.setdefault("pos", {})
+        # 12/17 최종본(익절 +3%)으로 바뀌기 전에 산 종목도 익절가를 +3%로 맞춤 (걸린 익절 주문은 취소 후 다시)
+        for code, p in pos.items():
+            if p.get("kind") in TP and p.get("entry") and not p.get("selling"):
+                want = krx.floor_tick(p["entry"] * (1 + TP[p["kind"]] / 100))
+                if p.get("tp") != want:
+                    if (p.get("tpOrd") or {}).get("date") == today:
+                        try:
+                            kis.cancel(p["tpOrd"])
+                        except Exception:
+                            pass
+                    p["tp"], p["tpOrd"] = want, None
+                    out.append(f"🔁 {p['name']} 익절가를 +3%({_w(want)}원)로 바꿈")
         if now.hour == 9:
             _buy(S, today, out)
         held, summ = kis.balance()
