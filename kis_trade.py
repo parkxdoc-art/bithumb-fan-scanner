@@ -1,6 +1,6 @@
 """한투 모의투자 자동매매 (테스트 규칙) — krx_alerts.py가 평일 9~15시 매시 3분에 부름
 
-테스트 규칙: 📈+🚀 추천 전략의 내일 주문 중 1주 값이 KIS_MAX_PRICE(기본 5만 원) 이하만, 1주씩, 동시에 KIS_SLOTS(기본 4)종목까지
+테스트 규칙: 📈+🚀 추천 전략의 내일 주문을 종목당 KIS_AMOUNT(기본 100만 원)어치(지정가로 나눈 주 수), 동시에 KIS_SLOTS(기본 4)종목까지 (12/17: 1주씩 → 100만 원씩)
 - 9시대: 어제 정한 종목 지정가 매수 (그날 하루만 유효) + 🚀 들고 있는 종목은 익절가 지정가 매도 다시 걸기
 - 매시간: 새로 체결된 종목 등록(🚀는 익절 매도 걸기) · 손절가 아래면 시장가 매도 · 팔린 종목 정리 보고
 - 15시대: 2일 RSI 70↑ 또는 5일째 → 조건부지정가 매도(장중 안 팔리면 종가 동시호가에 팔림) · 내일 살 종목 정하기
@@ -12,7 +12,7 @@ from datetime import datetime
 import kis
 import krx
 
-MAXP = float(os.environ.get("KIS_MAX_PRICE") or 50000)
+AMT = float(os.environ.get("KIS_AMOUNT") or 1000000)     # 종목당 금액
 SLOTS = int(os.environ.get("KIS_SLOTS") or 4)
 SL = {"E": 12, "P": 10}
 TP = {"P": 10}
@@ -20,6 +20,10 @@ TP = {"P": 10}
 
 def _w(v):
     return f"{round(v):,}"
+
+
+def _qty(limit):
+    return int(AMT // limit) if limit > 0 else 0
 
 
 def _ic(k):
@@ -31,15 +35,15 @@ def plan(st, r, now):
     S = st.setdefault("kis", {})
     pos = S.get("pos", {})
     s = r["strategies"][0]
-    cand = [x for x in s["orders"] + s.get("spare", []) if x["limit"] <= MAXP and x["code"] not in pos]
+    cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"]) >= 1 and x["code"] not in pos]
     free = max(SLOTS - len(pos), 0)
     pick = [] if r["fomcNext"] else cand[:free]
     S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"]) for x in pick])
     if r["fomcNext"]:
         return "📝 내일은 FOMC 날이라 안 사요"
     if not pick:
-        return f"📝 내일 살 종목 없어요 ({'자리 꽉 참' if not free else '5만 원 이하 신호 없음'})"
-    return "📝 <b>내일 9시 자동 주문 (1주씩)</b>\n" + "\n".join(f"• {_ic(x['kind'])} {x['name']} 지정가 {_w(x['limit'])}원" for x in pick)
+        return f"📝 내일 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
+    return f"📝 <b>내일 9시 자동 주문 (종목당 {_w(AMT)}원어치)</b>\n" + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'])}주 × 지정가 {_w(x['limit'])}원" for x in pick)
 
 
 def _buy(S, today, out):
@@ -59,9 +63,13 @@ def _buy(S, today, out):
     S["pending"] = {}
     for x in p.get("list", []):
         try:
-            o = kis.order("buy", x["code"], 1, x["limit"], "00")
-            S["pending"][x["code"]] = dict(x, **o)
-            out.append(f"🛒 {_ic(x['kind'])} {x['name']} 1주 지정가 {_w(x['limit'])}원 주문")
+            q = _qty(x["limit"])
+            if q < 1:
+                out.append(f"⚠️ {x['name']} 1주 값이 {_w(AMT)}원보다 비싸서 안 사요")
+                continue
+            o = kis.order("buy", x["code"], q, x["limit"], "00")
+            S["pending"][x["code"]] = dict(x, qty=q, **o)
+            out.append(f"🛒 {_ic(x['kind'])} {x['name']} {q}주 × 지정가 {_w(x['limit'])}원 주문 (약 {_w(q * x['limit'])}원)")
         except Exception as e:
             out.append(f"⚠️ {x['name']} 매수 주문 실패: {e}")
 
