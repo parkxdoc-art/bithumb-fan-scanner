@@ -973,7 +973,7 @@ def api_live_status():
 
 @app.after_request
 def _cors(r):
-    if request.path.startswith("/api/cal/") or (request.path == "/api/live" and request.method == "GET"):
+    if request.path.startswith("/api/cal/"):
         r.headers["Access-Control-Allow-Origin"] = "*"
     return r
 

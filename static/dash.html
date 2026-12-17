@@ -82,10 +82,10 @@ const cl = v => v > 0 ? "up" : v < 0 ? "dn" : "";
 const won = v => (v > 0 ? "+" : v < 0 ? "-" : "") + "₩" + Math.round(Math.abs(v || 0)).toLocaleString("ko-KR");
 const man = v => { const a = Math.abs(v) / 10000, s = v > 0 ? "+" : v < 0 ? "-" : ""; return s + (a >= 100 ? Math.round(a) : a >= 10 ? Math.round(a) : a.toFixed(1).replace(/\.0$/, "")) + "만"; };
 const pc = v => v == null ? "" : (v > 0 ? "+" : "") + Number(v).toFixed(1) + "%";
-const KRXAPP = "https://krx-swing-scanner.onrender.com";
 const LIVE = /onrender\.com$/.test(location.hostname);
 const COIN = /upbit/.test(location.hostname) ? "업비트" : "빗썸";
 const KRXONLY = /krx/.test(location.hostname);
+const KRXAPP = KRXONLY ? "" : "https://krx-swing-scanner.onrender.com";
 const OPEN = ["새로 추가", "주문 대기", "보유중"];
 const isDone = x => x.won != null && !OPEN.includes(x.status);
 const ld = k => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch (e) { return []; } };
@@ -257,7 +257,9 @@ function draw(rows, cmp, pos, fin, time) {
 async function load(refresh) {
   NOTE = [];
   const btn = $("#rf"); btn.disabled = true;
-  const [acc, krx, kis] = await Promise.all([coinData(refresh), krxData(), kisData()]);
+  // 앱마다 자기 결과만: 국장 앱은 국장·한투만, 빗썸·업비트 앱은 그 코인만
+  const [acc, krx, kis] = KRXONLY ? await Promise.all([null, krxData(), kisData()])
+                                  : [await coinData(refresh), null, null];
   const c = KRXONLY ? {main: [], cmp: [], pos: [], fin: []} : coinRows(acc);
   const rows = c.main.concat(krx ? [krx.row] : [], kis ? [kis.row] : []);
   draw(rows, c.cmp, c.pos.concat(krx ? krx.pos : []), c.fin.concat(krx ? krx.fin : [], kis ? kis.fin : []),
@@ -300,7 +302,7 @@ $("#prev").addEventListener("click", () => { YM = YM[1] ? [YM[0], YM[1] - 1] : [
 $("#next").addEventListener("click", () => { YM = YM[1] < 11 ? [YM[0], YM[1] + 1] : [YM[0] + 1, 0]; SEL = null; cal(); });
 $("#days").addEventListener("click", e => { const b = e.target.closest("[data-d]"); if (!b) return; SEL = SEL === b.dataset.d ? null : b.dataset.d; dayList(); });
 const ro = new ResizeObserver(() => { if (FIN.length) chart(); }); ro.observe($("#chart"));
-$("#ttl").textContent = !LIVE ? "스캐너 대시보드" : KRXONLY ? "국장 모의매매" : COIN + " · 국장 모의매매";
+$("#ttl").textContent = !LIVE ? "스캐너 대시보드" : KRXONLY ? "국장 모의매매" : COIN + " 모의매매";
 if (KRXONLY) $("#cmp").closest("details").hidden = true;
 if (LIVE) { $("#rf").addEventListener("click", () => load(true)); load(true); } else demo();
 }
