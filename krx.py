@@ -973,7 +973,7 @@ def api_live_status():
 
 @app.after_request
 def _cors(r):
-    if request.path.startswith("/api/cal/"):
+    if request.path.startswith("/api/cal/") or (request.path == "/api/live" and request.method == "GET"):
         r.headers["Access-Control-Allow-Origin"] = "*"
     return r
 
@@ -1105,6 +1105,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 .calg .v{display:block;font-weight:800;font-size:12px;letter-spacing:-.6px;margin-top:3px;word-break:break-all}.calg .hn{display:block;font-size:9.5px;letter-spacing:-.5px;white-space:nowrap;color:#c62828;font-weight:700;margin-top:3px}
 .cin{width:100%;font-size:16px;padding:10px;border:1px solid #f3e3e5;border-radius:10px;margin-top:4px;box-sizing:border-box}
 </style></head><body><header><img src="/static/krx-icon-192.png" alt="">국장 스윙 스캐너</header>
+<a href="/static/dash.html" style="display:block;margin:12px 12px 0;font-weight:700;color:#a3142a;text-decoration:none">📊 모의매매 대시보드 한눈에 보기 →</a>
 <div class="tabs2"><button id="tbS" class="on">📌 스캐너</button><button id="tbC">📅 수익달력</button></div>
 <div id="pCal" hidden>
 <div class="srcs" id="calSrc"></div>
