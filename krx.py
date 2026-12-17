@@ -1123,6 +1123,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <div class="card"><b>📌 오늘 신호 · 모의매매</b><p class="note">15시쯤 누르면 지금 가격으로 계산해요 (1~2분).</p>
 <button id="lv">오늘 신호 불러오기</button><div id="lvMsg" class="note" style="margin-top:8px"></div></div>
 <div id="lvRes"></div>
+<details class="card" style="padding:14px 16px"><summary style="font-weight:700;color:#5b6670">🔧 관리 도구 (데이터 점검 · 백테스트) — 평소엔 안 열어도 돼요</summary>
 <div class="card"><b>1. 데이터 점검</b><p class="note">네이버 금융에서 종목 목록과 일봉이 잘 오는지 먼저 확인해요. 10초쯤 걸려요.</p>
 <button class="sub" id="chk">데이터 점검</button><div id="chkOut" class="note"></div></div>
 <div class="card"><b>2. 최종 3가지 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
@@ -1130,6 +1131,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
 <button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><button id="bt4" class="sub">🧪 위 시험 + 상장폐지 종목 포함 (생존자 편향 확인 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
+</details>
 </div>
 <script>
 const $=s=>document.querySelector(s);
