@@ -152,6 +152,36 @@ def universe(per_market=150):
     return out, errs
 
 
+DELISTED = {}      # 코드 → 폐지일 (생존자 편향 시험용)
+
+
+def delisted(since="2018-12-01"):
+    """KIND 상장폐지 목록 (코스피·코스닥, 이전상장·스팩 빼고) → [(코드, 이름, 시장, 0)]"""
+    out = []
+    try:
+        r = S.post("https://kind.krx.co.kr/investwarn/delcompany.do",
+                   data={"method": "searchDelCompanySub", "currentPageSize": "5000", "pageIndex": "1",
+                         "fromDate": since, "toDate": datetime.now(KST).strftime("%Y-%m-%d"), "searchType": "", "marketType": ""},
+                   headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+        for m in re.finditer(r"<tr[^>]*>(.*?)</tr>", r.text, re.S):
+            row = m.group(1)
+            mk = re.search(r"alt='(유가증권|코스피|코스닥|코넥스)[^']*'", row)
+            cid = re.search(r"companysummary_open\('(\d{5})'\)", row)
+            nm = re.search(r"title='([^']+)'", row)
+            dt = re.search(r"(\d{4}-\d{2}-\d{2})", row)
+            tds = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+            why = re.sub(r"<.*?>", "", tds[3]).strip() if len(tds) > 3 else ""
+            name = nm.group(1) if nm else "?"
+            if not (cid and dt and mk) or mk.group(1) == "코넥스" or "상장" in why and "폐지" not in why or "스팩" in name:
+                continue
+            code = cid.group(1) + "0"
+            DELISTED[code] = dt.group(1)
+            out.append((code, name + " (폐지)", "KOSDAQ" if mk.group(1) == "코스닥" else "KOSPI", 0))
+    except Exception:
+        pass
+    return out
+
+
 def sma(a, n):
     out, s = [None] * len(a), 0.0
     for i, x in enumerate(a):
@@ -335,6 +365,10 @@ def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None, rank=0):
                     ex, why = stop, "손절"
                     break
                 peak = max(peak, b["h"])
+                if code in DELISTED and j > k and b["v"] <= 0:   # 거래정지 → 못 팔고 폐지까지 감
+                    ex, why = cs[-1]["c"] * 0.2, "거래정지→상장폐지(-80% 가정)"
+                    j = len(cs) - 1
+                    break
                 if j == k:
                     continue
                 if xk == "R" and I["r2"][j] is not None and I["r2"][j] > o.get("x2", 70):
@@ -352,6 +386,8 @@ def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None, rank=0):
             if ex is None:
                 if j - k + 1 >= H:
                     ex, why = cs[j]["c"], f"{H}일 지나 정리"
+                elif code in DELISTED:
+                    ex, why = cs[-1]["c"] * 0.2, "상장폐지(정리매매 -80% 가정)"
                 else:
                     ex, why = cs[-1]["c"], "보유 중(기간 끝)"
             pct = (ex / entry - 1) * 100 - p["cost"]
@@ -471,6 +507,13 @@ def backtest(p, prog=lambda m: None):
     uni, errs = universe(UNI.get((p0 or {}).get("set"), 150))
     if not uni:
         raise RuntimeError("종목 목록을 못 받았어요: " + "; ".join(errs[:2]))
+    if (p0 or {}).get("delist"):
+        prog("상장폐지 종목 목록 받는 중…")
+        have = {u[0] for u in uni}
+        dl = [u for u in delisted() if u[0] not in have]
+        if not dl:
+            errs.append("상장폐지 목록을 못 받았어요 (KIND)")
+        uni = uni + dl
     idx = fetch_days("KOSPI", p["days"] + 200)
     if not idx:
         raise RuntimeError("코스피 지수를 못 받았어요")
@@ -588,7 +631,7 @@ def backtest(p, prog=lambda m: None):
         v["posMonths"] = sum(1 for d in ms.values() if d["won"] > 0)
     ok = [k for k, v in enumerate(vs) if v["perDay"] >= 1 and all(x > 0 for x in v["quarters"]) and v["noTop5"] > 0]
     best = max(ok or range(len(vs)), key=lambda k: (vs[k]["total"] / vs[k]["maxDD"]) if vs[k]["maxDD"] else vs[k]["total"])
-    return dict(set=(p0 or {}).get("set", "final"), time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
+    return dict(set=(p0 or {}).get("set", "final"), delist=bool((p0 or {}).get("delist")), delistN=sum(1 for u in uni if u[0] in DELISTED), time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
                 start=start.strftime("%Y-%m-%d"), end=end.strftime("%Y-%m-%d"), variants=vs, best=best, passed=ok, kospi=kospi, bench=bench,
                 trades=sorted(takenAll[best], key=lambda t: t["buy"]),
                 tradesBy=[sorted(takenAll[k], key=lambda t: t["buy"]) for k in range(len(vs))], errs=errs)
@@ -929,7 +972,7 @@ def api_csv():
     w.writerow([f"국장 스윙 백테스트 (일봉): {r['start']}~{r['end']} · 코스피·코스닥 시총 상위 {r['stocks']}종목 중 {r['used']}개 · "
                 f"20일 평균 거래대금 {p['minValue'] / 1e8:.0f}억↑ · 지정가(종가 -3% 또는 -4%)는 다음 날만 · 손절 -12% · 최대 5일 · "
                 f"시작 {p['capital']:,}원 · 동시에 최대 10종목(12자리는 실험 이름에) · 한 번 = 굴리는 돈 ÷ 자리 수 · 전체 돈이 최고 기록을 넘을 때 새로 번 순수익의 {100 - p['reinvest']}%는 따로 빼두고 {p['reinvest']}%는 다시 굴림(복리) · 비용(수수료+세금) 왕복 {p['cost']}% 가정 · "
-                f"갭 하락은 시가에 손절 · 판 다음 날부터 같은 종목 다시 살 수 있음 · 시총 상위는 지금 기준이라 예전에 망한 종목은 빠져 있음(결과가 실제보다 좋게 나올 수 있음)"])
+                f"갭 하락은 시가에 손절 · 판 다음 날부터 같은 종목 다시 살 수 있음 · " + (f"상장폐지 종목 {r.get('delistN', 0)}개 포함(시총 순위 없이 전부 넣음 · 폐지 때 들고 있으면 -80% 가정 · 거래정지 되면 못 팔고 폐지까지)" if r.get("delist") else "시총 상위는 지금 기준이라 예전에 망한 종목은 빠져 있음(결과가 실제보다 좋게 나올 수 있음)")])
     qs = r["variants"][0]["qStart"]
     k = r["kospi"]
     w.writerow([f"비교: 코스피 그냥 들고 있기 {k['start']:,.0f} → {k['end']:,.0f} = {k['pct']:+.1f}% ({p['capital']:,}원이면 {k['won']:+,.0f}원)"])
@@ -1037,7 +1080,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <div class="card"><b>2. 최종 3가지 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
 200일선 위에서 이틀 새 크게 밀린 종목을 다음 날 종가보다 싸게 사요. 코스피 50일선 아래면 금액 절반, FOMC 발표 앞뒤는 쉬어요.<br>
 반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
-<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
+<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><button id="bt4" class="sub">🧪 위 시험 + 상장폐지 종목 포함 (생존자 편향 확인 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 </div>
 <script>
@@ -1059,10 +1102,11 @@ ${(r.bench||[]).map(b=>`비교 · ${b.name}: 1년 ${pc(b.yearPct||0)} (가장 �
 ${(r.errs||[]).length?`<br>주의: ${r.errs.join(" / ")}`:""}</p></div>${cards}
 <div class="card"><a class="btn" href="/api/csv">백테스트 CSV 저장 (월별·매매 기록 포함)</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
-$("#bt").disabled=$("#bt2").disabled=$("#bt3").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
+$("#bt").disabled=$("#bt2").disabled=$("#bt3").disabled=$("#bt4").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
 $("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});poll();};
 $("#bt2").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"pump2"})});poll();};
 $("#bt3").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp"})});poll();};
+$("#bt4").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp",delist:true})});poll();};
 poll();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
 
