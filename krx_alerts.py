@@ -67,33 +67,35 @@ def evening(st, now):
         print("오늘은 장이 안 열렸어요", r["today"])
         return None
     k = r["kospi"]
-    head = (f"📊 <b>{r['today']} 국장 스윙</b> (장 마감 전 {now:%H:%M} 가격 기준)\n"
-            f"코스피 50일선 {'위 → 정상 금액' if k['up'] else '아래 → 금액 절반'}"
+    head = (f"📊 <b>{r['today'][5:]} 국장 스윙</b> ({now:%H:%M} 기준)\n"
+            f"코스피 {'50일선 위 → 정상 금액' if k['up'] else '50일선 아래 → 금액 절반'}"
             + (f" · 간밤 나스닥 {sg(r['nasdaq']['chg'])}" if r.get("nasdaq") else ""))
     if r["fomcNext"]:
         head += f"\n⚠️ 내일({r['next']})은 FOMC 날이라 새로 안 사요"
-    head += "\n📈 크게 밀린 종목 · 🚀 급등 후 눌림(익절가에 지정가 매도도 같이 걸기)"
     msgs, orders = [head], {}
-    for s in r["strategies"]:
+    # 12/17: 알림이 너무 길어서 📈+🚀(추천)만 자세히 보내고, 📈 비교용은 모의 성적 한 줄만
+    for si, s in enumerate(r["strategies"]):
         pp = s["paper"]
-        m = [f"<b>{s['name']}</b>",
-             f"모의매매 {pp['start']}~: <b>{sw(pp['equity'] - pp['capital'])}원 ({sg((pp['equity'] / pp['capital'] - 1) * 100)})</b> · 끝난 매매 {pp['trades']}번 성공 {pp['wins']}번"]
+        perf = f"{sw(pp['equity'] - pp['capital'])}원 ({sg((pp['equity'] / pp['capital'] - 1) * 100)}) · 끝난 매매 {pp['trades']}번 성공 {pp['wins']}번"
+        if si > 0:
+            msgs.append(f"<i>참고 · {s['name']} 모의: {perf}</i>")
+            continue
+        m = [f"💰 모의매매 {pp['start']}~: <b>{perf}</b>"]
         if s["sold"]:
-            m.append("\n🔴 <b>오늘 동시호가(15:20~15:30)에 팔기</b>")
-            m += [f"• {ic(x)} {stock(x)} — {x['why']} {sg(x['pct'])}" for x in s["sold"]]
+            m.append("\n🔴 <b>오늘 15:20~15:30에 팔기</b>")
+            m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])} ({x['why']})" for x in s["sold"]]
         if s["open"]:
             m.append("\n🟢 <b>들고 가요</b>")
-            m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])} · 손절 {w(x['stop'])}" + (f" · 익절 {w(x['tp'])}" if x.get("tp") else "") + f" · {x['held']}일째"
-                  + (" → <b>내일 종가 정리</b>" if x["left"] <= 1 else "") for x in s["open"]]
+            m += [f"• {ic(x)} {stock(x)} {sg(x['pct'])}" + (" → <b>내일 종가 정리</b>" if x["left"] <= 1 else "") for x in s["open"]]
         if not r["fomcNext"]:
             if s["orders"]:
-                m.append(f"\n📝 <b>내일 지정가 주문</b> (빈 자리 {s['free']}/{s['slots']})")
-                m += [f"• {ic(x)} {stock(x)} 지정가 <b>{w(x['limit'])}원</b> · 손절 {w(x['stop'])}원"
-                      + (f" · 익절 {w(x['tpPrice'])}원" if x.get("tpPrice") else "") for x in s["orders"]]
+                m.append(f"\n📝 <b>내일 살 것</b> (지정가)")
+                m += [f"• {ic(x)} {stock(x)} <b>{w(x['limit'])}원</b> · 손절 {w(x['stop'])}"
+                      + (f" · 익절 {w(x['tpPrice'])}" if x.get("tpPrice") else "") for x in s["orders"]]
                 if s["nqSkip"]:
-                    m.append("※ 내일 아침 8시에 간밤 나스닥 확인해서 -2% 넘게 빠졌으면 취소 알림 보내요")
+                    m.append("※ 간밤 나스닥 -2% 넘게 빠지면 아침 8시에 취소 알림")
             else:
-                m.append("\n📝 내일 주문: " + ("자리가 다 찼어요" if not s["free"] else "신호 없어요"))
+                m.append("\n📝 내일 살 것: " + ("자리 다 참" if not s["free"] else "없음"))
         orders[s["name"]] = dict(nqSkip=s["nqSkip"], names=[x["name"] for x in s["orders"]])
         msgs.append("\n".join(m))
     st["orders"] = dict(date=r["next"], fomc=r["fomcNext"], by=orders)
