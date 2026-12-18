@@ -840,10 +840,10 @@ def _next_day(t):
 # 실전에 쓰는 신호 두 가지와, 그걸 섞은 전략
 # 12/17 최종본: 📈+🚀 둘 다 익절 +3% (8년·상장폐지 230개 포함: 1년 27.4% · 최대 -7.4% · 이긴 비율 70% · 매년 플러스)
 LIVE_V = [("📈 크게 밀린 종목", "E", "R", {**_FE, "lb": -4, "tp": 3}),
-          ("🚀 급등 후 눌림", "P", "R", {**_Q, "volx": 5, "tp": 3}),
+          ("🚀 급등 후 눌림", "P", "R", {**_Q, "volx": 5, "tp": 3, "lb": -1}),      # 12/18: 지정가 -2% → -1%
           ("📈 예전 규칙 (익절 없음)", "E", "R", {**_FE, "lb": -4}),
           ("🚀 예전 규칙 (익절 +10%)", "P", "R", {**_Q, "volx": 5})]
-LIVE_S = [("📈+🚀 최종 (익절 +3%)", [0, 1], {**_FE, "lb": -4}),
+LIVE_S = [("📈+🚀 최종 (🚀 -1% · 익절 +3%)", [0, 1], {**_FE, "lb": -4}),
           ("📈+🚀 예전 규칙 (비교용)", [2, 3], {**_FE, "lb": -4})]
 
 
@@ -1286,7 +1286,7 @@ h+=`<p><b>📝 ${r.next.slice(5).replace("-","/")} 지정가 주문</b> <small c
 if(r.fomcNext)h+=`<div class="note dn">FOMC 날이라 쉬어요</div>`;
 else if(!s.orders.length)h+=`<div class="note">${s.free?"신호 없어요":"자리가 다 찼어요"}</div>`;
 else{const hasTp=s.orders.some(x=>x.tpPrice);h+=`<table><tr><th>종목</th><th>지정가</th><th>손절</th>${hasTp?"<th>익절</th>":""}</tr>`+s.orders.map(x=>`<tr><td>${ic(x)} <b>${x.name}</b></td><td><b>${nf(x.limit)}</b></td><td>${nf(x.stop)}</td>${hasTp?`<td>${x.tpPrice?nf(x.tpPrice):"-"}</td>`:""}</tr>`).join("")+`</table>
-<p class="note">📈 크게 밀린 종목(종가 -4%, 익절 +3%) · 🚀 급등 후 눌림(종가 -2%, 익절 +3%) · 한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만</p>
+<p class="note">📈 크게 밀린 종목(종가 -4%, 익절 +3%) · 🚀 급등 후 눌림(종가 -1%, 익절 +3%) · 한 종목에 굴리는 돈의 ${k.up?"1/10":"1/20 (코스피 50일선 아래라 절반)"}씩 · 지정가는 내일 하루만</p>
 <details><summary class="note">자세히 (오늘 등락 · RSI · 모의 수량)</summary>${s.orders.map(x=>`<div class="note">${ic(x)} ${x.name} (${x.code}) 오늘 ${nf(x.close)} ${sg(x.chg)} · 2일 RSI ${x.r2.toFixed(1)} · 모의 ${x.qty?x.qty+"주":"1주 값이 금액보다 커서 못 삼"}</div>`).join("")}</details>`;}
 if(pp.recent.length)h+=`<details><summary class="note">최근 끝난 모의매매</summary>${pp.recent.map(x=>`<div class="note">${x.sell} ${ic(x)} ${x.name} ${sg(x.pct)} (${won(x.won)}원) · ${x.why}</div>`).join("")}</details>`;
 h+=`</div>`;$("#lvRes").innerHTML=h;}

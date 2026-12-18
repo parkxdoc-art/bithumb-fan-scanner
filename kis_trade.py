@@ -38,7 +38,7 @@ def plan(st, r, now):
     cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"]) >= 1 and x["code"] not in pos]
     free = max(SLOTS - len(pos), 0)
     pick = [] if r["fomcNext"] else cand[:free]
-    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"]) for x in pick])
+    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], lb=x.get("lb")) for x in pick])
     if r["fomcNext"]:
         return "📝 내일은 FOMC 날이라 안 사요"
     if not pick:
@@ -71,6 +71,8 @@ def _buy(S, today, out):
     S["pending"] = {}
     for x in p.get("list", []):
         try:
+            if x.get("kind") == "P" and x.get("lb") is None and not p.get("force"):   # 12/18 전에 -2%로 짠 계획 → -1%로 고쳐서 주문
+                x = dict(x, limit=krx.floor_tick(x["limit"] / 0.98 * 0.99))
             q = _qty(x["limit"])
             if q < 1:
                 out.append(f"⚠️ {x['name']} 1주 값이 {_w(AMT)}원보다 비싸서 안 사요")
