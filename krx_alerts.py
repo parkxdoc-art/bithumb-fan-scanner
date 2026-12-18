@@ -95,10 +95,8 @@ def evening(st, now):
         if not r["fomcNext"]:
             if s["orders"]:
                 m.append(f"\n📝 <b>내일 살 것</b> (지정가)")
-                m += [f"• {ic(x)} {stock(x)} <b>{w(x['limit'])}원</b>" + (f" (🇺🇸↑면 {w(x['limitUp'])}원)" if x.get("limitUp") else "")
-                      + f" · 손절 {w(x['stop'])}" + (f" · 익절 {w(x['tpPrice'])}" if x.get("tpPrice") else "") for x in s["orders"]]
-                if any(x.get("limitUp") for x in s["orders"]):
-                    m.append("※ 간밤 나스닥이 +0.5% 넘게 오르면 괄호 가격으로 사요")
+                m += [f"• {ic(x)} {stock(x)} <b>{w(x['limit'])}원</b> · 손절 {w(x['stop'])}"
+                      + (f" · 익절 {w(x['tpPrice'])}" if x.get("tpPrice") else "") for x in s["orders"]]
                 if s["nqSkip"]:
                     m.append("※ 간밤 나스닥 -2% 넘게 빠지면 아침 8시에 취소 알림")
             else:

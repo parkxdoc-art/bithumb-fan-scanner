@@ -16,20 +16,6 @@ AMT = float(os.environ.get("KIS_AMOUNT") or 1000000)     # 종목당 금액
 SLOTS = int(os.environ.get("KIS_SLOTS") or 10)      # 12/17: 모의매매처럼 10자리
 SL = {"E": 12, "P": 10}
 TP = {"E": 3, "P": 3}      # 12/17 최종본: 둘 다 익절 +3%
-NQ_UP = 0.5                # 12/18: 간밤 나스닥이 이만큼(%) 넘게 오르면 지정가 1% 올려서(limitUp) 주문
-
-
-def _nasdaq(today):
-    """오늘 아침 기준 간밤 나스닥 등락% (날짜, %) — 못 받거나 오래된 값이면 None"""
-    try:
-        from datetime import date, timedelta
-        nq = krx.fetch_us("^IXIC")
-        d = sorted(x for x in nq if x < date.fromisoformat(today))
-        if len(d) < 2 or (date.fromisoformat(today) - d[-1]).days > 4:
-            return None
-        return d[-1], (nq[d[-1]] / nq[d[-2]] - 1) * 100
-    except Exception:
-        return None
 
 
 def _w(v):
@@ -52,13 +38,12 @@ def plan(st, r, now):
     cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"]) >= 1 and x["code"] not in pos]
     free = max(SLOTS - len(pos), 0)
     pick = [] if r["fomcNext"] else cand[:free]
-    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], limitUp=x.get("limitUp")) for x in pick])
+    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"]) for x in pick])
     if r["fomcNext"]:
         return "📝 내일은 FOMC 날이라 안 사요"
     if not pick:
         return f"📝 내일 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
-    return f"📝 <b>내일 9시 자동 주문 (종목당 {_w(AMT)}원어치)</b>\n" + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'])}주 × 지정가 {_w(x['limit'])}원"
-                     + (f" (🇺🇸 나스닥 +{NQ_UP}%↑면 {_w(x['limitUp'])}원)" if x.get("limitUp") else "") for x in pick)
+    return f"📝 <b>내일 9시 자동 주문 (종목당 {_w(AMT)}원어치)</b>\n" + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'])}주 × 지정가 {_w(x['limit'])}원" for x in pick)
 
 
 def _buy(S, today, out):
@@ -84,14 +69,8 @@ def _buy(S, today, out):
         return
     S["bought"] = today
     S["pending"] = {}
-    nq = _nasdaq(today) if any(x.get("limitUp") for x in p.get("list", [])) else None
-    up = bool(nq and nq[1] >= NQ_UP)
-    if nq:
-        out.append(f"🇺🇸 간밤 나스닥 {nq[1]:+.2f}% ({nq[0]:%m/%d}) → " + ("<b>지정가 1% 올려서 주문</b>" if up else "원래 지정가로 주문"))
     for x in p.get("list", []):
         try:
-            if up and x.get("limitUp"):
-                x = dict(x, limit=x["limitUp"])
             q = _qty(x["limit"])
             if q < 1:
                 out.append(f"⚠️ {x['name']} 1주 값이 {_w(AMT)}원보다 비싸서 안 사요")
