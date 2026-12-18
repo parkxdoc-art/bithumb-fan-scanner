@@ -439,6 +439,12 @@ FINSET = [("📈 크게 밀린 종목 (종가 -4% · 익절 +3%)", "E", "R", _E3
 COMBOS["fin"] = [("⭐ 📈+🚀 최종본", [0, 1], {**_FE, "lb": -4})]
 UNI["fin"] = 500
 SETS["fin"] = FINSET
+# 12/18 실전 100만 원 시드 시험: 몇 칸으로 나눌지 (1주 단위 · 번 돈 전부 다시 굴림)
+COMBOS["seed"] = [("기준: 500만 원 · 10칸 · 번 돈 50% 굴림 (지금 백테스트)", [0, 1], {**_FE, "lb": -4})] + \
+    [(f"100만 원 · {_n}칸 (한 종목 약 {100 // _n}만 원) · 1주 단위 · 완전 복리", [0, 1], {**_FE, "lb": -4, "pos": _n, "cap": 1e6, "reinv": 100, "intq": True})
+     for _n in (10, 7, 5, 4, 3)]
+UNI["seed"] = 500
+SETS["seed"] = FINSET
 PUMP_COMMON = ("급등 후 눌림 공통: 시총 상위 300 · 거래대금 30억↑ · 급등날 거래량 3배↑(P8은 5배) · 급등 하나에 신호 한 번 · 다음 날 지정가 하루만 · "
                "10자리 · 코스피 50일선 아래면 금액 절반 · FOMC 앞뒤 쉬기 · 정리: 2일 RSI 70↑ / 최대 보유일 / 손절")
 
@@ -613,7 +619,13 @@ def _portfolio(cands, p, maxPos=None, o=None):
         if o.get("brake") and (hw - pool - bank) / hw * 100 >= o["brake"]:
             amt *= 0.5
         today[t["buy"]] = today.get(t["buy"], 0) + 1
-        if amt < 10000:
+        if o.get("intq"):                    # 1주 단위로만 (작은 시드 시험)
+            amt = int(amt // t["entry"]) * t["entry"] if t.get("entry") else 0
+            if amt <= 0:
+                skipped += 1
+                o["_noq"] = o.get("_noq", 0) + 1
+                continue
+        elif amt < 10000:
             skipped += 1
             continue
         x = dict(t, amount=amt, won=amt * t["pct"] / 100, gross=amt * (t["pct"] + p["cost"]) / 100)
@@ -734,15 +746,19 @@ def backtest(p, prog=lambda m: None):
         takenAll[k] = taken
         s = _summ(taken, p, start, end)
         s.update(name=vn, entry=ek, exitKey=xk, unlimited=unl, cands=len(per[k]), skipped=pf["skipped"],
-                 pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - p["capital"]) / p["capital"] * 100)
+                 pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - pp["capital"]) / pp["capital"] * 100)
         vs.append(s)
     for cn, ks, o in COMBOS.get((p0 or {}).get("set"), []):      # 섞기: 여러 실험 신호를 같은 자리에서 같이 굴림
         cands = [t for kk in ks for t in per[kk]]
-        taken, pf = _portfolio(cands, p, o.get("pos"), o)
+        pp = dict(p, capital=o.get("cap", p["capital"]), reinvest=o.get("reinv", p["reinvest"]))   # 조합마다 시작 돈·복리 비율 바꾸기
+        o = dict(o)
+        taken, pf = _portfolio(cands, pp, o.get("pos"), o)
         k = len(vs)
         takenAll[k] = taken
-        s = _summ(taken, p, start, end)
-        s.update(name=cn, entry="mix", exitKey="mix", unlimited=sum(t["won"] for t in cands), cands=len(cands), skipped=pf["skipped"],
+        s = _summ(taken, pp, start, end)
+        if o.get("_noq"):
+            cn = f"{cn} (1주도 못 사서 건너뜀 {o['_noq']}번)"
+        s.update(cap=pp["capital"], name=cn, entry="mix", exitKey="mix", unlimited=sum(t["won"] for t in cands), cands=len(cands), skipped=pf["skipped"],
                  pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - p["capital"]) / p["capital"] * 100)
         vs.append(s)
     k0 = max(bisect_right(its, start) - 1, 0)
@@ -773,7 +789,7 @@ def backtest(p, prog=lambda m: None):
     for b in bench:
         b["yearPct"] = ((1 + b["pct"] / 100) ** (365 / p["days"]) - 1) * 100
     for k, v in enumerate(vs):
-        eq, ys, ms = float(p["capital"]), {}, {}
+        eq, ys, ms = float(v.get("cap", p["capital"])), {}, {}
         for t in sorted(takenAll[k], key=lambda t: t["sell"]):
             y, m = f"{t['sell']:%Y}", f"{t['sell']:%Y-%m}"
             ys.setdefault(y, dict(n=0, win=0, won=0.0, base=eq))
@@ -1154,7 +1170,7 @@ def api_csv():
                     "" if v["pf"] is None else round(v["pf"], 2), round(v["first"]), round(v["second"]), round(v["noTop5"]),
                     round(v["avgHold"], 1), v["exits"]] + [round(x) for x in v["quarters"]] + ["⭐" if k == r["best"] else ("통과" if k in r["passed"] else "")])
     w.writerow([])
-    w.writerow([PUMP_COMMON if r.get("set") in ("pump", "pump2", "tp", "nq", "sl", "nqup", "nqup3", "lb", "ptp", "tp2", "fin") else COMMON])
+    w.writerow([PUMP_COMMON if r.get("set") in ("pump", "pump2", "tp", "nq", "sl", "nqup", "nqup3", "lb", "ptp", "tp2", "fin", "seed") else COMMON])
     vs = r["variants"]
     w.writerow([])
     w.writerow(["연도별"] + sum([[f"{v['name']} 매매", "성공률%", "손익(원)", "그해 수익률%"] for v in vs], []))
@@ -1244,7 +1260,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <button class="sub" id="chk">데이터 점검</button><div id="chkOut" class="note"></div></div>
 <div class="card"><b>2. 최종본 백테스트 (8년, 일봉)</b><p class="note">📈 크게 밀린 종목(종가 -4%) + 🚀 급등 후 눌림(종가 -1%) · 둘 다 익절 +3% · 📈 손절 -12% · 🚀 손절 -10% · 최대 5일 · 동시에 10종목 · 코스피 50일선 아래면 금액 절반 · FOMC 날 쉬기.<br>
 코스피·코스닥 시총 상위 500종목 + 상장폐지 종목 포함 · 시작 500만 원 · 새로 번 순수익의 50%만 다시 굴려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
-<button id="bt">⭐ 최종본 백테스트 (상장폐지 포함 · 20~30분)</button><button id="bt11" class="sub">🎯 익절 낮추기 시험: +2% · +2.5% · +3% (상장폐지 포함 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
+<button id="bt">⭐ 최종본 백테스트 (상장폐지 포함 · 20~30분)</button><button id="bt12" class="sub">💰 100만 원 실전 시험: 10칸 · 7칸 · 5칸 · 4칸 · 3칸 (상장폐지 포함 · 20~30분)</button><button id="bt11" class="sub">🎯 익절 낮추기 시험: +2% · +2.5% · +3% (상장폐지 포함 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 </details>
 </div>
@@ -1267,8 +1283,9 @@ ${(r.bench||[]).map(b=>`비교 · ${b.name}: 1년 ${pc(b.yearPct||0)} (가장 �
 ${(r.errs||[]).length?`<br>주의: ${r.errs.join(" / ")}`:""}</p></div>${cards}
 <div class="card"><a class="btn" href="/api/csv">백테스트 CSV 저장 (월별·매매 기록 포함)</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
-$("#bt").disabled=$("#bt11").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
+$("#bt").disabled=$("#bt11").disabled=$("#bt12").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
 $("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"fin",delist:true})});poll();};
+$("#bt12").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"seed",delist:true})});poll();};
 $("#bt11").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp2",delist:true})});poll();};
 poll();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
