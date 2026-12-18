@@ -22,8 +22,24 @@ def _w(v):
     return f"{round(v):,}"
 
 
-def _qty(limit):
-    return int(AMT // limit) if limit > 0 else 0
+def _qty(limit, amt=None):
+    return int((amt or AMT) // limit) if limit > 0 else 0
+
+
+# 12/18 실전(KIS_MODE=real)은 계좌 돈으로 금액 자동 계산: 300만 원 미만 5칸 · 이상 10칸 (KIS_AMOUNT를 넣으면 그 금액으로 고정)
+AUTO = kis.MODE == "real" and not os.environ.get("KIS_AMOUNT")
+BIG = 3000000
+
+
+def _sizing(r):
+    """(종목당 금액, 칸 수, 설명) — 코스피 50일선 아래면 금액 절반 (백테스트와 같음)"""
+    if not AUTO:
+        return AMT, SLOTS, ""
+    total = kis.balance()[1]["total"]
+    slots = 5 if total < BIG else 10
+    half = not (r.get("kospi") or {}).get("up", True)
+    amt = total / slots * (0.5 if half else 1)
+    return amt, slots, f"계좌 {_w(total)}원 ÷ {slots}칸" + (" × 절반(코스피 50일선 아래)" if half else "")
 
 
 def _ic(k):
@@ -35,15 +51,20 @@ def plan(st, r, now):
     S = st.setdefault("kis", {})
     pos = S.get("pos", {})
     s = r["strategies"][0]
-    cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"]) >= 1 and x["code"] not in pos]
-    free = max(SLOTS - len(pos), 0)
+    try:
+        amt, slots, how = _sizing(r)
+    except Exception as e:                # 잔고를 못 읽으면 실전에서 엉뚱한 금액으로 사지 않게 내일은 안 삼
+        S["plan"] = dict(date=r["next"], list=[])
+        return f"⚠️ 계좌 잔고를 못 읽어서 내일은 안 사요 ({e})"
+    cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"], amt) >= 1 and x["code"] not in pos]
+    free = max(slots - len(pos), 0)
     pick = [] if r["fomcNext"] else cand[:free]
-    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], lb=x.get("lb")) for x in pick])
+    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], lb=x.get("lb"), amt=amt) for x in pick])
     if r["fomcNext"]:
         return "📝 내일은 FOMC 날이라 안 사요"
     if not pick:
         return f"📝 내일 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
-    return f"📝 <b>내일 9시 자동 주문 (종목당 {_w(AMT)}원어치)</b>\n" + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'])}주 × 지정가 {_w(x['limit'])}원" for x in pick)
+    return f"📝 <b>내일 9시 자동 주문 (종목당 {_w(amt)}원어치{' · ' + how if how else ''})</b>\n" + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'], amt)}주 × 지정가 {_w(x['limit'])}원" for x in pick)
 
 
 def _buy(S, today, out):
@@ -73,9 +94,9 @@ def _buy(S, today, out):
         try:
             if x.get("kind") == "P" and x.get("lb") is None and not p.get("force"):   # 12/18 전에 -2%로 짠 계획 → -1%로 고쳐서 주문
                 x = dict(x, limit=krx.floor_tick(x["limit"] / 0.98 * 0.99))
-            q = _qty(x["limit"])
+            q = _qty(x["limit"], x.get("amt"))
             if q < 1:
-                out.append(f"⚠️ {x['name']} 1주 값이 {_w(AMT)}원보다 비싸서 안 사요")
+                out.append(f"⚠️ {x['name']} 1주 값이 {_w(x.get('amt') or AMT)}원보다 비싸서 안 사요")
                 continue
             o = kis.order("buy", x["code"], q, x["limit"], "00")
             S["pending"][x["code"]] = dict(x, qty=q, **o)
