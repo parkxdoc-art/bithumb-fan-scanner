@@ -434,6 +434,11 @@ COMBOS["tp2"] = [("⭐ 최종 그대로: 둘 다 익절 +3%", [2, 5], {**_FE, "l
                  ("📈 +2.5% · 🚀 +3%", [1, 5], {**_FE, "lb": -4})]
 UNI["tp2"] = 500
 SETS["tp2"] = TP2SET
+# 12/18 관리 도구 정리: 최종본 백테스트 (📈 -4% · 🚀 -1% · 둘 다 익절 +3%)
+FINSET = [("📈 크게 밀린 종목 (종가 -4% · 익절 +3%)", "E", "R", _E3), ("🚀 급등 후 눌림 (종가 -1% · 익절 +3%)", "P", "R", {**_P3, "lb": -1})]
+COMBOS["fin"] = [("⭐ 📈+🚀 최종본", [0, 1], {**_FE, "lb": -4})]
+UNI["fin"] = 500
+SETS["fin"] = FINSET
 PUMP_COMMON = ("급등 후 눌림 공통: 시총 상위 300 · 거래대금 30억↑ · 급등날 거래량 3배↑(P8은 5배) · 급등 하나에 신호 한 번 · 다음 날 지정가 하루만 · "
                "10자리 · 코스피 50일선 아래면 금액 절반 · FOMC 앞뒤 쉬기 · 정리: 2일 RSI 70↑ / 최대 보유일 / 손절")
 
@@ -1149,7 +1154,7 @@ def api_csv():
                     "" if v["pf"] is None else round(v["pf"], 2), round(v["first"]), round(v["second"]), round(v["noTop5"]),
                     round(v["avgHold"], 1), v["exits"]] + [round(x) for x in v["quarters"]] + ["⭐" if k == r["best"] else ("통과" if k in r["passed"] else "")])
     w.writerow([])
-    w.writerow([PUMP_COMMON if r.get("set") in ("pump", "pump2", "tp", "nq", "sl", "nqup", "nqup3", "lb", "ptp", "tp2") else COMMON])
+    w.writerow([PUMP_COMMON if r.get("set") in ("pump", "pump2", "tp", "nq", "sl", "nqup", "nqup3", "lb", "ptp", "tp2", "fin") else COMMON])
     vs = r["variants"]
     w.writerow([])
     w.writerow(["연도별"] + sum([[f"{v['name']} 매매", "성공률%", "손익(원)", "그해 수익률%"] for v in vs], []))
@@ -1237,10 +1242,9 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <details class="card" style="padding:14px 16px"><summary style="font-weight:700;color:#5b6670">🔧 관리 도구 (데이터 점검 · 백테스트) — 평소엔 안 열어도 돼요</summary>
 <div class="card"><b>1. 데이터 점검</b><p class="note">네이버 금융에서 종목 목록과 일봉이 잘 오는지 먼저 확인해요. 10초쯤 걸려요.</p>
 <button class="sub" id="chk">데이터 점검</button><div id="chkOut" class="note"></div></div>
-<div class="card"><b>2. 최종 3가지 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
-200일선 위에서 이틀 새 크게 밀린 종목을 다음 날 종가보다 싸게 사요. 코스피 50일선 아래면 금액 절반, FOMC 발표 앞뒤는 쉬어요.<br>
-반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
-<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><button id="bt11" class="sub">🎯 익절 낮추기 시험: +2% · +2.5% · +3% (상장폐지 포함 · 30~40분)</button><button id="bt10" class="sub">🚀 급등주 익절 시험: +3% ~ +7% (상장폐지 포함 · 50~60분)</button><button id="bt9" class="sub">🎚️ 지정가 깊이 시험: 종가 그대로 ~ -5% (상장폐지 포함 · 40~50분)</button><button id="bt8" class="sub">🚀 나스닥 +2%·+3% 크게 오른 날 공격적으로 시험 (상장폐지 포함 · 40~50분)</button><button id="bt7" class="sub">📈 나스닥 상승 시 공격적으로 시험 (상장폐지 포함 · 30~40분)</button><button id="bt6" class="sub">✂️ 손절 짧게 시험: -8% · -6% · -4% (상장폐지 포함 · 30~40분)</button><button id="bt5" class="sub">🇺🇸 나스닥 급락 시험: 안 사기 · 시가 정리 (상장폐지 포함 · 30~40분)</button><button id="bt4" class="sub">🧪 위 시험 + 상장폐지 종목 포함 (생존자 편향 확인 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
+<div class="card"><b>2. 최종본 백테스트 (8년, 일봉)</b><p class="note">📈 크게 밀린 종목(종가 -4%) + 🚀 급등 후 눌림(종가 -1%) · 둘 다 익절 +3% · 📈 손절 -12% · 🚀 손절 -10% · 최대 5일 · 동시에 10종목 · 코스피 50일선 아래면 금액 절반 · FOMC 날 쉬기.<br>
+코스피·코스닥 시총 상위 500종목 + 상장폐지 종목 포함 · 시작 500만 원 · 새로 번 순수익의 50%만 다시 굴려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
+<button id="bt">⭐ 최종본 백테스트 (상장폐지 포함 · 20~30분)</button><button id="bt11" class="sub">🎯 익절 낮추기 시험: +2% · +2.5% · +3% (상장폐지 포함 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 </details>
 </div>
@@ -1263,18 +1267,9 @@ ${(r.bench||[]).map(b=>`비교 · ${b.name}: 1년 ${pc(b.yearPct||0)} (가장 �
 ${(r.errs||[]).length?`<br>주의: ${r.errs.join(" / ")}`:""}</p></div>${cards}
 <div class="card"><a class="btn" href="/api/csv">백테스트 CSV 저장 (월별·매매 기록 포함)</a></div>`;}
 async function poll(){try{const r=await (await fetch("/api/bt")).json();$("#btMsg").textContent=r.state==="running"?"⏳ "+r.msg:r.state==="error"?"❌ "+r.msg:r.state==="done"?"✅ 완료":"";
-$("#bt").disabled=$("#bt2").disabled=$("#bt3").disabled=$("#bt4").disabled=$("#bt5").disabled=$("#bt6").disabled=$("#bt11").disabled=$("#bt10").disabled=$("#bt9").disabled=$("#bt8").disabled=$("#bt7").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
-$("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});poll();};
-$("#bt2").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"pump2"})});poll();};
-$("#bt3").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp"})});poll();};
+$("#bt").disabled=$("#bt11").disabled=r.state==="running";show(r.result);if(r.state==="running")setTimeout(poll,3000);}catch(e){setTimeout(poll,5000);}}
+$("#bt").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"fin",delist:true})});poll();};
 $("#bt11").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp2",delist:true})});poll();};
-$("#bt10").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"ptp",delist:true})});poll();};
-$("#bt9").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"lb",delist:true})});poll();};
-$("#bt8").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"nqup3",delist:true})});poll();};
-$("#bt7").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"nqup",delist:true})});poll();};
-$("#bt6").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"sl",delist:true})});poll();};
-$("#bt5").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"nq",delist:true})});poll();};
-$("#bt4").onclick=async()=>{await fetch("/api/bt",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({set:"tp",delist:true})});poll();};
 poll();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
 
