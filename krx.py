@@ -746,7 +746,7 @@ def backtest(p, prog=lambda m: None):
         takenAll[k] = taken
         s = _summ(taken, p, start, end)
         s.update(name=vn, entry=ek, exitKey=xk, unlimited=unl, cands=len(per[k]), skipped=pf["skipped"],
-                 pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - pp["capital"]) / pp["capital"] * 100)
+                 pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - p["capital"]) / p["capital"] * 100)
         vs.append(s)
     for cn, ks, o in COMBOS.get((p0 or {}).get("set"), []):      # 섞기: 여러 실험 신호를 같은 자리에서 같이 굴림
         cands = [t for kk in ks for t in per[kk]]
@@ -759,7 +759,7 @@ def backtest(p, prog=lambda m: None):
         if o.get("_noq"):
             cn = f"{cn} (1주도 못 사서 건너뜀 {o['_noq']}번)"
         s.update(cap=pp["capital"], name=cn, entry="mix", exitKey="mix", unlimited=sum(t["won"] for t in cands), cands=len(cands), skipped=pf["skipped"],
-                 pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - p["capital"]) / p["capital"] * 100)
+                 pool=pf["pool"], bank=pf["bank"], retPct=(pf["pool"] + pf["bank"] - pp["capital"]) / pp["capital"] * 100)
         vs.append(s)
     k0 = max(bisect_right(its, start) - 1, 0)
     kospi = dict(start=ic[k0], end=ic[-1], pct=(ic[-1] / ic[k0] - 1) * 100)
