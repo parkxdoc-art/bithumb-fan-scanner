@@ -416,11 +416,11 @@ COMBOS["lb"] = [(f"📈 {'종가 그대로' if _l == 0 else f'종가 {_l}%'} + �
                [("📈 -4% + 🚀 -3%", [4, 9], {**_FE, "lb": -4})]
 UNI["lb"] = 500
 SETS["lb"] = LBSET
-# 12/18 🚀 익절 시험: 지정가 -1% · -2% · 종가 그대로 × 익절 +3% · +4% · +5%
+# 12/18 🚀 익절 시험: 지정가 -1% · -2% · 종가 그대로 × 익절 +3% ~ +7%
 PTPSET = [("📈 최종 (-4% · 익절 +3%)", "E", "R", _E3)] + \
-         [(f"🚀 {'종가 그대로' if _l == 0 else f'종가 {_l}%'} · 익절 +{_t}%", "P", "R", {**_P3, "lb": _l, "tp": _t}) for _l in (-2, -1, 0) for _t in (3, 4, 5)]
+         [(f"🚀 {'종가 그대로' if _l == 0 else f'종가 {_l}%'} · 익절 +{_t}%", "P", "R", {**_P3, "lb": _l, "tp": _t}) for _l in (-2, -1, 0) for _t in (3, 4, 5, 6, 7)]
 COMBOS["ptp"] = [(f"📈 -4% + 🚀 {'종가 그대로' if _l == 0 else f'종가 {_l}%'} · 익절 +{_t}%" + (" ⭐ 지금 최종" if (_l, _t) == (-2, 3) else ""), [0, 1 + n], {**_FE, "lb": -4})
-                 for n, (_l, _t) in enumerate((_a, _b) for _a in (-2, -1, 0) for _b in (3, 4, 5))]
+                 for n, (_l, _t) in enumerate((_a, _b) for _a in (-2, -1, 0) for _b in (3, 4, 5, 6, 7))]
 UNI["ptp"] = 500
 SETS["ptp"] = PTPSET
 PUMP_COMMON = ("급등 후 눌림 공통: 시총 상위 300 · 거래대금 30억↑ · 급등날 거래량 3배↑(P8은 5배) · 급등 하나에 신호 한 번 · 다음 날 지정가 하루만 · "
@@ -1229,7 +1229,7 @@ td:first-child,th:first-child{text-align:left;white-space:normal}.up{color:#2e7d
 <div class="card"><b>2. 최종 3가지 백테스트 (8년, 일봉)</b><p class="note">코스피·코스닥 시가총액 상위 300종목 · 20일 평균 거래대금 30억↑ · 시작 500만 원, 동시에 최대 10종목 · 새로 번 순수익의 50%만 다시 굴려요(복리).<br>
 200일선 위에서 이틀 새 크게 밀린 종목을 다음 날 종가보다 싸게 사요. 코스피 50일선 아래면 금액 절반, FOMC 발표 앞뒤는 쉬어요.<br>
 반등하면(2일 RSI 70↑) 팔고, 5일 지나거나 -12%면 정리해요. 2018년 하락장, 2020년 폭락, 2022년 하락장까지 들어가요. 10~20분 걸려요. 화면을 꺼도 서버에서 계속 돌아요.</p>
-<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><button id="bt10" class="sub">🚀 급등주 익절 시험: +3% · +4% · +5% (상장폐지 포함 · 40~50분)</button><button id="bt9" class="sub">🎚️ 지정가 깊이 시험: 종가 그대로 ~ -5% (상장폐지 포함 · 40~50분)</button><button id="bt8" class="sub">🚀 나스닥 +2%·+3% 크게 오른 날 공격적으로 시험 (상장폐지 포함 · 40~50분)</button><button id="bt7" class="sub">📈 나스닥 상승 시 공격적으로 시험 (상장폐지 포함 · 30~40분)</button><button id="bt6" class="sub">✂️ 손절 짧게 시험: -8% · -6% · -4% (상장폐지 포함 · 30~40분)</button><button id="bt5" class="sub">🇺🇸 나스닥 급락 시험: 안 사기 · 시가 정리 (상장폐지 포함 · 30~40분)</button><button id="bt4" class="sub">🧪 위 시험 + 상장폐지 종목 포함 (생존자 편향 확인 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
+<button id="bt">백테스트 시작</button><button id="bt2" class="sub">🚀 급등 후 눌림 + 섞기 백테스트 (실험, 1,000종목 · 20~30분)</button><button id="bt3" class="sub">🎯 익절 +3% · +5% 시험 (1,000종목 · 20~30분)</button><button id="bt10" class="sub">🚀 급등주 익절 시험: +3% ~ +7% (상장폐지 포함 · 50~60분)</button><button id="bt9" class="sub">🎚️ 지정가 깊이 시험: 종가 그대로 ~ -5% (상장폐지 포함 · 40~50분)</button><button id="bt8" class="sub">🚀 나스닥 +2%·+3% 크게 오른 날 공격적으로 시험 (상장폐지 포함 · 40~50분)</button><button id="bt7" class="sub">📈 나스닥 상승 시 공격적으로 시험 (상장폐지 포함 · 30~40분)</button><button id="bt6" class="sub">✂️ 손절 짧게 시험: -8% · -6% · -4% (상장폐지 포함 · 30~40분)</button><button id="bt5" class="sub">🇺🇸 나스닥 급락 시험: 안 사기 · 시가 정리 (상장폐지 포함 · 30~40분)</button><button id="bt4" class="sub">🧪 위 시험 + 상장폐지 종목 포함 (생존자 편향 확인 · 30~40분)</button><div id="btMsg" class="note" style="margin-top:8px"></div></div>
 <div id="res"></div>
 </details>
 </div>
