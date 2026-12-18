@@ -998,6 +998,14 @@ async function paperUpdate(){
   btn.disabled = false; btn.textContent = "상태 업데이트";
   renderPaper();
 }
+// 12/18 끝난 매매 이름표: 왜 팔았는지 + 결과(약익절/손절) 그대로
+function doneLabel(t){
+  const res = t.won > 0 ? "약익절 완료" : t.won < 0 ? "손절 완료" : "본전 정리";
+  const m = {"손절필요(비트코인 급락)": `비트코인 급락으로 ${res}`, "지표 발표 전 정리": `지표 발표 전 ${res}`,
+             "힘없어 정리": "힘이 약해서 정리", "3일 정리": "3일 동안 안 올라서 정리",
+             "손절": "손절 완료", "익절": "익절 완료"};
+  return m[t.status] || t.status;
+}
 function renderPaper(){
   const cfg = pCfg(), out = $("#pOut");
   const w = v => v == null ? "-" : (v >= 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR") + "원";
@@ -1017,7 +1025,7 @@ function renderPaper(){
   const view = ALLACC.some(a => a.key === cfg.view) ? cfg.view : "stable";
   const s = S[view];
   const part = k => { const d = s.done.filter(x => x.kind === k); return `${d.length}번 · ${d.length ? Math.round(d.filter(x => x.won > 0).length / d.length * 100) : 0}% · <b class="${cls(sum(d))}">${w(sum(d))}</b>`; };
-  const card = t => `<div class="card"><div class="row"><div>${bName(t.name || t.market, t.market)} <small>${esc(nm[t.kind] || t.kind)}${t.setup ? " · " + esc(t.setup) : ""}${t.good ? " · 좋은 신호" : ""}</small><br><small>신호 ${esc(tm(t.signalTime))}${t.fillTime ? " · 매수 " + esc(tm(t.fillTime)) : ""}${t.exitTime ? " · 매도 " + esc(tm(t.exitTime)) : ""}</small></div><span class="pill ${t.won > 0 ? "p-익절" : t.won < 0 ? "p-손절" : "p-관망"}">${esc(t.status)}</span></div>
+  const card = t => `<div class="card"><div class="row"><div>${bName(t.name || t.market, t.market)} <small>${esc(nm[t.kind] || t.kind)}${t.setup ? " · " + esc(t.setup) : ""}${t.good ? " · 좋은 신호" : ""}</small><br><small>신호 ${esc(tm(t.signalTime))}${t.fillTime ? " · 매수 " + esc(tm(t.fillTime)) : ""}${t.exitTime ? " · 매도 " + esc(tm(t.exitTime)) : ""}</small></div><span class="pill ${t.won > 0 ? "p-익절" : t.won < 0 ? "p-손절" : "p-관망"}">${esc(doneLabel(t))}</span></div>
     <div class="kv">${t.amount ? `<span>매수 금액</span><span>${won(t.amount)}${t.partial ? " (남은 돈만)" : ""}</span>` : ""}${t.fill ? `<span>매수가</span><span>${num(t.fill)}</span>` : t.kind === "pump" || t.kind === "swing" ? `<span>지정가</span><span>${num(t.limit)}</span>` : `<span>돌파 기준</span><span>${num(t.trigger)}</span>`}${t.exit ? `<span>매도가</span><span>${num(t.exit)}</span>` : t.last ? `<span>지금가</span><span>${num(t.last)}</span>` : ""}${t.won != null ? `<span>${t.status === "보유중" ? "평가 손익" : "손익"}</span><span class="${cls(t.won)}"><b>${w(t.won)}</b> (${pct(t.pct)})</span>` : ""}</div>
     ${t.note ? `<p class="note" style="margin:6px 0 0">${esc(t.note)}</p>` : ""}${t.error ? `<p class="note dn">${esc(t.error)}</p>` : ""}</div>`;
   const recent = s.done.slice().sort((a, b) => String(b.exitTime || b.signalTime).localeCompare(String(a.exitTime || a.signalTime)));
