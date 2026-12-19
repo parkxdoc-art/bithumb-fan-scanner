@@ -1114,9 +1114,17 @@ def cal_krx():
     """수익달력용: 국장 모의매매(📈+🚀 추천) 끝난 매매 — 마지막으로 '오늘 신호 불러오기'한 결과 기준"""
     r = LIVEJOB.get("result")
     if not r:
-        if LIVEJOB["state"] != "running":
-            LIVEJOB.update(state="running", msg="수익달력용 모의매매 계산 중")
-            threading.Thread(target=lambda: LIVEJOB.update(result=live(), state="done", at=time.time()), daemon=True).start()
+        # 12/19: 계산이 실패하거나 10분 넘게 멈춰 있으면 다시 시작 (예전엔 '계산 중'에서 영영 안 넘어갈 수 있었음)
+        stuck = LIVEJOB["state"] == "running" and time.time() - LIVEJOB.get("started", time.time()) > 600
+        if LIVEJOB["state"] != "running" or stuck:
+            LIVEJOB.update(state="running", msg="수익달력용 모의매매 계산 중", started=time.time())
+
+            def _calc():
+                try:
+                    LIVEJOB.update(result=live(), state="done", at=time.time())
+                except Exception as e:
+                    LIVEJOB.update(state="error", msg=f"모의매매 계산 실패: {str(e)[:100]}")
+            threading.Thread(target=_calc, daemon=True).start()
         return jsonify(ok=False, msg="국장 모의매매를 계산 중이에요. 3~4분 뒤 다시 열어주세요.")
     pp = r["strategies"][0]["paper"]
     return jsonify(ok=True, time=r["time"], trades=pp.get("closed", []))
