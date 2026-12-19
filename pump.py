@@ -409,7 +409,11 @@ BT_DEFAULTS = dict(
 _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8},
        "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}}
 _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나머지 50% (1차 +15/20/25/30은 최종보다 나빴음)
-BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C · +15% 한 번에)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF))]
+BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C · +15% 한 번에)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF))] + [
+    # 12/19 수익 지키기: +N%까지 갔다가 +15% 못 가고 떨어지면 +3%에서 팔기
+    (f"+3% 지키기: +{_t}%까지 갔다가 떨어지면 +3%에 정리 (+15%는 그대로 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, lock=(_t, 3)))
+    for _t in (5, 7, 10)
+]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
@@ -623,10 +627,11 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                     flo = entry * (1 + lad[li - 2][0] / 100)          # +20% 찍은 뒤엔 +15%, +25% 찍은 뒤엔 +20% ...
                 elif lad and li == 1 and opt.get("ladFloor") is not None:
                     flo = entry * (1 + opt["ladFloor"] / 100)         # +15%만 찍은 뒤의 바닥 (None이면 원래 손절 그대로)
-                line = max(stop, tr, bel, flo)
+                lk = entry * (1 + opt["lock"][1] / 100) if opt.get("lock") and peak >= entry * (1 + opt["lock"][0] / 100) else 0   # 12/19 수익 지키기
+                line = max(stop, tr, bel, flo, lk)
                 if b["l"] <= line and j > k:
                     ex = min(b["o"], line)
-                    why = "손절" if line == stop else "본절" if line == bel else "단계바닥" if line == flo else "추적매도"
+                    why = "손절" if line == stop else "본절" if line == bel else "단계바닥" if line == flo else "+3% 지키기" if line == lk else "추적매도"
                     ex *= (1 - slip)
                     break
                 if b["l"] <= line and j == k and not li:
