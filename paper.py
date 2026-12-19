@@ -6,6 +6,7 @@
 kind="pump" (급등주 최종 규칙)
   지정가 = 신호봉 종가 × (1 + 여유%), 3시간 안에 안 사지면 취소
   익절 +15% · 손절 -5% · 12시간 안에 +3% 못 가면 정리(밤이면 아침에) · 3일 지나면 정리
+  · 업비트(halfPct=10): +10%에서 절반 팔고, 나머지는 산 가격 아래로 오면 정리 (12/19 백테스트 나눠 팔기 B)
   · 비트코인 24시간 -2% 이하로 빠지면 정리 (손절필요 C, 1년 백테스트 앞·뒤 모두 좋아짐)
 kind="day" (단타 최종본)
   신호봉 고가를 2봉 안에 넘으면 고가×(1+여유%) 지정가 (갭으로 시가가 그 아래면 바로 체결),
@@ -56,35 +57,60 @@ def _pump(tr, cs, i, btc24=lambda ts: None):
     tgt = entry * (1 + float(tr.get("tgtPct", 15)) / 100)
     chk_h, chk_p, max_h = int(tr.get("chkH", 12)), float(tr.get("chkPct", 3)), int(tr.get("maxH", 72))
     peak = entry
+    # 12/19 업비트: halfPct(+10%)에서 절반 팔고, 나머지는 산 가격 아래로 오면 정리 · 익절가에 나머지 익절
+    hp = tr.get("halfPct")
+    half_px = entry * (1 + float(hp) / 100) if hp else None
+    half_done = False
+    tag = f"(+{hp:g}% 절반 익절)" if hp else ""
+
+    def fin(ex, why, j2):
+        r = _result(tr, entry, ex, why, k, j2, cs, amount)
+        if half_done:
+            n1 = (half_px * (1 - FEE) - entry * (1 + FEE)) / (entry * (1 + FEE))
+            n2 = (ex * (1 - FEE) - entry * (1 + FEE)) / (entry * (1 + FEE))
+            net = (n1 + n2) / 2
+            r.update(pct=net * 100, won=amount * net, halfExit=half_px,
+                     status=("익절" + tag) if why == "익절" else ("본전 정리" + tag) if why == "본전" else why + tag)
+        return r
     last = min(k + max_h, len(cs) - 1)
     for j in range(k, last + 1):
         b = cs[j]
-        if b["l"] <= stop:
-            return _result(tr, entry, (min(b["o"], stop) if j > k else stop) * (1 - SLIP), "손절", k, j, cs, amount)
+        line = max(stop, entry) if half_done else stop
+        if b["l"] <= line:
+            return fin((min(b["o"], line) if j > k else line) * (1 - SLIP), "본전" if half_done else "손절", j)
         if b["h"] >= tgt:
-            return _result(tr, entry, tgt, "익절", k, j, cs, amount)
+            return fin(tgt, "익절", j)
+        if half_px and not half_done and b["h"] >= half_px:
+            half_done = True
         peak = max(peak, b["h"])
         awake = 6 <= (b["ts"] + timedelta(hours=1)).hour < 23
         if j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
-            return _result(tr, entry, b["c"] * (1 - SLIP), "힘없어 정리", k, j, cs, amount)
+            return fin(b["c"] * (1 - SLIP), "힘없어 정리", j)
         # 손절필요 C (1년 백테스트로 채택): 비트코인 24시간 -2% 이하로 빠지면 정리
         bc = btc24(b["ts"])
         if j > k and awake and bc is not None and bc <= -2:
-            return _result(tr, entry, b["c"] * (1 - SLIP), "손절필요(비트코인 급락)", k, j, cs, amount)
-        # 빗썸: 미국 큰 지표(CPI·고용·FOMC) 발표 1시간 전에 들고 있으면 정리 (12/16 백테스트 지표 C 채택)
+            return fin(b["c"] * (1 - SLIP), "손절필요(비트코인 급락)", j)
+        # 미국 큰 지표(CPI·고용·FOMC) 발표 1시간 전에 들고 있으면 정리 (12/16 백테스트 지표 C 채택)
         if macro.close_bar(b["ts"] + timedelta(hours=1)):
-            return _result(tr, entry, b["c"] * (1 - SLIP), "지표 발표 전 정리", k, j, cs, amount)
+            return fin(b["c"] * (1 - SLIP), "지표 발표 전 정리", j)
     if k + max_h <= len(cs) - 1:
-        return _result(tr, entry, cs[k + max_h]["c"] * (1 - SLIP), "3일 정리", k, k + max_h, cs, amount)
+        return fin(cs[k + max_h]["c"] * (1 - SLIP), "3일 정리", k + max_h)
     held = len(cs) - k
-    note = f"{held}시간째 · 익절 {tgt:.6g} · 손절 {stop:.6g}"
+    if half_done:
+        note = f"{held}시간째 · ✂️ +{hp:g}%({half_px:.6g})에서 절반 팔았어요 · 나머지: 익절 {tgt:.6g} · 산 가격 {entry:.6g} 아래로 오면 정리"
+    else:
+        note = f"{held}시간째 · " + (f"+{hp:g}% {half_px:.6g}에서 절반 팔기 · " if hp else "") + f"익절 {tgt:.6g} · 손절 {stop:.6g}"
     if held < chk_h:
         note += f" · {chk_h - held}시간 안에 {entry * (1 + chk_p / 100):.6g} 못 넘으면 정리"
-    if True:
-        nx = next(((k2, e) for k2, e in macro.EVENTS if cs[-1]["ts"] + timedelta(hours=1) < e <= cs[-1]["ts"] + timedelta(hours=25)), None)
-        if nx:
-            note += f" · ⚠️ {macro.label(*nx)} 발표 → {nx[1] - timedelta(hours=1):%H}시쯤 정리 예정"
-    return _open(tr, entry, k, cs, amount, peak, note)
+    nx = next(((k2, e) for k2, e in macro.EVENTS if cs[-1]["ts"] + timedelta(hours=1) < e <= cs[-1]["ts"] + timedelta(hours=25)), None)
+    if nx:
+        note += f" · ⚠️ {macro.label(*nx)} 발표 → {nx[1] - timedelta(hours=1):%H}시쯤 정리 예정"
+    o = _open(tr, entry, k, cs, amount, peak, note)
+    if half_done:   # 평가 손익: 절반은 이미 판 값, 절반은 지금 값
+        n1 = (half_px * (1 - FEE) - entry * (1 + FEE)) / (entry * (1 + FEE))
+        net = (n1 + o["pct"] / 100) / 2
+        o.update(pct=net * 100, won=amount * net, halfDone=True, halfExit=half_px)
+    return o
 
 
 def _day(tr, cs, i):

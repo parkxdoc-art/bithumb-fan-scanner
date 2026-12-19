@@ -276,6 +276,8 @@ UPBIT_BBW_MAX = 12
 # 업비트 3차: RSI 70↑ 강한 신호는 금액 2배일 때만 엄격 기준 통과 + 효율(번 돈 ÷ 최대 손실)도 가장 좋음
 LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None
 # 업비트 4차: 익절 +12%가 +15%와 수익은 같고 승률·구간 고르기·큰 수익 의존도가 조금 나음
+# 12/19 업비트만: +10%에서 절반 팔고, 나머지는 산 가격(본전) 아래로 오면 정리 · +15%에 나머지 익절 (빗썸은 +15% 한 번에)
+LIVE_HALF = 10 if dt.scanner.UPBIT else None
 LIVE_TGT = 15   # 업비트도 +15%: 'RSI 70↑ 100만 + 익절 +15%'가 백테로 확인된 조합   # 업비트: RSI 70↑ 강한 신호는 100만 원 (모의매수로 지켜보는 중)
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
@@ -387,7 +389,7 @@ def live(body=None, progress=lambda d, t, m: None):
     b = btc_at(btc[-1]["ts"] + timedelta(hours=1)) if btc else None
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool),
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
-                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT)
+                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF)
 
 
 # ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
@@ -407,18 +409,14 @@ BT_DEFAULTS = dict(
 _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8},
        "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}}
 _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나머지 50% (1차 +15/20/25/30은 최종보다 나빴음)
-BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF)),
-               ("나눠 팔기 A: +10% 50% · +15% 나머지 50% (+10%만 찍고 떨어지면 나머지는 원래 규칙)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD)),
-               ("나눠 팔기 B: A + +10% 찍은 뒤엔 나머지를 산 가격(본전)에서 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD, ladFloor=0))]
+BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C · +15% 한 번에)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
 _U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
 _MC = {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}
 _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
-UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C)", *_U, dict(_UF, bigRsi=70, macro=_MC)),
-                  ("나눠 팔기 A: +10% 50% · +15% 나머지 50% (+10%만 찍고 떨어지면 나머지는 원래 규칙)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD)),
-                  ("나눠 팔기 B: A + +10% 찍은 뒤엔 나머지를 산 가격(본전)에서 정리", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0))]
+UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C · +10% 절반 → 나머지 본전 지키며 +15%)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
