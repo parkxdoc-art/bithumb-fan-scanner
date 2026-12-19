@@ -15,6 +15,7 @@ import requests
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
+import box
 import daytrade
 import pump
 import superpump
@@ -76,6 +77,15 @@ def ping():
     return jsonify(ok=True)
 
 
+@app.get("/api/box")
+def box_lookup():
+    """코인 하나의 4시간봉 박스(천장·바닥)·현재 위치·손절/목표·자동주문값"""
+    try:
+        return jsonify(box.lookup(request.args.get("sym"), request.args.to_dict()))
+    except Exception as e:
+        return jsonify(ok=False, why="불러오기 실패: " + str(e))
+
+
 @app.get("/")
 def index():
     if not scanner.UPBIT:
@@ -101,6 +111,7 @@ def _upbit_page():
     h = h.replace("1년 백테스트(12/19): 79번, 승률 약 49%, +247만 원 (150만 원 × 2칸 · +7% 넘으면 +3% 지키기)", "업비트 1년 백테스트(12/19): 124번, 승률 약 44%, +106만 원 (+10% 절반 · 나머지 본전 지키며 +15%)")
     h = h.replace("const PUMP_AMT = 1500000, PUMP_BIG = 1500000, PUMP_MAX = 2;", "const PUMP_AMT = 500000, PUMP_BIG = 1000000, PUMP_MAX = 99;").replace("12시간 +3% 확인 · 익절 +15%대로 가요", "12시간 +3% 확인 · +10%에서 절반 · 익절 +15%대로 가요")
     h = h.replace("지정가(신호봉 종가 +0.5%)", "지정가(신호봉 종가 -2%, 업비트 규칙)")
+    h = h.replace("주문유형 '자동'</b>", "주문유형 '예약-지정가'</b>")  # 박스 탭: 업비트 손절 예약 주문 이름
     # 스윙: 업비트 규칙 (비트 50일선 5~10%, 거래량 상한·본절 없음 = 기본형)
     h = h.replace('localStorage.getItem("swing_mode") || "be"; } catch(e) { return "be"; }',
                   'localStorage.getItem("swing_mode") || "base"; } catch(e) { return "base"; }', 1)

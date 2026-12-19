@@ -16,8 +16,8 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,
 main{max-width:560px;margin:0 auto;padding:22px 16px 60px}
 h1{font-size:28px;line-height:1.1;margin:0 0 4px;letter-spacing:-.5px}
 .sub{color:var(--sub);font-size:14px;margin:0 0 14px}
-.seg{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
-.seg button{border:0;background:none;padding:11px 2px;border-radius:10px;font-size:14px;font-weight:700;color:var(--sub)}
+.seg{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;background:#e6ebe7;padding:5px;border-radius:14px;margin-bottom:14px;position:sticky;top:0;z-index:5}
+.seg button{border:0;background:none;padding:11px 1px;border-radius:10px;font-size:13px;font-weight:700;color:var(--sub)}
 .seg button[aria-selected=true]{background:#fff;color:var(--g);box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}
 .btn{width:100%;border:0;border-radius:14px;background:var(--g);color:#fff;font-size:17px;font-weight:700;padding:15px;margin-top:12px}
@@ -73,6 +73,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <button role="tab" data-k="swing" aria-selected="false">스윙</button>
   <button role="tab" data-k="day" aria-selected="true">단타</button>
   <button role="tab" data-k="pumpscan" aria-selected="false">급등주</button>
+  <button role="tab" data-k="box" aria-selected="false">박스</button>
   <button role="tab" data-k="paper" aria-selected="false">모의</button>
   <button role="tab" data-k="cal" aria-selected="false">달력</button>
   <button role="tab" data-k="bt" aria-selected="false">백테</button>
@@ -201,6 +202,26 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <button type="button" class="btn" id="calAdd" style="margin-top:8px">추가</button>
   <p class="note" style="margin:6px 0 0">직접 적은 기록은 이 폰에만 저장돼요.</p>
 </div>
+</section>
+
+<section data-p="box" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0"><b>박스 자동 계산 (4시간봉 · 최근 15일)</b> — 몸통 기준으로 여러 번 막힌 가격대를 <b>천장</b>, 여러 번 받친 가격대를 <b>바닥</b>으로 잡아요. 지금 위치(바닥권·중간·천장권·돌파·이탈)와 <b>손절가·목표가·빗썸 '자동' 주문값</b>을 같이 알려줘요.</p>
+  <div class="grid">
+    <div style="grid-column:1/-1"><label>코인 (영문 이름, 예: CT)</label><input type="text" id="boxSym" autocapitalize="characters" autocomplete="off" placeholder="CT"></div>
+  </div>
+  <details><summary>계산 기준</summary>
+    <div class="grid">
+      <div><label>볼 봉 수 (4시간봉)</label><input type="number" id="boxLook" value="90"></div>
+      <div><label>같은 가격대 범위(%)</label><input type="number" id="boxTol" value="2" step="0.5"></div>
+      <div><label>최소 닿은 횟수</label><input type="number" id="boxTouch" value="2"></div>
+      <div><label>돌파 거래량 배수</label><input type="number" id="boxVol" value="1.5" step="0.1"></div>
+    </div>
+  </details>
+  <button class="btn" id="boxGo">박스 계산</button>
+  <div class="tabs" id="boxRecent" style="margin-top:8px;flex-wrap:wrap"></div>
+</div>
+<div id="boxOut"></div>
 </section>
 
 <section data-p="paper" hidden>
@@ -351,6 +372,7 @@ function setTab(k){
   try { localStorage.setItem("scanTab", k); } catch(e) {}
   if (k === "paper") { renderPaper(); paperUpdate(); return; }
   if (k === "cal") { renderCal(); calFetch(); return; }
+  if (k === "box") { boxRecent(); return; }
   if (k === "bt") { poll(sub); return; }
   if (k === "swing") { renderHold(); holdCheck(); }
   poll(k);
@@ -358,6 +380,67 @@ function setTab(k){
 $$(".seg button").forEach(b => b.addEventListener("click", () => setTab(b.dataset.k)));
 function s_sub(sub){ $$("[data-sub]").forEach(b => b.setAttribute("aria-pressed", b.dataset.sub === sub)); }
 $$("[data-sub]").forEach(b => b.addEventListener("click", () => { try { localStorage.setItem("btSub", b.dataset.sub); } catch(e) {} setTab("bt"); }));
+// ───────── 박스 자동 계산 ─────────
+function boxRecentList(){ try { return JSON.parse(localStorage.getItem("boxRecent") || "[]"); } catch(e) { return []; } }
+function boxRecent(){
+  const a = boxRecentList();
+  $("#boxRecent").innerHTML = a.map(s => `<button type="button" data-bs="${esc(s)}">${esc(s)}</button>`).join("");
+  $$("#boxRecent [data-bs]").forEach(b => b.addEventListener("click", () => { $("#boxSym").value = b.dataset.bs; boxGo(); }));
+}
+async function boxGo(){
+  const sym = ($("#boxSym").value || "").trim().toUpperCase();
+  const out = $("#boxOut");
+  if (!sym) { out.innerHTML = `<div class="card"><p class="note">코인 영문 이름을 넣어주세요 (예: CT)</p></div>`; return; }
+  out.innerHTML = `<div class="card"><p class="note">${esc(sym)} 박스 계산 중…</p></div>`;
+  const q = new URLSearchParams({sym, look: $("#boxLook").value, tol: $("#boxTol").value, minTouch: $("#boxTouch").value, volMult: $("#boxVol").value});
+  let r;
+  try { r = await (await fetch("/api/box?" + q, {cache: "no-store"})).json(); }
+  catch(e) { out.innerHTML = `<div class="card"><p class="note dn">불러오기 실패: ${esc(e.message)}</p></div>`; return; }
+  if (r.market) {
+    const a = [sym].concat(boxRecentList().filter(x => x !== sym)).slice(0, 8);
+    try { localStorage.setItem("boxRecent", JSON.stringify(a)); } catch(e) {}
+    boxRecent();
+  }
+  out.innerHTML = boxHtml(r, sym);
+}
+function boxHtml(r, sym){
+  const n = v => v == null ? "-" : (v >= 100 ? Math.round(v).toLocaleString("ko-KR") : Number(v).toLocaleString("ko-KR", {maximumSignificantDigits: 5}));
+  const head = `<b>${esc(r.name || sym)}</b> <small class="note">${esc(r.market || "")} · 4시간봉 ${r.bars || "-"}개 · 마감 ${esc(tm(r.t))}</small>`;
+  if (!r.ok) {
+    const z = (r.ceil || r.floor) ? `<p class="note">참고 — 천장 후보 ${r.ceil ? n(r.ceil.lo) + "~" + n(r.ceil.hi) + " (" + r.ceil.touches + "번)" : "없음"} · 바닥 후보 ${r.floor ? n(r.floor.lo) + "~" + n(r.floor.hi) + " (" + r.floor.touches + "번)" : "없음"}</p>` : "";
+    return `<div class="card">${head}<p class="note">${esc(r.why || "박스를 못 찾았어요")}</p>${r.price ? `<p class="note">현재 ${n(r.price)}</p>` : ""}${z}</div>`;
+  }
+  const zc = {"돌파": "var(--up)", "약한돌파": "var(--amber)", "천장권": "var(--amber)", "중간": "var(--sub)", "바닥권": "var(--blue)", "이탈": "var(--warn)"}[r.zone] || "var(--sub)";
+  // 위치 막대: 바닥 아래 ~ 돌파 목표까지
+  const lo = r.bot - r.height * 0.3, hi = r.breakTarget, span = hi - lo;
+  const y = v => Math.max(0, Math.min(100, (v - lo) / span * 100));
+  const bar = `<div style="position:relative;height:190px;margin:12px 0 6px;border-left:2px solid var(--line)">
+    <div style="position:absolute;left:0;right:0;bottom:${y(r.top)}%;top:${100 - y(r.breakTarget)}%;background:#e6f4ec"></div>
+    <div style="position:absolute;left:0;right:0;bottom:${y(r.bot)}%;height:${y(r.top) - y(r.bot)}%;background:#eef2ef;border-top:2px solid var(--warn);border-bottom:2px solid var(--blue)"></div>
+    <div style="position:absolute;left:0;right:0;bottom:${y(r.ceil.lo)}%;border-top:1px dashed var(--warn)"></div>
+    <div style="position:absolute;left:0;right:0;bottom:${y(r.floor.hi)}%;border-top:1px dashed var(--blue)"></div>
+    <small style="position:absolute;right:4px;bottom:${y(r.breakTarget)}%;transform:translateY(50%);color:var(--up)">돌파 목표 ${n(r.breakTarget)}</small>
+    <small style="position:absolute;right:4px;bottom:${y(r.top)}%;color:var(--warn)">천장 ${n(r.ceil.lo)}~${n(r.ceil.hi)}</small>
+    <small style="position:absolute;right:4px;bottom:${y(r.bot)}%;transform:translateY(100%);color:var(--blue)">바닥 ${n(r.floor.lo)}~${n(r.floor.hi)}</small>
+    <div style="position:absolute;left:-7px;bottom:${y(r.price)}%;transform:translateY(50%);display:flex;align-items:center;gap:6px"><span style="width:12px;height:12px;border-radius:50%;background:${zc};display:inline-block"></span><b style="color:${zc}">지금 ${n(r.price)}</b></div>
+  </div>`;
+  const plan = p => {
+    if (!p) return "";
+    const ok = p.rr != null && p.rr >= 2;
+    return `<div class="card"><b>${esc(p.name)}</b>
+      <div class="stats" style="margin-top:8px"><div class="stat"><b>${n(p.entry)}</b><span>매수가</span></div><div class="stat"><b class="dn">${n(p.stop)}</b><span>손절 (${pct(-p.riskPct, 1)})</span></div><div class="stat"><b class="up">${n(p.target)}</b><span>목표 (${pct(p.rewardPct, 1)})</span></div></div>
+      <p class="note">손익비 <b class="${ok ? "up" : "dn"}">${p.rr == null ? "-" : "1 : " + p.rr.toFixed(1)}</b> ${ok ? "— 먹을 게 잃을 것의 2배 이상이라 괜찮은 자리" : "— 먹을 게 적어서 애매한 자리"}</p>
+      <p class="note" style="background:#f6f8f6;border-radius:10px;padding:8px 10px">🛡️ <b>빗썸 매도 → 주문유형 '자동'</b><br>감시가격 <b class="dn">${n(p.watch)}</b> · 주문가격 <b class="dn">${n(p.order)}</b> · 수량 100%</p></div>`;
+  };
+  return `<div class="card">${head}
+    <p style="margin:10px 0 2px;font-size:20px;font-weight:800;color:${zc}">${esc(r.zone)} <small style="font-size:13px;color:var(--sub);font-weight:600">박스 안 ${Math.round(r.posPct)}% 위치</small></p>
+    <p class="note">${esc(r.desc)}</p>${bar}
+    <p class="note">박스 높이 ${n(r.height)} (${r.widthPct.toFixed(1)}%) · 천장 ${r.ceil.touches}번 · 바닥 ${r.floor.touches}번 닿음 · 마지막 봉 거래량 평균의 ${r.volX.toFixed(1)}배</p></div>
+    ${plan(r.now)}${["바닥권", "이탈"].includes(r.zone) ? "" : plan(r.floorPlan)}
+    <p class="note" style="padding:0 4px">신호는 판단을 돕는 근거예요. 선은 마감된 4시간봉만으로 그어요.</p>`;
+}
+$("#boxGo").addEventListener("click", boxGo);
+$("#boxSym").addEventListener("keydown", e => { if (e.key === "Enter") boxGo(); });
 
 function loadForm(k, d){
   let saved = {};
@@ -1169,7 +1252,7 @@ window.paperDebug = {paperAuto, pAdd, pLoad, renderDay, renderPumpScan, renderSw
 setTimeout(() => { dayGate(); pumpGate(); }, 0);
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
-if (!["swing", "day", "pumpscan", "paper", "bt", "cal"].includes(start)) start = "day";
+if (!["swing", "day", "pumpscan", "box", "paper", "bt", "cal"].includes(start)) start = "day";
 setTab(start);
 ["swing", "day", "pumpscan"].forEach(k => { if (k !== start) poll(k); });
 }
