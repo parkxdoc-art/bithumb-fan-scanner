@@ -345,11 +345,12 @@ def csv_out(kind):
         rows.append([])
         fk = list(pump.EDGES) + list(pump.EXTRA_EDGES)
         rows.append([f"매매 기록: {res.get('tradesName') or res.get('bestName')}", "신호봉", "산 시각", "판 시각", "산 가격", "판 가격", "결과", "보유(시간)",
-                     "수익률%", "손익(원)", "거래대금배수", "RSI", "보유중 최고%"] + fk)
+                     "수익률%", "손익(원)", "거래대금배수", "RSI", "보유중 최고%", "익절 후 24시간 최고%", "익절 후 3일 최고%"] + fk)
         for t in res.get("trades", []):
             ft = t.get("feat") or {}
             rows.append([t["name"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"], round(t["exit"], 8), t["why"], t["bars"],
-                         _r(t["pct"]), round(t["won"]), _r(t["volRatio"]), _r(t["rsi"], 1), _r(t["peakPct"])]
+                         _r(t["pct"]), round(t["won"]), _r(t["volRatio"]), _r(t["rsi"], 1), _r(t["peakPct"]),
+                         _r(t.get("aft24")) if t.get("aft24") is not None else "", _r(t.get("aft72")) if t.get("aft72") is not None else ""]
                         + [_r(ft.get(k)) for k in fk])
         return _csv(["파는 방법", "매매", "이긴 비율%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈",
                      "앞쪽 절반(원)", "뒤쪽 절반(원)", "지정가 취소", "청산 종류", "큰 수익 5번 빼면(원)", "체결 0.25% 더 나쁘면(원)"]
