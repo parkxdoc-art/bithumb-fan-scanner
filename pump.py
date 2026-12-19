@@ -406,14 +406,19 @@ BT_DEFAULTS = dict(
 # 12/19 정리: 최종 규칙만 남김 (주말 시험은 빗썸·업비트 결과가 반대라 보류) (예전 시험들은 git 기록에 있음)
 _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8},
        "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}}
-BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF))]
+_LAD = [(15, 0.5), (20, 0.2), (25, 0.2), (30, 0.1)]   # 12/19 나눠 팔기: +15% 50% · +20% 20% · +25% 20% · +30% 10%
+BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF)),
+               ("나눠 팔기 A: +15% 50% · +20% 20% · +25% 20% · +30% 10% (떨어지면 전 단계 가격에 매도 · +15%만 찍으면 원래 규칙)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD)),
+               ("나눠 팔기 B: A + +15% 찍은 뒤엔 산 가격 아래로 안 내려가게 (본절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD, ladFloor=0))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
 _U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
 _MC = {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}
 _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
-UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C)", *_U, dict(_UF, bigRsi=70, macro=_MC))]
+UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C)", *_U, dict(_UF, bigRsi=70, macro=_MC)),
+                  ("나눠 팔기 A: +15% 50% · +20% 20% · +25% 20% · +30% 10% (떨어지면 전 단계 가격에 매도 · +15%만 찍으면 원래 규칙)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD)),
+                  ("나눠 팔기 B: A + +15% 찍은 뒤엔 산 가격 아래로 안 내려가게 (본절)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
@@ -604,21 +609,41 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             entry = min(cs[k]["o"], limit)
             stop = entry * (1 - stop_p / 100)
             tgt = entry * (1 + tgt_p / 100) if tgt_p else None
+            # 12/19 나눠 팔기: ladder=[(+%, 비율), ...] — 단계에 닿으면 그만큼 팔고, 다음 단계 전에 떨어지면 바로 전 단계 가격에서 나머지 매도
+            lad = opt.get("ladder")
+            if lad:
+                tgt = None
+            sold, li = [], 0           # sold: [(비율, 가격)]
             peak, why, ex, j = entry, None, None, k
             last = min(k + max_h, len(cs) - 1)
             for j in range(k, last + 1):
                 b = cs[j]
                 tr = peak * (1 - trail_p / 100) if trail_p else 0
                 bel = entry * 1.001 if opt.get("be") and peak >= entry * (1 + opt["be"] / 100) else 0   # 본절 잠금
-                line = max(stop, tr, bel)
-                if b["l"] <= line:
-                    ex = min(b["o"], line) if j > k else line
-                    why = "손절" if line == stop else "본절" if line == bel else "추적매도"
+                flo = 0
+                if lad and li >= 2:
+                    flo = entry * (1 + lad[li - 2][0] / 100)          # +20% 찍은 뒤엔 +15%, +25% 찍은 뒤엔 +20% ...
+                elif lad and li == 1 and opt.get("ladFloor") is not None:
+                    flo = entry * (1 + opt["ladFloor"] / 100)         # +15%만 찍은 뒤의 바닥 (None이면 원래 손절 그대로)
+                line = max(stop, tr, bel, flo)
+                if b["l"] <= line and j > k:
+                    ex = min(b["o"], line)
+                    why = "손절" if line == stop else "본절" if line == bel else "단계바닥" if line == flo else "추적매도"
                     ex *= (1 - slip)
+                    break
+                if b["l"] <= line and j == k and not li:
+                    ex, why = line * (1 - slip), "손절"
                     break
                 if tgt and b["h"] >= tgt:
                     ex, why = tgt, "익절"
                     break
+                if lad:
+                    while li < len(lad) and b["h"] >= entry * (1 + lad[li][0] / 100):
+                        sold.append((lad[li][1], entry * (1 + lad[li][0] / 100)))
+                        li += 1
+                    if li >= len(lad):
+                        ex, why = entry * (1 + lad[-1][0] / 100), "단계익절 끝까지"
+                        break
                 peak = max(peak, b["h"])
                 awake = (not morning) or (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"])
                 if chk_h and j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
@@ -655,7 +680,14 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             if why is None:
                 j = last
                 ex, why = cs[j]["c"] * (1 - slip), "시간청산"
-            pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
+            if lad and sold:
+                rest = 1 - sum(fr for fr, _ in sold)
+                parts = sold + ([(rest, ex)] if rest > 1e-9 and why != "단계익절 끝까지" else [])
+                pct = sum(fr * (px * (1 - fee) / (entry * (1 + fee)) - 1) for fr, px in parts) * 100
+                ex = sum(fr * px for fr, px in parts) / sum(fr for fr, _ in parts)
+                why = f"단계익절 {len(sold)}단계" + ("" if why == "단계익절 끝까지" else f"→{why}")
+            else:
+                pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
             amt = p["invest"]
             if (opt.get("bigRsi") and rs[i] is not None and rs[i] >= opt["bigRsi"]) or \
                (opt.get("bigVr") and f["vr"] >= opt["bigVr"]):
