@@ -406,10 +406,10 @@ BT_DEFAULTS = dict(
 # 12/19 정리: 최종 규칙만 남김 (주말 시험은 빗썸·업비트 결과가 반대라 보류) (예전 시험들은 git 기록에 있음)
 _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8},
        "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}}
-_LAD = [(15, 0.5), (20, 0.2), (25, 0.2), (30, 0.1)]   # 12/19 나눠 팔기: +15% 50% · +20% 20% · +25% 20% · +30% 10%
+_LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나머지 50% (1차 +15/20/25/30은 최종보다 나빴음)
 BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF)),
-               ("나눠 팔기 A: +15% 50% · +20% 20% · +25% 20% · +30% 10% (떨어지면 전 단계 가격에 매도 · +15%만 찍으면 원래 규칙)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD)),
-               ("나눠 팔기 B: A + +15% 찍은 뒤엔 산 가격 아래로 안 내려가게 (본절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD, ladFloor=0))]
+               ("나눠 팔기 A: +10% 50% · +15% 나머지 50% (+10%만 찍고 떨어지면 나머지는 원래 규칙)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD)),
+               ("나눠 팔기 B: A + +10% 찍은 뒤엔 나머지를 산 가격(본전)에서 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, ladder=_LAD, ladFloor=0))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
@@ -417,8 +417,8 @@ _U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
 _MC = {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}
 _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
 UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C)", *_U, dict(_UF, bigRsi=70, macro=_MC)),
-                  ("나눠 팔기 A: +15% 50% · +20% 20% · +25% 20% · +30% 10% (떨어지면 전 단계 가격에 매도 · +15%만 찍으면 원래 규칙)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD)),
-                  ("나눠 팔기 B: A + +15% 찍은 뒤엔 산 가격 아래로 안 내려가게 (본절)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0))]
+                  ("나눠 팔기 A: +10% 50% · +15% 나머지 50% (+10%만 찍고 떨어지면 나머지는 원래 규칙)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD)),
+                  ("나눠 팔기 B: A + +10% 찍은 뒤엔 나머지를 산 가격(본전)에서 정리", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
