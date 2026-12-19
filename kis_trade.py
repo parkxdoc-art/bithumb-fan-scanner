@@ -91,24 +91,38 @@ def _buy(S, today, out):
     S["bought"] = today
     S["pending"] = {}
     free = None if AUTO else max(SLOTS - len(S.get("pos", {})), 0)   # 12/19: 예전 계획(10자리)이 남아 있어도 지금 자리 수만큼만
+    picks = []
     for x in p.get("list", []):
         if free is not None:
             if free <= 0:
                 out.append(f"⏸️ {x['name']} 자리({SLOTS}칸)가 다 차서 안 사요")
                 continue
             free -= 1
+        if not AUTO:
+            x = dict(x, amt=AMT)        # 모의: 지금 금액(20만 원)으로 다시 계산
+        if x.get("kind") == "P" and x.get("lb") is None and not p.get("force"):   # 12/18 전에 -2%로 짠 계획 → -1%로 고쳐서 주문
+            x = dict(x, limit=krx.floor_tick(x["limit"] / 0.98 * 0.99))
+        q = _qty(x["limit"], x.get("amt"))
+        if q < 1:
+            out.append(f"⚠️ {x['name']} 1주 값이 {_w(x.get('amt') or AMT)}원보다 비싸서 안 사요")
+            continue
+        picks.append([x, q])
+    # 12/19: 1주 단위라 남는 돈을 모아서, 오늘 사는 종목 중 1주 더 살 수 있는 곳에 보태기 (싼 종목부터 · 오늘 쓸 돈 합계는 안 넘김)
+    left = sum((x.get("amt") or AMT) - q * x["limit"] for x, q in picks)
+    while picks:
+        can = [pq for pq in picks if pq[0]["limit"] <= left]
+        if not can:
+            break
+        pq = min(can, key=lambda z: (z[1] * z[0]["limit"] + z[0]["limit"]) / (z[0].get("amt") or AMT))   # 금액 대비 덜 산 종목부터
+        pq[1] += 1
+        pq[0] = dict(pq[0], extra=pq[0].get("extra", 0) + 1)
+        left -= pq[0]["limit"]
+    for x, q in picks:
         try:
-            if not AUTO:
-                x = dict(x, amt=AMT)        # 모의: 지금 금액(20만 원)으로 다시 계산
-            if x.get("kind") == "P" and x.get("lb") is None and not p.get("force"):   # 12/18 전에 -2%로 짠 계획 → -1%로 고쳐서 주문
-                x = dict(x, limit=krx.floor_tick(x["limit"] / 0.98 * 0.99))
-            q = _qty(x["limit"], x.get("amt"))
-            if q < 1:
-                out.append(f"⚠️ {x['name']} 1주 값이 {_w(x.get('amt') or AMT)}원보다 비싸서 안 사요")
-                continue
             o = kis.order("buy", x["code"], q, x["limit"], "00")
             S["pending"][x["code"]] = dict(x, qty=q, **o)
-            out.append(f"🛒 {_ic(x['kind'])} {x['name']} {q}주 × 지정가 {_w(x['limit'])}원 주문 (약 {_w(q * x['limit'])}원)")
+            out.append(f"🛒 {_ic(x['kind'])} {x['name']} {q}주 × 지정가 {_w(x['limit'])}원 주문 (약 {_w(q * x['limit'])}원)"
+                       + (f" · 남은 돈으로 +{x['extra']}주" if x.get("extra") else ""))
         except Exception as e:
             out.append(f"⚠️ {x['name']} 매수 주문 실패: {e}")
 
