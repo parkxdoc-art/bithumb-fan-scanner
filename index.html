@@ -163,7 +163,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <section data-p="pumpscan" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>급등주 최종 규칙</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + 24h 거래대금 10억↑인 코인을 찾아요. 후보마다 <b>진입가·손절가·익절가와 신호 이유</b>를 보여주고, 애매한 건 다음 타임에 다시 확인해줘요.</p>
-  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 1년 백테스트(12/16, 150만×2): 81번, 승률 42%, +286만 원, 가장 크게 잃은 구간 -32만 원</p>
+  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 🔒 <b>+7%까지 오르면</b> 그 뒤엔 <b>+3% 아래로 오면 정리</b> (수익 지키기) · +15%면 익절<br>· 1년 백테스트(12/19, 150만×2): 79번, 승률 49%, +247만 원, 가장 크게 잃은 구간 -28만 원</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
@@ -817,18 +817,20 @@ async function renderPumpHold(){
     const b = t.fill || t.limit;
     let head, color;
     if (t.status === "보유중" && t.halfDone) { head = `✂️ +${t.halfPct || 10}%에서 절반 팔았어요 — 나머지는 들고 가요 (산 가격 아래로 오면 정리)`; color = "var(--green, #2e7d32)"; }
+    else if (t.status === "보유중" && t.locked) { head = `🔒 +${t.lockAt}% 넘었어요 — 들고 가되 +${t.lockPct || 3}% 아래로 오면 정리`; color = "var(--green, #2e7d32)"; }
     else if (t.status === "보유중") { head = "🟢 들고 가요 — 아직 파는 조건이 아니에요"; color = "var(--green, #2e7d32)"; }
     else if (t.status === "주문 대기" || t.status === "새로 추가") { head = `⏳ 지정가 ${num(t.limit)}원 주문 대기 중 (${t.wait || 3}시간까지)`; color = "var(--amber)"; }
     else if (t.status === "미체결 취소") { head = "✋ 주문 취소하세요 — 3시간 안에 체결이 안 됐어요"; color = "var(--amber)"; }
     else if (t.status === "손절가 오류(매수 안 함)") { head = "✋ 매수 안 하는 신호예요 (손절가 계산 오류)"; color = "var(--amber)"; }
     else {
       const why = {"손절": "손절가 -5% 닿음", "익절": "익절가 +15% 닿음 🎉", "힘없어 정리": "12시간 안에 +3%를 한 번도 못 넘음", "3일 정리": "산 지 3일 지남",
-                   "손절필요(비트코인 급락)": "비트코인 24시간 −2% 아래로 빠짐", "지표 발표 전 정리": "미국 큰 지표 발표 1시간 전이라 정리"}[t.status] || doneLabel(t);
+                   "손절필요(비트코인 급락)": "비트코인 24시간 −2% 아래로 빠짐", "지표 발표 전 정리": "미국 큰 지표 발표 1시간 전이라 정리", "+3% 지키기": "+7%까지 갔다가 +3%로 내려옴 (수익 지키기)"}[t.status] || doneLabel(t);
       head = `🔴 지금 정리하세요 — ${why}`; color = "var(--red, #c62828)";
     }
     const rows = [["매수가", t.fill ? num(t.fill) + "원" : "-"], ["지금가", t.last ? num(t.last) + "원" : "-"]];
     if (t.won != null) rows.push([t.status === "보유중" ? "평가 손익" : "손익", `<b class="${t.won > 0 ? "up" : t.won < 0 ? "dn" : ""}">${won(t.won)}</b>`]);
     if (b) rows.push(["손절 / 익절", `${num(t.halfDone ? b : b * (1 - (t.stopPct || 5) / 100))} / ${num(b * (1 + (t.tgtPct || 15) / 100))}`]);
+    if (b && t.lockAt) rows.push(["수익 지키기", `${num(b * (1 + t.lockAt / 100))}원(+${t.lockAt}%) 넘으면 ${num(b * (1 + (t.lockPct || 3) / 100))}원(+${t.lockPct || 3}%) 아래 정리${t.locked ? " 🔒" : ""}`]);
     if (b && t.halfPct) rows.push(["절반 팔기", `${num(b * (1 + t.halfPct / 100))}원 (+${t.halfPct}%)${t.halfDone ? " ✅" : ""}`]);
     const exitLine = t.exitTime ? `<p class="note" style="margin:6px 0 0">규칙상 ${esc(tm(t.exitTime))}에 ${num(t.exit)}원에서 '${esc(t.status)}' 조건이 나왔어요. 아직 들고 있다면 지금 정리해요.</p>` : "";
     return `<div class="card" style="border-color:${color}"><div class="row"><div>${bName(t.name || t.market, t.market)} <small>급등주 · 신호 ${esc(tm(t.signalTime))}</small></div></div>
@@ -869,7 +871,7 @@ function pumpWhy(r, res){
              `아직 많이 안 오름 — 24시간 ${pct(r.chg24, 1)}, 7일 ${pct(r.chg7d, 1)}, 일봉 EMA20보다 ${pct(r.dGap, 1)} (경고 없음)`];
   if (r.trend != null && r.trend >= 1) l.push(`1시간 EMA20이 EMA50보다 ${r.trend.toFixed(1)}% 위 — 정배열 상승 흐름`);
   if (res.btc24 != null) l.push(`비트코인 24시간 ${pct(res.btc24, 1)} — ${res.btc24 > -2 ? "시장이 크게 빠지지 않음" : "시장 약세"}`);
-  l.push("1년 백테스트(12/16): 81번, 승률 약 42%, +286만 원 (150만 원 × 2칸)");
+  l.push("1년 백테스트(12/19): 79번, 승률 약 49%, +247만 원 (150만 원 × 2칸 · +7% 넘으면 +3% 지키기)");
   return l;
 }
 // 단타: 신호봉 고가 돌파 여부로 상태 판단
@@ -961,7 +963,7 @@ function paperAuto(kind, res){
     pNote("pump", res.time, top.length ? (why ? `급등주 후보 ${top.length}개(${top.map(r => r.name).join(", ")}) → 매수 금지(${why})라 안 샀어요` : `급등주 후보 ${top.length}개 → 모의매수에 담았어요`) : "급등주 후보 없음");
     if (why) return;
     pAdd(top.map(r => ({kind: "pump", market: r.market, name: r.name, signalTime: r.time, limit: r.close * (1 + (res.buf ?? 0.5) / 100), ref: r.close,
-                        good: (r.rsi || 0) >= 70, wait: 3, stopPct: 5, tgtPct: res.tgt ?? 15, halfPct: res.half || null, chkH: 12, chkPct: 3, maxH: 72})));
+                        good: (r.rsi || 0) >= 70, wait: 3, stopPct: 5, tgtPct: res.tgt ?? 15, halfPct: res.half || null, lockAt: (res.lock || [])[0] || null, lockPct: (res.lock || [])[1] || null, chkH: 12, chkPct: 3, maxH: 72})));
   }
   if (kind === "swing" && cfg.autoSwing) {
     const ok = (res.rows || []).filter(r => r.ok);
@@ -1005,7 +1007,7 @@ function doneLabel(t){
   const res = t.won > 0 ? "약익절 완료" : t.won < 0 ? "손절 완료" : "본전 정리";
   const m = {"손절필요(비트코인 급락)": `비트코인 급락으로 ${res}`, "지표 발표 전 정리": `지표 발표 전 ${res}`,
              "힘없어 정리": "힘이 약해서 정리", "3일 정리": "3일 동안 안 올라서 정리",
-             "손절": "손절 완료", "익절": "익절 완료"};
+             "손절": "손절 완료", "익절": "익절 완료", "+3% 지키기": "+3% 지키고 익절 완료"};
   const hm = /^(.*)\(\+(\d+)% 절반 익절\)$/.exec(t.status || "");   // 업비트 나눠 팔기: 절반은 +10% 익절, 나머지는 …
   if (hm) return hm[1] === "익절" ? `+${hm[2]}% 절반 · +15% 나머지 익절 완료` : `+${hm[2]}% 절반 익절 · 나머지 ${hm[1] === "본전 정리" ? "본전 정리" : (m[hm[1]] || hm[1])}`;
   return m[t.status] || t.status;

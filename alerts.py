@@ -163,6 +163,7 @@ def pump_alerts(st, now):
             + (f"· 금액 <b>{'100만 원 (RSI 70↑ 강한 신호)' if (r.get('rsi') or 0) >= res['bigRsi'] else '50만 원'}</b>\n" if res.get("bigRsi") else "")
             + f"· 손절가 {n(buy * 0.95)}원 (-5%) · 익절가 {n(buy * (1 + res.get("tgt", 15) / 100))}원 (+{res.get("tgt", 15)}%)\n"
             + (f"· ✂️ <b>+{res['half']}% {n(buy * (1 + res['half'] / 100))}원에서 절반 팔기</b> → 나머지는 산 가격 아래로 오면 정리\n" if res.get("half") else "")
+            + (f"· 🔒 <b>+{res['lock'][0]}% {n(buy * (1 + res['lock'][0] / 100))}원 넘으면</b> 그 뒤엔 {n(buy * (1 + res['lock'][1] / 100))}원(+{res['lock'][1]}%) 아래로 오면 정리\n" if res.get("lock") else "")
             + f"· 12시간 안에 {n(buy * 1.03)}원(+3%) 못 넘으면 정리 · 3일 지나면 정리\n"
             f"거래대금 7일 평균의 {r.get('volRatio') or 0:.1f}배 · RSI {r.get('rsi') or 0:.0f} · 비트 24시간 {b24 or 0:+.1f}%")
     return msgs
