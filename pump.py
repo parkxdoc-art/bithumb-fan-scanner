@@ -403,23 +403,17 @@ BT_DEFAULTS = dict(
 
 # (이름, 규칙, 손절%, 익절%(0=없음), 고점대비 추적%(0=없음), 최대 보유 시간[, 확인 시간, 그때까지 최고 %])
 # 확인 시간: 산 뒤 그 시간 동안 고가가 한 번도 +%에 못 가면 그 시각 종가에 정리
-# 12/19 정리: 최종 규칙 + 주말 시험만 남김 (예전 시험들은 git 기록에 있음)
+# 12/19 정리: 최종 규칙만 남김 (주말 시험은 빗썸·업비트 결과가 반대라 보류) (예전 시험들은 git 기록에 있음)
 _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8},
        "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}}
-BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF))] + [
-    (f"주말 시험: {_t} · " + ("주말 전부" if _b is None else f"주말엔 비트코인 24시간 +{_b}%↑일 때만"), "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF, wk=(_m, _b)))
-    for _m, _t in (("all", "평일+주말"), ("only", "주말만")) for _b in (None, 1, 2, 3, 5)
-]
+BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BF))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
 _U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
 _MC = {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}
 _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
-UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C)", *_U, dict(_UF, bigRsi=70, macro=_MC))] + [
-    (f"주말 시험: {_t} · " + ("주말 전부" if _b is None else f"주말엔 비트코인 24시간 +{_b}%↑일 때만"), *_U, dict(_UF, bigRsi=70, macro=_MC, wk=(_m, _b)))
-    for _m, _t in (("all", "평일+주말"), ("only", "주말만")) for _b in (None, 1, 2, 3, 5)
-]
+UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C)", *_U, dict(_UF, bigRsi=70, macro=_MC))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
