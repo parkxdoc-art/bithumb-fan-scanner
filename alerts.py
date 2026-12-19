@@ -16,6 +16,7 @@ from datetime import datetime
 import requests
 
 import daytrade as dt
+import paper
 import pump
 import swing
 from scanner import KST, UPBIT, EX_NAME
@@ -156,6 +157,14 @@ def pump_alerts(st, now):
             continue
         buf = res.get("buf", 0.5)
         buy = r["close"] * (1 + buf / 100)
+        # 12/19 텔레그램 모의매매: 알림 보낸 후보를 규칙대로 따라가며 체결·🔒/✂️·매도 때 알려줌
+        big = res.get("bigRsi") and (r.get("rsi") or 0) >= res["bigRsi"]
+        lk = res.get("lock") or [None, None]
+        st.setdefault("ppaper", []).append(dict(
+            id=f"{r['market']}|{r['time']}", kind="pump", market=r["market"], name=r.get("name"), symbol=r.get("symbol"),
+            signalTime=r["time"], limit=buy, amount=(1000000 if big else 500000) if UPBIT else 1500000,
+            wait=3, stopPct=5, tgtPct=res.get("tgt", 15), halfPct=res.get("half"), lockAt=lk[0], lockPct=lk[1],
+            chkH=12, chkPct=3, maxH=72))
         msgs.append(
             f"🚀 <b>급등주 후보 · {coin(r)}</b> ({r['symbol']})"
             + (f" · {r['recent']['hours']}시간 전 신호" if r.get("recent") else "") + "\n"
@@ -166,6 +175,52 @@ def pump_alerts(st, now):
             + (f"· 🔒 <b>+{res['lock'][0]}% {n(buy * (1 + res['lock'][0] / 100))}원 넘으면</b> 그 뒤엔 {n(buy * (1 + res['lock'][1] / 100))}원(+{res['lock'][1]}%) 아래로 오면 정리\n" if res.get("lock") else "")
             + f"· 12시간 안에 {n(buy * 1.03)}원(+3%) 못 넘으면 정리 · 3일 지나면 정리\n"
             f"거래대금 7일 평균의 {r.get('volRatio') or 0:.1f}배 · RSI {r.get('rsi') or 0:.0f} · 비트 24시간 {b24 or 0:+.1f}%")
+    return msgs
+
+
+# ───────────── 급등주 모의매매 따라가기 ─────────────
+DONE_ICON = {"익절": "🎉", "+3% 지키기": "🔒", "손절": "🔴", "손절필요(비트코인 급락)": "🚨", "지표 발표 전 정리": "📅",
+             "힘없어 정리": "😐", "3일 정리": "⏰"}
+
+
+def ppaper_alerts(st, now):
+    """알림 보낸 급등주 후보를 모의로 따라가며: 체결 · 🔒 +7% 넘음(빗썸) · ✂️ +10% 절반(업비트) · 매도 결과"""
+    msgs, keep = [], []
+    lst = st.get("ppaper", [])
+    if not lst:
+        return msgs
+    res = {x["id"]: x for x in paper.check(lst).get("results", [])}
+    w = lambda v: ("+" if v >= 0 else "") + f"{round(v):,}원"
+    for t in lst:
+        u = res.get(t["id"]) or {}
+        s = u.get("status", "")
+        nm = f"{t.get('name') or t['market']} ({t.get('symbol') or ''})"
+        if s in ("주문 대기", "", "오류", "신호봉을 못 찾음"):
+            keep.append(t)
+            continue
+        if s in ("미체결 취소", "기간 지남(20일↑)"):
+            if s == "미체결 취소":
+                msgs.append(f"🧪 모의 · {nm}\n✋ 3시간 안에 지정가 {n(t['limit'])}원까지 안 내려와서 취소됐어요")
+            continue
+        if not t.get("filled"):
+            t["filled"] = True
+            msgs.append(f"🧪 모의 · {nm}\n✅ 체결 {n(u.get('fill', t['limit']))}원 · {round(t['amount'] / 10000)}만 원어치")
+        if s == "보유중":
+            if u.get("locked") and not t.get("lockSent"):
+                t["lockSent"] = True
+                msgs.append(f"🧪 모의 · {nm}\n🔒 +{t['lockAt']}% 넘었어요 (지금 {n(u.get('last', 0))}원 · 평가 {w(u.get('won', 0))})\n"
+                            f"→ 이제 {n(u['fill'] * (1 + (t.get('lockPct') or 3) / 100))}원(+{t.get('lockPct') or 3}%) 아래로 오면 정리해요")
+            if u.get("halfDone") and not t.get("halfSent"):
+                t["halfSent"] = True
+                msgs.append(f"🧪 모의 · {nm}\n✂️ +{t['halfPct']}% {n(u.get('halfExit', 0))}원에서 절반 팔았어요\n"
+                            f"→ 나머지는 {n(u['fill'])}원(산 가격) 아래로 오면 정리, +{t.get('tgtPct', 15)}%면 익절")
+            keep.append(t)
+            continue
+        base = s.split("(+")[0] if "절반 익절" in s else s
+        ic = DONE_ICON.get(base, "🏁")
+        msgs.append(f"🧪 모의 · {nm}\n{ic} 매도 완료 — {s}\n"
+                    f"산 값 {n(u.get('fill', 0))}원 → 판 값 {n(u.get('exit', 0))}원 · <b>{u.get('pct', 0):+.2f}% ({w(u.get('won', 0))})</b>")
+    st["ppaper"] = keep
     return msgs
 
 
@@ -204,7 +259,7 @@ def main():
     st = load()
     test = os.environ.get("ALERT_TEST") == "1"
     msgs, errs = [], []
-    for name, fn in (("급등주", pump_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
+    for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
         try:
             msgs += fn(st, now)
         except Exception as e:
