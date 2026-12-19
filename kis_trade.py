@@ -271,5 +271,6 @@ def run(st, now, r=None):
         traceback.print_exc()
         out.append(f"⚠️ 자동매매 오류: {str(e)[:150]}")
     if out:
+        print(f"[한투 보고 {now:%m-%d %H:%M}]\n" + "\n".join(out), flush=True)   # 텔레그램과 같은 내용을 GitHub 실행 기록에도 남김
         from krx_alerts import send
         send("🤖 <b>한투 모의 자동매매</b> " + f"({now:%m-%d %H:%M})\n" + "\n".join(out))
