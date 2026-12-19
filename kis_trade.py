@@ -12,8 +12,8 @@ from datetime import datetime
 import kis
 import krx
 
-AMT = float(os.environ.get("KIS_AMOUNT") or 1000000)     # 종목당 금액
-SLOTS = int(os.environ.get("KIS_SLOTS") or 10)      # 12/17: 모의매매처럼 10자리
+AMT = float(os.environ.get("KIS_AMOUNT") or 200000)      # 종목당 금액 (12/19: 모의도 실전 계획처럼 20만 원)
+SLOTS = int(os.environ.get("KIS_SLOTS") or 5)       # 12/19: 실전 계획(100만 원 ÷ 5칸)과 똑같이 5자리
 SL = {"E": 12, "P": 10}
 TP = {"E": 3, "P": 3}      # 12/17 최종본: 둘 다 익절 +3%
 
@@ -90,8 +90,16 @@ def _buy(S, today, out):
         return
     S["bought"] = today
     S["pending"] = {}
+    free = None if AUTO else max(SLOTS - len(S.get("pos", {})), 0)   # 12/19: 예전 계획(10자리)이 남아 있어도 지금 자리 수만큼만
     for x in p.get("list", []):
+        if free is not None:
+            if free <= 0:
+                out.append(f"⏸️ {x['name']} 자리({SLOTS}칸)가 다 차서 안 사요")
+                continue
+            free -= 1
         try:
+            if not AUTO:
+                x = dict(x, amt=AMT)        # 모의: 지금 금액(20만 원)으로 다시 계산
             if x.get("kind") == "P" and x.get("lb") is None and not p.get("force"):   # 12/18 전에 -2%로 짠 계획 → -1%로 고쳐서 주문
                 x = dict(x, limit=krx.floor_tick(x["limit"] / 0.98 * 0.99))
             q = _qty(x["limit"], x.get("amt"))
