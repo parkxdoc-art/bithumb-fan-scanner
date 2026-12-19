@@ -453,6 +453,13 @@ BT_VARIANTS = [
     ("밤 정리 C: 지금 규칙 + 밤 12시에 +3% 미만이면 정리", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8}, "night": "lt3"}),
     ("승률↑ 본절: 손절필요 C + +5% 오르면 손절가를 매수가로", "core_btc24", 5, 15, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "be": 5}),
     ("승률↑ 익절 +10%: 손절필요 C에서 익절만 +10%로", "core_btc24", 5, 10, 0, 72, 12, 3, True, {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}),
+] + [
+    # ── 12/19 주말 시험: 지금 빗썸 규칙(지표 C)에 주말도 사기 — 비트코인 24시간이 이만큼 오를 때만 ──
+    (f"주말 시험: {_t} · " + ("주말 전부" if _b is None else f"주말엔 비트코인 24시간 +{_b}%↑일 때만"), "core_btc24", 5, 15, 0, 72, 12, 3, True,
+     {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(6h/하루평균)": 0.8},
+      "macro": {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}, "wk": (_m, _b)})
+    for _m, _t in (("all", "평일+주말"), ("only", "주말만")) for _b in (None, 1, 2, 3, 5)
+] + [
     ("참고: 경고 무시(이미 오른 코인도 삼) · 손절 -5% · 익절 +15%", "nowarn", 5, 15, 0, 72),
     ("참고: 거래대금 2배만(RSI 안 봄) · 손절 -5% · 익절 +15%", "vol", 5, 15, 0, 72),
 ]
@@ -484,10 +491,16 @@ UPBIT_VARIANTS = [
     ("빗썸 규칙 그대로: 지정가 종가 +0.5% · 볼린저폭 제한 없음 + 거래량 0.8배↑ + 지표 C", *_U, dict(_UC, fmin={"거래량추세(6h/하루평균)": 0.8}, macro=_MC)),
     ("확인: 업비트 실전(RSI 70↑ 100만) + 지표 C", *_U, dict(_UF, bigRsi=70, macro=_MC)),
     ("밤 정리 B 비교: 업비트 최종 + 거래량 0.8배↑ + 지표 C + 밤 12시에 손실 중이면 정리", *_U, dict(_UF, fmin={"거래량추세(6h/하루평균)": 0.8}, macro=_MC, night="loss")),
+] + [
+    # ── 12/19 주말 시험: 업비트 실전(지표 C)에 주말도 사기 ──
+    (f"주말 시험: {_t} · " + ("주말 전부" if _b is None else f"주말엔 비트코인 24시간 +{_b}%↑일 때만"), *_U, dict(_UF, bigRsi=70, macro=_MC, wk=(_m, _b)))
+    for _m, _t in (("all", "평일+주말"), ("only", "주말만")) for _b in (None, 1, 2, 3, 5)
 ]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
+
+WK_TEST = any(isinstance(v[-1], dict) and v[-1].get("wk") for v in BT_VARIANTS)   # 주말 시험이 있으면 주말 신호도 계산해 둠
 
 import macro
 MACRO = macro.EVENTS
@@ -597,7 +610,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
         if blk[i] or cs[i].get("filled") or cs[i]["ts"] < cut:
             continue
         alert = cs[i]["ts"] + timedelta(hours=1)
-        if p["weekendOff"] and alert.weekday() >= 5:
+        wkend = alert.weekday() >= 5
+        if p["weekendOff"] and wkend and not WK_TEST:
             continue
         if not (p["hourFrom"] <= alert.hour < p["hourTo"]):
             continue
@@ -614,7 +628,7 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
         core = rsi_ok and not warn
         b = btc_at(alert)
         val24 = sum(cs[k]["c"] * vo[k] for k in range(i - 23, i + 1))
-        flags[i] = dict(vol=True, nowarn=rsi_ok, core=core, vr=vr, val24=val24,
+        flags[i] = dict(vol=True, nowarn=rsi_ok, core=core, vr=vr, val24=val24, wkend=wkend, b24=b[1] if b else None,
                         core_btc=core and b is not None and b[0] > 0,
                         core_btc24=core and b is not None and b[1] > -2)
         if core:   # 매수 순간에 보이는 특징 (손절 원인 찾기용)
@@ -636,6 +650,14 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
         for i in range(500, len(cs) - 1):
             f = flags[i]
             if i <= free_at or not f or not f[rule] or f["val24"] < opt.get("minVal", 0):
+                continue
+            wk = opt.get("wk")            # 12/19 주말 시험: None=평일만(지금) · ("all", 기준) 평일+주말 · ("only", 기준) 주말만
+            if f.get("wkend"):
+                if p["weekendOff"] and not wk:
+                    continue
+                if wk and wk[1] is not None and (f.get("b24") is None or f["b24"] < wk[1]):
+                    continue
+            elif wk and wk[0] == "only":
                 continue
             ft = f.get("feat") or {}
             if opt.get("skipH") and opt["skipH"][0] <= (cs[i]["ts"] + timedelta(hours=1)).hour < opt["skipH"][1]:
