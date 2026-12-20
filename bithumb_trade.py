@@ -148,6 +148,14 @@ def on_signal(st, r, buy, now, msgs):
 
 def run(st, now, pres, msgs):
     """매시간: 체결 확인 → 익절 주문 걸기 → 모의 계산이 '정리'라고 하면 팔기"""
+    if KEY and SECRET and not st.get("keyOk"):                            # 키 넣고 처음 한 번: 잔고만 읽어서 연결 확인 (주문 X)
+        try:
+            msgs.append(f"🔑 빗썸 API 키 연결 확인 완료\n· 원화 잔고 {_w(krw())}원\n· 지금은 " + ("실전 주문 모드" if LIVE else "연습 모드 (실제 주문 안 함)"))
+            st["keyOk"] = True
+        except Exception as e:
+            if not st.get("keyErr"):
+                msgs.append(f"🔑 빗썸 API 키 연결 실패: {e}\n(권한·IP 등록을 확인해 주세요)")
+                st["keyErr"] = True
     a = st.get("auto", [])
     keep = []
     for it in a:
