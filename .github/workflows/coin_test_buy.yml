@@ -1,0 +1,57 @@
+name: 코인 테스트 매수 (직접 누를 때만)
+
+on:
+  workflow_dispatch:
+    inputs:
+      exchange:
+        description: "거래소"
+        type: choice
+        options: [upbit, bithumb]
+        default: upbit
+      market:
+        description: "코인 (예: KRW-DOGE)"
+        default: KRW-DOGE
+      amount:
+        description: "원화 금액 (비우면 원화 전부)"
+        default: ""
+
+jobs:
+  buy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: 시장가 매수 한 번
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BITHUMB_ACCESS_KEY: ${{ secrets.BITHUMB_ACCESS_KEY }}
+          BITHUMB_SECRET_KEY: ${{ secrets.BITHUMB_SECRET_KEY }}
+          BITHUMB_PROXY: ${{ secrets.BITHUMB_PROXY }}
+          UPBIT_ACCESS_KEY: ${{ secrets.UPBIT_ACCESS_KEY }}
+          UPBIT_SECRET_KEY: ${{ secrets.UPBIT_SECRET_KEY }}
+          EXCHANGE: ${{ inputs.exchange }}
+          MARKET: ${{ inputs.market }}
+          AMOUNT: ${{ inputs.amount }}
+        run: |
+          python - <<'PY'
+          import os, time, math, requests, coin_trade as b
+          mk = os.environ["MARKET"].strip().upper()
+          k = b.krw()
+          amt = float(os.environ["AMOUNT"] or 0) or math.floor(k / 1.0025)   # 수수료 몫 남기기
+          try:
+              o = b.order(mk, "bid", "price", price=int(amt), cid=f"test-{int(time.time())}")
+              time.sleep(3)
+              d = b.get_order(b._oid(o))
+              txt = (f"🧪 테스트 매수 완료 · {mk}\n· 주문 {int(amt):,}원 (원화 잔고 {k:,.0f}원)\n"
+                     f"· 체결 {d.get('executed_volume')}개 · 수수료 {d.get('paid_fee')}원 · 상태 {d.get('state')}")
+          except Exception as e:
+              txt = f"⚠️ 테스트 매수 실패 · {mk}: {e}"
+          print(txt)
+          requests.post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
+                        data=dict(chat_id=os.environ["TELEGRAM_CHAT_ID"], text=("[업비트] " if b.UP else "[빗썸] ") + txt), timeout=10)
+          PY
