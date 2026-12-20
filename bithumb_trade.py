@@ -223,8 +223,9 @@ def run(st, now, pres, msgs):
                             pass
                     coin = it["market"].split("-")[1]
                     bal = float((accounts().get(coin) or {}).get("balance") or 0)
-                    if bal > 0:
-                        order(it["market"], "ask", "market", volume=math.floor(bal * 1e8) / 1e8)
+                    q = min(bal, float(it.get("qty") or 0))                 # 봇이 산 수량만 (엉아가 따로 가진 건 안 팜)
+                    if q > 0:
+                        order(it["market"], "ask", "market", volume=math.floor(q * 1e8) / 1e8)
                 msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({s}) · 모의 기준 {u.get('pct', 0):+.2f}%"
                             + ("" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
                 continue
