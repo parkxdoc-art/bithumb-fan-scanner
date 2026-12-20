@@ -694,11 +694,11 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                (opt.get("bigVr") and f["vr"] >= opt["bigVr"]):
                 amt *= 2      # 강한 신호면 금액 2배
             won = amt * pct / 100
-            # 12/19: 익절한 뒤 더 올라갔는지 (익절한 봉부터 24시간·3일 안의 최고가, 산 값 기준 %)
-            aft24 = aft72 = None
-            if why == "익절":
-                aft24 = (max(c2["h"] for c2 in cs[j:j + 24]) / entry - 1) * 100
-                aft72 = (max(c2["h"] for c2 in cs[j:j + 72]) / entry - 1) * 100
+            # 12/19: 판 뒤에 더 올라갔는지 (24시간·3일 안의 최고가, 산 값 기준 %)
+            # 12/20: 익절뿐 아니라 손절·+3% 지키기·힘없어 정리 등 모든 매도에 기록 (익절은 판 봉부터, 나머지는 다음 봉부터)
+            j0 = j if why == "익절" else j + 1
+            aft24 = (max(c2["h"] for c2 in cs[j0:j0 + 24]) / entry - 1) * 100 if j0 < len(cs) else None
+            aft72 = (max(c2["h"] for c2 in cs[j0:j0 + 72]) / entry - 1) * 100 if j0 < len(cs) else None
             trades.append(dict(market=m, name=name, signalTime=cs[i]["t"], entryTime=cs[k]["t"], aft24=aft24, aft72=aft72,
                                exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
                                why=why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,

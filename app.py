@@ -356,7 +356,7 @@ def csv_out(kind):
         rows.append([])
         fk = list(pump.EDGES) + list(pump.EXTRA_EDGES)
         rows.append([f"매매 기록: {res.get('tradesName') or res.get('bestName')}", "신호봉", "산 시각", "판 시각", "산 가격", "판 가격", "결과", "보유(시간)",
-                     "수익률%", "손익(원)", "거래대금배수", "RSI", "보유중 최고%", "익절 후 24시간 최고%", "익절 후 3일 최고%"] + fk)
+                     "수익률%", "손익(원)", "거래대금배수", "RSI", "보유중 최고%", "판 뒤 24시간 최고%(산 값 기준)", "판 뒤 3일 최고%(산 값 기준)"] + fk)
         for t in res.get("trades", []):
             ft = t.get("feat") or {}
             rows.append([t["name"], t["signalTime"], t["entryTime"], t["exitTime"], t["entry"], round(t["exit"], 8), t["why"], t["bars"],
