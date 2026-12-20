@@ -435,7 +435,16 @@ _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
 _U = ("core_btc24", 5, 15, 0, 72, 12, 3, True)
 _MC = {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}
 _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
-UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C · +10% 절반 → 나머지 본전 지키며 +15%)", *_U, dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0))]
+_UFIN = dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0)
+_UFX = lambda **k: dict(_UFIN, fmax=dict(_UFIN["fmax"], **k))      # 볼린저폭 12 미만은 그대로 두고 조건 추가
+UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C · +10% 절반 → 나머지 본전 지키며 +15%)", *_U, _UFIN),
+                  # 12/21 시험 (코인 후보를 그때 상위권 전부로 바꾼 뒤 최종본이 손해 → 고칠 방법 찾기)
+                  ("A 최종 + 3시간 등락 6% 이상이면 안 삼", *_U, _UFX(**{"3시간 등락%": 6})),
+                  ("D 최종 + 신호봉 윗꼬리 50% 이상이면 안 삼", *_U, _UFX(**{"신호봉 윗꼬리%(봉 길이 대비)": 50})),
+                  ("E 최종 + 지금봉 거래량 20봉 평균의 5배 이상이면 안 삼", *_U, _UFX(**{"거래량배수(지금봉/20봉)": 5})),
+                  ("G 최종 + 신호 때 24h 거래대금 30억↑ (작은 코인 빼기)", *_U, dict(_UFIN, minVal=3e9)),
+                  ("J 최종 + 24h 등락 6% 미만이면 안 삼", *_U, dict(_UFIN, fmin={"24h등락%": 6})),
+                  ("K 최종 + 비트코인 24h -0.5% 미만이면 안 삼", *_U, dict(_UFIN, fmin={"비트코인24h등락%": -0.5}))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
