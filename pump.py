@@ -427,7 +427,12 @@ _F20 = "20봉고점거리%"
 BT_VARIANTS = [("⭐ 빗썸 최종 12/21 FG (지정가 -2% · 신호 때 24h 30억↑ · 평일만 · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
                ("이전 최종 12/19 (지정가 +0.5% · 10억↑)", "core_btc24", 5, 15, 0, 72, 12, 3, True, _BFIN),
                ("IG FG + 3시간 6%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmax={"3시간 등락%": 6})),
-               ("IG20 FG + 3시간 6%↑ 안 삼 · 20억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=2e9, fmax={"3시간 등락%": 6}))]
+               ("IG20 FG + 3시간 6%↑ 안 삼 · 20억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=2e9, fmax={"3시간 등락%": 6})),
+               # 12/21: 업비트에서 효과 컸던 '비트코인 20일선 위' · '비트 1시간 EMA 위'를 빗썸 FG에도
+               ("FG+B20 FG + 비트코인 20일선 위", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmin=dict(_BF["fmin"], **{"비트코인20일선거리%": 0}))),
+               ("FG+E FG + 비트 1시간 EMA 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
+               ("FG+E+B20 FG + 비트 1시간 EMA 위 + 20일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmin=dict(_BF["fmin"], **{"비트코인20일선거리%": 0}))),
+               ("FG50 FG + 50억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=5e9))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
