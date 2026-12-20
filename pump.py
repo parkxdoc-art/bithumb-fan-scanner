@@ -437,15 +437,16 @@ _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지�
 _UFIN = dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0)
 _UFX = lambda **k: dict(_UFIN, fmax=dict(_UFIN["fmax"], **k))      # 볼린저폭 12 미만은 그대로 두고 조건 추가
 UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C · +10% 절반 → 나머지 본전 지키며 +15%)", *_U, _UFIN),
-                  # 12/21 5차: 앞 절반(비트코인 하락장)에서 다 졌음 → 비트코인 큰 흐름(20일·50일선 위)일 때만
-                  ("R1 최종 + 비트코인 20일선 위", *_U, dict(_UFIN, fmin={"비트코인20일선거리%": 0})),
-                  ("R2 최종 + 비트코인 50일선 위", *_U, dict(_UFIN, fmin={"비트코인50일선거리%": 0})),
-                  ("R3 U7(비트 1시간 EMA 위) + 비트 50일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인50일선거리%": 0})),
-                  ("R4 V3(U7 + 100억↑) + 비트 50일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10, fmin={"비트코인50일선거리%": 0})),
-                  ("R5 U7 + 50억↑ + 비트 50일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=5e9, fmin={"비트코인50일선거리%": 0})),
-                  ("R6 U7 + 비트 20일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인20일선거리%": 0})),
-                  ("R7 빗썸식 FG(-2% · 30억↑ · +3% 지키기) + 비트 50일선 위", *_U, dict(_BFIN, buf=-2, minVal=3e9, fmin=dict(_BF["fmin"], **{"비트코인50일선거리%": 0}))),
-                  ("V3 비트 1시간 EMA 위 + 100억↑ (4차 1등)", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10))]
+                  # 12/21 6차: R6(비트 1시간 EMA 위 + 비트 20일선 위)이 앞·뒤 절반 모두 플러스 → 주변 값 · 조합
+                  ("R6 비트 1시간 EMA 위 + 비트 20일선 위 (5차 1등)", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인20일선거리%": 0})),
+                  ("R6-m1 같은데 20일선 -1% 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인20일선거리%": -1})),
+                  ("R6-p1 같은데 20일선 +1% 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인20일선거리%": 1})),
+                  ("R6-p2 같은데 20일선 +2% 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인20일선거리%": 2})),
+                  ("X1 R6 + 3시간 6%↑ 안 삼", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), fmin={"비트코인20일선거리%": 0})),
+                  ("X2 R6 + 30억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=3e9, fmin={"비트코인20일선거리%": 0})),
+                  ("X3 R6 + 50억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=5e9, fmin={"비트코인20일선거리%": 0})),
+                  ("X4 R6 + 3시간 6%↑ 안 삼 + 30억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), minVal=3e9, fmin={"비트코인20일선거리%": 0})),
+                  ("X5 R6 + 비트 1시간 EMA +0.5%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인20일선거리%": 0, "비트코인1시간EMA거리%": 0.5}))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
