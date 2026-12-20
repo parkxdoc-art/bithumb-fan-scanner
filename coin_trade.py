@@ -34,6 +34,10 @@ AMT = float(os.environ.get(P + "AMOUNT") or (300000 if UP else 500000))
 BIG = float(os.environ.get(P + "AMOUNT_BIG") or (500000 if UP else AMT))   # 업비트 RSI70↑ 강할 때
 MAXPOS = int(os.environ.get(P + "MAX") or 2)
 PROXY = os.environ.get("BITHUMB_PROXY", "").strip()      # Fixie 고정 IP 주소 (거래소 요청만 이쪽으로, 빗썸·업비트 같이 씀)
+if UP and PROXY:   # 업비트는 IP 1개만 등록 가능 → Fixie 주소의 서버 이름을 고정 IP 하나로 바꿔서 그 IP로만 나가게
+    from urllib.parse import urlsplit, urlunsplit
+    _u = urlsplit(PROXY)
+    PROXY = urlunsplit(_u._replace(netloc=_u.netloc.rsplit("@", 1)[0] + "@" + os.environ.get("UPBIT_IP", "52.87.82.133") + ":" + str(_u.port or 80)))
 PX = {"http": PROXY, "https": PROXY} if PROXY else None
 TAG = f"🤖 {NAME} 자동" + ("" if LIVE else "(연습)")
 # 사지면 거래소에 미리 걸어둘 익절 지정가: (몇 %, 수량 비율) — 업비트 +10% 절반 · +15% 나머지 / 빗썸 +15% 전부
