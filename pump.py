@@ -727,32 +727,37 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
     return out
 
 
-def hist_pool(p, progress, cap=150):
-    """12/21: 백테스트 코인 목록을 '그 기간에 실제로 거래가 활발했던 코인'으로 고름.
-    지금 거래대금 순위로 고르면, 그때는 활발했는데 지금 조용한 코인이 빠지고 그때는 조용했던 코인이 들어감.
-    → 원화마켓 전체의 일봉을 보고, 기간 중 하루 거래대금(거래량×종가)이 10억(×0.8 여유)을 넘은 날이 있는 코인만.
-    (신호는 어차피 그때 24h 거래대금 10억↑에서만 나오니, 이 조건으로 빠지는 신호는 없음)
-    많으면 10억↑ 날이 많은 순으로 cap개까지. 이미 상장 폐지된 코인은 거래소에서 봉을 못 받아 빠짐."""
+def hist_pool(p, progress, cap=260):
+    """12/21: 백테스트에 불러올 코인 = '그날그날 거래대금 상위권에 한 번이라도 들었던 코인'.
+    원화마켓 전체 일봉을 보고, 하루하루 거래대금(거래량×종가) 순위 topN+20위 안에 든 날이 있으면 후보.
+    → 그 시각 상위 60위 안에 들 수 있었던 코인을 빠짐없이 불러오기 위한 것.
+    (불러온 뒤 신호는 '그 시각까지의' 1시간봉으로만 판단: 그때 24h 거래대금 10억↑ · 그때 상위 topN위 안.
+     나중에 급등해서 거래대금이 커진 건 신호 판단에 안 쓰임)
+    이미 상장 폐지된 코인은 거래소에서 봉을 못 받아 빠짐."""
     progress(0, 0, "코인 목록 불러오는 중")
     mk = dt.scanner.krw_markets()
     names = dict(mk)
     tk = dt.scanner.tickers([m for m, _ in mk])
     val = {m: float(tk.get(m, {}).get("acc_trade_price_24h") or 0) for m, _ in mk}
     cand = [m for m, _ in mk if m[4:] not in dt.STABLE]
-    need = p["minValue"] * 0.8
-    days = {}
+    daily = {}                      # 날짜 → [(거래대금, 코인)]
     for n, m in enumerate(cand):
-        progress(n, len(cand), f"{names.get(m, m)} 그때 거래대금 확인 중")
+        progress(n, len(cand), f"{names.get(m, m)} 그날그날 거래대금 확인 중")
         try:
             ds = dt.fetch_days(m, p["days"] + 5)[-(p["days"] + 1):]
         except Exception:
             continue
-        cnt = sum(1 for d in ds if d["v"] * d["c"] >= need)
-        if cnt:
-            days[m] = cnt
-    pool = sorted(days, key=lambda m: -days[m])[:cap]
-    note = f"원화마켓 {len(cand)}개 중 기간 안에 하루 거래대금 {int(p['minValue'] / 1e8)}억↑ 날이 있던 {len(days)}개" + \
-        (f" (많아서 활발한 순 {cap}개만)" if len(days) > cap else "")
+        for d in ds:
+            daily.setdefault(d["t"][:10], []).append((d["v"] * d["c"], m))
+    lim = p["topN"] + 20
+    hits = {}
+    for day, xs in daily.items():
+        for v, m in sorted(xs, reverse=True)[:lim]:
+            if v >= p["minValue"] * 0.8:
+                hits[m] = hits.get(m, 0) + 1
+    pool = sorted(hits, key=lambda m: -hits[m])[:cap]
+    note = f"원화마켓 {len(cand)}개 중 그날 거래대금 {lim}위 안에 든 날이 있던 {len(hits)}개" + \
+        (f" (많아서 자주 든 순 {cap}개만)" if len(hits) > cap else "")
     return pool, names, val, note
 
 
