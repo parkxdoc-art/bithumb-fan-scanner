@@ -29,6 +29,8 @@ SECRET = os.environ.get("BITHUMB_SECRET_KEY", "").strip()
 LIVE = os.environ.get("BITHUMB_LIVE", "").strip() == "1" and bool(KEY and SECRET)
 AMT = float(os.environ.get("BITHUMB_AMOUNT") or 500000)
 MAXPOS = int(os.environ.get("BITHUMB_MAX") or 2)
+PROXY = os.environ.get("BITHUMB_PROXY", "").strip()      # Fixie 고정 IP 주소 (빗썸 요청만 이쪽으로)
+PX = {"http": PROXY, "https": PROXY} if PROXY else None
 TAG = "🤖 빗썸 자동" + ("" if LIVE else "(연습)")
 
 
@@ -50,9 +52,9 @@ def _token(params=None):
 def api(method, path, params=None):
     hd = {"Authorization": f"Bearer {_token(params)}"}
     if method == "POST":
-        r = requests.post(API + path, json=params, headers=hd, timeout=10)
+        r = requests.post(API + path, json=params, headers=hd, timeout=15, proxies=PX)
     else:
-        r = requests.request(method, API + path, params=params, headers=hd, timeout=10)
+        r = requests.request(method, API + path, params=params, headers=hd, timeout=15, proxies=PX)
     try:
         j = r.json()
     except Exception:
@@ -150,11 +152,16 @@ def run(st, now, pres, msgs):
     """매시간: 체결 확인 → 익절 주문 걸기 → 모의 계산이 '정리'라고 하면 팔기"""
     if KEY and SECRET and not st.get("keyOk"):                            # 키 넣고 처음 한 번: 잔고만 읽어서 연결 확인 (주문 X)
         try:
-            msgs.append(f"🔑 빗썸 API 키 연결 확인 완료\n· 원화 잔고 {_w(krw())}원\n· 지금은 " + ("실전 주문 모드" if LIVE else "연습 모드 (실제 주문 안 함)"))
+            ip = "?"
+            try:
+                ip = requests.get("https://api.ipify.org", proxies=PX, timeout=10).text.strip()
+            except Exception:
+                pass
+            msgs.append(f"🔑 빗썸 API 키 연결 확인 완료\n· 원화 잔고 {_w(krw())}원\n· 나가는 IP {ip}" + ("" if PROXY else " (⚠️ 고정 IP 주소 없음)") + "\n· 지금은 " + ("실전 주문 모드" if LIVE else "연습 모드 (실제 주문 안 함)"))
             st["keyOk"] = True
         except Exception as e:
             if not st.get("keyErr"):
-                msgs.append(f"🔑 빗썸 API 키 연결 실패: {e}\n(권한·IP 등록을 확인해 주세요)")
+                msgs.append(f"🔑 빗썸 API 키 연결 실패: {e}\n(권한·IP 등록·BITHUMB_PROXY를 확인해 주세요)")
                 st["keyErr"] = True
     a = st.get("auto", [])
     keep = []
