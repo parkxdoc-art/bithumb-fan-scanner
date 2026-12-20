@@ -442,7 +442,11 @@ UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린�
                   # 12/21: 빗썸 4차에서 튼튼했던 FG(지정가 -2% · 30억↑ · +7% 넘으면 +3% 지키기 · +15% 익절)를 업비트에 그대로
                   ("FG 빗썸식 (지정가 -2% · 30억↑ · +7%→+3% 지키기 · +15% 익절)", *_U, dict(_BFIN, buf=-2, minVal=3e9)),
                   ("FG20 빗썸식 20억↑", *_U, dict(_BFIN, buf=-2, minVal=2e9)),
-                  ("FGB 빗썸식 + 볼린저폭 12 미만", *_U, dict(_BFIN, buf=-2, minVal=3e9, fmax={"볼린저폭%": 12}))]
+                  ("FGB 빗썸식 + 볼린저폭 12 미만", *_U, dict(_BFIN, buf=-2, minVal=3e9, fmax={"볼린저폭%": 12})),
+                  # 업비트는 거래대금이 커서 30억이 '작은 코인'이 아님 → 매매 수가 빗썸(1년 80번쯤)과 비슷해지는 기준으로
+                  ("FG100 빗썸식 100억↑", *_U, dict(_BFIN, buf=-2, minVal=1e10)),
+                  ("FG200 빗썸식 200억↑", *_U, dict(_BFIN, buf=-2, minVal=2e10)),
+                  ("FG400 빗썸식 400억↑", *_U, dict(_BFIN, buf=-2, minVal=4e10))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
