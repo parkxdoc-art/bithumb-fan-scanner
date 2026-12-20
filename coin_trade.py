@@ -1,4 +1,4 @@
-"""빗썸 급등주 자동매매 (12/20 시작)
+"""빗썸·업비트 급등주 자동매매 (12/20 시작) — EXCHANGE=upbit 이면 업비트
 
 - 연습(기본): 실제 주문은 하지 않고 "이렇게 주문했을 거예요"만 텔레그램으로 보냄
 - 실전: GitHub Secrets에 BITHUMB_LIVE=1, BITHUMB_ACCESS_KEY, BITHUMB_SECRET_KEY 가 모두 있을 때만 진짜 주문
@@ -23,15 +23,21 @@ from urllib.parse import urlencode
 
 import requests
 
-API = "https://api.bithumb.com"
-KEY = os.environ.get("BITHUMB_ACCESS_KEY", "").strip()
-SECRET = os.environ.get("BITHUMB_SECRET_KEY", "").strip()
-LIVE = os.environ.get("BITHUMB_LIVE", "").strip() == "1" and bool(KEY and SECRET)
-AMT = float(os.environ.get("BITHUMB_AMOUNT") or 500000)
-MAXPOS = int(os.environ.get("BITHUMB_MAX") or 2)
-PROXY = os.environ.get("BITHUMB_PROXY", "").strip()      # Fixie 고정 IP 주소 (빗썸 요청만 이쪽으로)
+UP = os.environ.get("EXCHANGE", "").lower() == "upbit"
+P = "UPBIT_" if UP else "BITHUMB_"
+NAME = "업비트" if UP else "빗썸"
+API = "https://api.upbit.com" if UP else "https://api.bithumb.com"
+KEY = os.environ.get(P + "ACCESS_KEY", "").strip()
+SECRET = os.environ.get(P + "SECRET_KEY", "").strip()
+LIVE = os.environ.get(P + "LIVE", "").strip() == "1" and bool(KEY and SECRET)
+AMT = float(os.environ.get(P + "AMOUNT") or (300000 if UP else 500000))
+BIG = float(os.environ.get(P + "AMOUNT_BIG") or (500000 if UP else AMT))   # 업비트 RSI70↑ 강할 때
+MAXPOS = int(os.environ.get(P + "MAX") or 2)
+PROXY = os.environ.get("BITHUMB_PROXY", "").strip()      # Fixie 고정 IP 주소 (거래소 요청만 이쪽으로, 빗썸·업비트 같이 씀)
 PX = {"http": PROXY, "https": PROXY} if PROXY else None
-TAG = "🤖 빗썸 자동" + ("" if LIVE else "(연습)")
+TAG = f"🤖 {NAME} 자동" + ("" if LIVE else "(연습)")
+# 사지면 거래소에 미리 걸어둘 익절 지정가: (몇 %, 수량 비율) — 업비트 +10% 절반 · +15% 나머지 / 빗썸 +15% 전부
+TPS = [(10, 0.5), (15, 0.5)] if UP else [(15, 1.0)]
 
 
 # ───────────── API (JWT HS256 · query_hash SHA512) ─────────────
@@ -74,14 +80,15 @@ def krw():
 
 
 def order(market, side, order_type, price=None, volume=None, cid=None):
-    p = dict(market=market, side=side, order_type=order_type)
+    p = dict(market=market, side=side)
+    p["ord_type" if UP else "order_type"] = order_type
     if price is not None:
         p["price"] = _num(price)
     if volume is not None:
         p["volume"] = _num(volume)
     if cid:
-        p["client_order_id"] = cid
-    return api("POST", "/v2/orders", p)
+        p["identifier" if UP else "client_order_id"] = cid
+    return api("POST", "/v1/orders" if UP else "/v2/orders", p)
 
 
 def get_order(oid):
@@ -89,6 +96,8 @@ def get_order(oid):
 
 
 def cancel(oid):
+    if UP:
+        return api("DELETE", "/v1/order", dict(uuid=oid))
     return api("DELETE", "/v2/order", dict(order_id=oid))
 
 
@@ -120,7 +129,7 @@ def _w(v):
     return f"{round(v):,}"
 
 
-def on_signal(st, r, buy, now, msgs):
+def on_signal(st, r, buy, now, msgs, big=False):
     """급등주 알림을 보낼 때: 자리가 있으면 지정가 매수 (연습이면 주문했을 거라고만)"""
     a = st.setdefault("auto", [])
     aid = f"{r['market']}|{r['time']}"
@@ -132,7 +141,8 @@ def on_signal(st, r, buy, now, msgs):
         msgs.append(f"{TAG} · {nm}\n⏸️ 이미 {MAXPOS}개 들고 있어서 이번 후보는 안 사요")
         return
     px = down(buy)
-    vol = math.floor(AMT / px * 1e8) / 1e8
+    amt = BIG if big else AMT
+    vol = math.floor(amt / px * 1e8) / 1e8
     it = dict(id=aid, market=r["market"], name=nm, limit=px, vol=vol, amt=round(px * vol), placed=f"{now:%Y-%m-%d %H:%M}", state="buy")
     try:
         if LIVE:
@@ -142,7 +152,7 @@ def on_signal(st, r, buy, now, msgs):
             o = order(r["market"], "bid", "limit", px, vol, cid=f"pump-{int(time.time())}")
             it["buyId"] = _oid(o)
         a.append(it)
-        msgs.append(f"{TAG} · {nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · 3시간 안에 안 사지면 취소"
+        msgs.append(f"{TAG} · {nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · 3시간 안에 안 사지면 취소" + (" · 💪 강해서 크게" if big and BIG != AMT else "")
                     + ("" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
     except Exception as e:
         msgs.append(f"{TAG} · {nm}\n⚠️ 매수 주문 실패: {e}")
@@ -157,11 +167,11 @@ def run(st, now, pres, msgs):
                 ip = requests.get("https://api.ipify.org", proxies=PX, timeout=10).text.strip()
             except Exception:
                 pass
-            msgs.append(f"🔑 빗썸 API 키 연결 확인 완료\n· 원화 잔고 {_w(krw())}원\n· 나가는 IP {ip}" + ("" if PROXY else " (⚠️ 고정 IP 주소 없음)") + "\n· 지금은 " + ("실전 주문 모드" if LIVE else "연습 모드 (실제 주문 안 함)"))
+            msgs.append(f"🔑 {NAME} API 키 연결 확인 완료\n· 원화 잔고 {_w(krw())}원\n· 나가는 IP {ip}" + ("" if PROXY else " (⚠️ 고정 IP 주소 없음)") + "\n· 지금은 " + ("실전 주문 모드" if LIVE else "연습 모드 (실제 주문 안 함)"))
             st["keyOk"] = True
         except Exception as e:
             if not st.get("keyErr"):
-                msgs.append(f"🔑 빗썸 API 키 연결 실패: {e}\n(권한·IP 등록·BITHUMB_PROXY를 확인해 주세요)")
+                msgs.append(f"🔑 {NAME} API 키 연결 실패: {e}\n(권한·IP 등록·BITHUMB_PROXY를 확인해 주세요)")
                 st["keyErr"] = True
     a = st.get("auto", [])
     keep = []
@@ -193,37 +203,56 @@ def run(st, now, pres, msgs):
                         msgs.append(f"{TAG} · {it['name']}\n✋ 3시간 안에 안 사져서 매수 취소 (연습)")
                         continue
                     filled = it["vol"]
-                it.update(state="hold", qty=filled, entry=it["limit"])
-                tp = down(it["entry"] * 1.15)
-                if LIVE:
-                    o = order(it["market"], "ask", "limit", tp, filled, cid=f"tp-{int(time.time())}")
-                    it["tpId"] = _oid(o)
+                it.update(state="hold", qty=filled, entry=it["limit"], tps=[])
+                left, lines = filled, []
+                for n, (pct, frac) in enumerate(TPS):
+                    q = left if n == len(TPS) - 1 else math.floor(filled * frac * 1e8) / 1e8
+                    left -= q
+                    px = down(it["entry"] * (1 + pct / 100))
+                    oid = None
+                    if LIVE:
+                        oid = _oid(order(it["market"], "ask", "limit", px, q, cid=f"tp{pct}-{int(time.time())}"))
+                    it["tps"].append(dict(pct=pct, px=px, q=q, id=oid))
+                    lines.append(f"+{pct}% {_num(px)}원에 {_num(q)}개")
                 msgs.append(f"{TAG} · {it['name']}\n✅ 매수 체결 {_num(filled)}개 × {_num(it['entry'])}원\n"
-                            f"🎯 +15% {_num(tp)}원에 익절 지정가 매도 걸어둠 · 손절 -5% · +7% 넘으면 +3% 지키기")
+                            f"🎯 익절 지정가 매도 걸어둠: " + " · ".join(lines) + "\n"
+                            + ("손절 -5% · +10% 절반 팔린 뒤엔 산 가격 아래로 오면 정리" if UP else "손절 -5% · +7% 넘으면 +3% 지키기"))
             if it["state"] == "hold":
                 if s in ("보유중", "주문 대기", "", "오류", "신호봉을 못 찾음"):
-                    if (u.get("peakPct") or 0) >= 7 and not it.get("lockSent"):
+                    if not UP and (u.get("peakPct") or 0) >= 7 and not it.get("lockSent"):
                         it["lockSent"] = True
                         msgs.append(f"{TAG} · {it['name']}\n🔒 +7% 넘었어요 → +3% {_num(it['entry'] * 1.03)}원 아래로 오면 팔아요")
+                    if UP and u.get("halfDone") and not it.get("halfSent"):
+                        it["halfSent"] = True
+                        msgs.append(f"{TAG} · {it['name']}\n✂️ +10% 절반 익절 · 나머지는 산 가격 {_num(it['entry'])}원 아래로 오면 정리")
                     keep.append(it)
                     continue
-                if s.startswith("익절"):
-                    if LIVE and it.get("tpId"):
-                        o = get_order(it["tpId"])
-                        if o.get("state") == "wait":                      # 1시간봉으론 닿았는데 아직 덜 팔렸으면 다음 시간에 다시 확인
-                            keep.append(it)
+                sold = 0.0
+                if LIVE:
+                    waiting = False
+                    for t in it.get("tps", []):
+                        if not t.get("id"):
                             continue
-                    msgs.append(f"{TAG} · {it['name']}\n🎉 +15% 익절 매도 완료")
+                        o = get_order(t["id"])
+                        sold += float(o.get("executed_volume") or 0)
+                        if o.get("state") == "wait":
+                            waiting = True
+                    if s.startswith("익절") and waiting:            # 1시간봉으론 닿았는데 아직 덜 팔렸으면 다음 시간에 다시 확인
+                        keep.append(it)
+                        continue
+                if s.startswith("익절"):
+                    msgs.append(f"{TAG} · {it['name']}\n🎉 +15% 익절 매도 완료 · 모의 기준 {u.get('pct', 0):+.2f}%")
                     continue
-                if LIVE:                                                  # 그 밖의 정리: 익절 주문 취소 → 남은 수량 시장가 매도
-                    if it.get("tpId"):
-                        try:
-                            cancel(it["tpId"])
-                        except Exception:
-                            pass
+                if LIVE:                                                  # 그 밖의 정리: 남은 익절 주문 취소 → 봇 수량 중 남은 것 시장가 매도
+                    for t in it.get("tps", []):
+                        if t.get("id"):
+                            try:
+                                cancel(t["id"])
+                            except Exception:
+                                pass
                     coin = it["market"].split("-")[1]
                     bal = float((accounts().get(coin) or {}).get("balance") or 0)
-                    q = min(bal, float(it.get("qty") or 0))                 # 봇이 산 수량만 (엉아가 따로 가진 건 안 팜)
+                    q = min(bal, float(it.get("qty") or 0) - sold)        # 봇이 산 수량만 (엉아가 따로 가진 건 안 팜)
                     if q > 0:
                         order(it["market"], "ask", "market", volume=math.floor(q * 1e8) / 1e8)
                 msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({s}) · 모의 기준 {u.get('pct', 0):+.2f}%"

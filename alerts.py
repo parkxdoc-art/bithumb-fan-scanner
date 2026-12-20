@@ -16,7 +16,7 @@ from datetime import datetime
 import requests
 
 import daytrade as dt
-import bithumb_trade
+import coin_trade
 import paper
 import pump
 import swing
@@ -161,7 +161,7 @@ def pump_alerts(st, now):
         # 12/19 텔레그램 모의매매: 알림 보낸 후보를 규칙대로 따라가며 체결·🔒/✂️·매도 때 알려줌
         big = res.get("bigRsi") and (r.get("rsi") or 0) >= res["bigRsi"]
         lk = res.get("lock") or [None, None]
-        AUTO_NEW.append((r, buy))
+        AUTO_NEW.append((r, buy, bool(big)))
         st.setdefault("ppaper", []).append(dict(
             id=f"{r['market']}|{r['time']}", kind="pump", market=r["market"], name=r.get("name"), symbol=r.get("symbol"),
             signalTime=r["time"], limit=buy, amount=(1000000 if big else 500000) if UPBIT else 1500000,
@@ -181,18 +181,16 @@ def pump_alerts(st, now):
 
 
 # ───────────── 급등주 모의매매 따라가기 ─────────────
-PRES = {}      # 이번 시간 모의 계산 결과 (빗썸 자동매매가 같이 씀)
-AUTO_NEW = []  # 이번 시간 새 급등주 후보 (빗썸 자동매매 매수용)
+PRES = {}      # 이번 시간 모의 계산 결과 (자동매매가 같이 씀)
+AUTO_NEW = []  # 이번 시간 새 급등주 후보 (자동매매 매수용)
 
 
 def auto_alerts(st, now):
-    """빗썸 급등주 자동매매 (연습/실전) — 체결·익절·정리 확인, 그다음 새 후보 매수"""
-    if UPBIT:
-        return []
+    """빗썸·업비트 급등주 자동매매 (연습/실전) — 체결·익절·정리 확인, 그다음 새 후보 매수"""
     msgs = []
-    bithumb_trade.run(st, now, PRES, msgs)
-    for r, buy in AUTO_NEW:
-        bithumb_trade.on_signal(st, r, buy, now, msgs)
+    coin_trade.run(st, now, PRES, msgs)
+    for r, buy, big in AUTO_NEW:
+        coin_trade.on_signal(st, r, buy, now, msgs, big)
     AUTO_NEW.clear()
     return msgs
 
@@ -278,7 +276,7 @@ def main():
     st = load()
     test = os.environ.get("ALERT_TEST") == "1"
     msgs, errs = [], []
-    for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("빗썸 자동", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
+    for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
         try:
             msgs += fn(st, now)
         except Exception as e:

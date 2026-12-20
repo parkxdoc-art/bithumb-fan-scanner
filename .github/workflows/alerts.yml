@@ -55,7 +55,10 @@ jobs:
           BITHUMB_ACCESS_KEY: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_ACCESS_KEY || '' }}
           BITHUMB_SECRET_KEY: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_SECRET_KEY || '' }}
           BITHUMB_LIVE: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_LIVE || '' }}
-          BITHUMB_PROXY: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_PROXY || '' }}
+          BITHUMB_PROXY: ${{ matrix.exchange != 'krx' && secrets.BITHUMB_PROXY || '' }}
+          UPBIT_ACCESS_KEY: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_ACCESS_KEY || '' }}
+          UPBIT_SECRET_KEY: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_SECRET_KEY || '' }}
+          UPBIT_LIVE: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_LIVE || '' }}
           BITHUMB_AMOUNT: "500000"
         run: |
           end=$(( $(date +%s) + 19800 ))     # 5시간 30분 동안

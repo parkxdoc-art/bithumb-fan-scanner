@@ -1,7 +1,13 @@
-name: 빗썸 키 연결 확인
+name: 빗썸·업비트 키 연결 확인
 
 on:
   workflow_dispatch:
+    inputs:
+      exchange:
+        description: "거래소"
+        type: choice
+        options: [bithumb, upbit]
+        default: bithumb
 
 jobs:
   check:
@@ -20,13 +26,16 @@ jobs:
           BITHUMB_ACCESS_KEY: ${{ secrets.BITHUMB_ACCESS_KEY }}
           BITHUMB_SECRET_KEY: ${{ secrets.BITHUMB_SECRET_KEY }}
           BITHUMB_PROXY: ${{ secrets.BITHUMB_PROXY }}
+          UPBIT_ACCESS_KEY: ${{ secrets.UPBIT_ACCESS_KEY }}
+          UPBIT_SECRET_KEY: ${{ secrets.UPBIT_SECRET_KEY }}
+          EXCHANGE: ${{ inputs.exchange || 'bithumb' }}
         run: |
           python - <<'PY'
-          import os, requests, bithumb_trade as b
+          import os, requests, coin_trade as b
           m = []
           b.run({}, None, {}, m)
           txt = "\n".join(m) or "키가 비어 있어요"
           print(txt)
           requests.post(f"https://api.telegram.org/bot{os.environ['TELEGRAM_TOKEN']}/sendMessage",
-                        data=dict(chat_id=os.environ["TELEGRAM_CHAT_ID"], text="[빗썸] " + txt), timeout=10)
+                        data=dict(chat_id=os.environ["TELEGRAM_CHAT_ID"], text=("[업비트] " if b.UP else "[빗썸] ") + txt), timeout=10)
           PY
