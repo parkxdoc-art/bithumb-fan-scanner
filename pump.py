@@ -271,7 +271,9 @@ def study(body=None, progress=lambda d, t, m: None):
 # ───────── 급등주 검색 (실시간, 단타 검색과 따로) ─────────
 LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 # 지정가 = 신호봉 종가 × (1 + LIVE_BUF%). 업비트 백테(2차)에서 '종가 -2% + 볼린저폭 12 미만'만 엄격 기준 통과
-LIVE_BUF = -2.0 if dt.scanner.UPBIT else 0.5
+# 12/21 빗썸도 -2%: 편향 뺀 백테(그때 상위 60위 · 코인 260개)에서 '지정가 -2% + 30억↑'(FG)만 숫자를 흔들어도 튼튼
+LIVE_BUF = -2.0
+LIVE_MINVAL24 = None if dt.scanner.UPBIT else 3e9   # 빗썸: 신호 때 24h 거래대금 30억↑
 UPBIT_BBW_MAX = 12
 # 업비트 3차: RSI 70↑ 강한 신호는 금액 2배일 때만 엄격 기준 통과 + 효율(번 돈 ÷ 최대 손실)도 가장 좋음
 LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None
@@ -349,6 +351,10 @@ def live(body=None, progress=lambda d, t, m: None):
             # 빗썸 12/16 백테: 최근 6시간 거래량이 하루 평균의 0.8배 미만이면 안 삼 → 승률 38.8→43.6%, 수익↑, 최대 손실 구간↓
             if not dt.scanner.UPBIT and f.get("거래량추세(6h/하루평균)") is not None and f["거래량추세(6h/하루평균)"] < 0.8:
                 warn.append(f"최근 6시간 거래량 줄어드는 중 ({f['거래량추세(6h/하루평균)']:.1f}배, 0.8배 필요)")
+            if LIVE_MINVAL24:
+                v24k = sum(cs[q]["c"] * vo[q] for q in range(k - 23, k + 1))
+                if v24k < LIVE_MINVAL24:
+                    warn.append(f"24h 거래대금 {v24k / 1e8:.0f}억 ({LIVE_MINVAL24 / 1e8:.0f}억↑ 필요 · 작은 코인)")
             if dt.scanner.UPBIT and f.get("볼린저폭%") is not None and f["볼린저폭%"] >= UPBIT_BBW_MAX:
                 warn.append(f"볼린저폭 {f['볼린저폭%']:.0f}% (12↑ 너무 출렁임)")
             return f, hits, core, warn
@@ -413,16 +419,10 @@ _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(
 _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나머지 50% (1차 +15/20/25/30은 최종보다 나빴음)
 _BFIN = dict(_BF, lock=(7, 3))
 _F20 = "20봉고점거리%"
-BT_VARIANTS = [("⭐ 빗썸 최종 (평일만 · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, _BFIN),
-               # 12/21 4차 시험: 3차 1등 IG(지정가 -2% · 3시간 6%↑ 안 삼 · 30억↑) 주변 값을 바꿔도 좋은지 (우연인지 확인)
-               ("IG 지정가 -2% · 3시간 6%↑ 안 삼 · 30억↑ (3차 1등)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmax={"3시간 등락%": 6})),
-               ("IG20 같은데 20억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=2e9, fmax={"3시간 등락%": 6})),
-               ("IG50 같은데 50억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=5e9, fmax={"3시간 등락%": 6})),
-               ("IG-1.5 같은데 지정가 -1.5%", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-1.5, minVal=3e9, fmax={"3시간 등락%": 6})),
-               ("IG-2.5 같은데 지정가 -2.5%", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2.5, minVal=3e9, fmax={"3시간 등락%": 6})),
-               ("IG-h5 같은데 3시간 5%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmax={"3시간 등락%": 5})),
-               ("IG-h8 같은데 3시간 8%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmax={"3시간 등락%": 8})),
-               ("FG 3시간 거르기 없이 (지정가 -2% · 30억↑)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9))]
+BT_VARIANTS = [("⭐ 빗썸 최종 12/21 FG (지정가 -2% · 신호 때 24h 30억↑ · 평일만 · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
+               ("이전 최종 12/19 (지정가 +0.5% · 10억↑)", "core_btc24", 5, 15, 0, 72, 12, 3, True, _BFIN),
+               ("IG FG + 3시간 6%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmax={"3시간 등락%": 6})),
+               ("IG20 FG + 3시간 6%↑ 안 삼 · 20억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=2e9, fmax={"3시간 등락%": 6}))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
