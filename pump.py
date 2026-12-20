@@ -723,7 +723,9 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
 
 def backtest(body=None, progress=lambda d, t, m: None):
     p = bt_params(body)
-    pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
+    # 12/21: 코인 목록은 '지금 거래대금 상위 topN개'로 고정 (오늘 거래대금 10억↑ 조건을 빼서, 주말·새벽처럼
+    # 장이 조용할 때 돌려도 코인 수가 47~49개로 줄지 않게). 10억↑ 조건은 신호가 뜬 그때의 24h 거래대금으로 따로 걸러짐(minVal)
+    pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=0), progress)
     progress(0, len(pool), "기간 확인 중")
     btc = dt.fetch("KRW-BTC", 60, p["days"] * 24 + 60)
     bcl = [x["c"] for x in btc]
