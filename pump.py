@@ -432,17 +432,17 @@ _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지�
 _UFIN = dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0)
 _UFX = lambda **k: dict(_UFIN, fmax=dict(_UFIN["fmax"], **k))      # 볼린저폭 12 미만은 그대로 두고 조건 추가
 UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C · +10% 절반 → 나머지 본전 지키며 +15%)", *_U, _UFIN),
-                  # 12/21 2차: 필터가 아니라 사고파는 방식 자체를 바꿔 보기 (볼린저폭 12 미만 · 지표 C · 평일은 유지)
-                  ("U1 손절 -3% · 익절 +6% (짧게 치고 빠지기)", "core_btc24", 3, 6, 0, 72, 12, 2, True, dict(_UF, macro=_MC)),
-                  ("U2 손절 -4% · 익절 +8%", "core_btc24", 4, 8, 0, 72, 12, 3, True, dict(_UF, macro=_MC)),
-                  ("U3 손절 -5% · 고점에서 -5% 빠지면 팔기 (익절 없음)", "core_btc24", 5, 0, 5, 72, 12, 3, True, dict(_UF, macro=_MC)),
-                  ("U4 지정가 -4% (더 깊은 눌림)", *_U, dict(_UFIN, buf=-4)),
-                  ("U5 12시간 기다렸다 지정가 -2% (급등 직후 안 사기)", *_U, dict(_UFIN, delay=12)),
-                  ("U6 24시간 기다렸다 지정가 -2% (다음 날)", *_U, dict(_UFIN, delay=24)),
+                  # 12/21 3차: 2차에서 그나마 나았던 '비트코인 1시간 EMA 위(U7)'에 다른 것 조합
                   ("U7 비트코인 1시간 EMA 위일 때만", "core_btc", 5, 15, 0, 72, 12, 3, True, _UFIN),
-                  ("U8 RSI 70↑ 강한 신호만", *_U, dict(_UFIN, fmin={"RSI": 70})),
-                  ("U9 빗썸식 매도(+7%→+3% 지키기 · +15%) + 업비트 매수(-2% · 볼린저 12 미만)", *_U, dict(_UF, macro=_MC, lock=(7, 3))),
-                  ("U10 U9 + 비트코인 1시간 EMA 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UF, macro=_MC, lock=(7, 3)))]
+                  ("V1 U7 + 손절 -3% · 익절 +6%", "core_btc", 3, 6, 0, 72, 12, 2, True, dict(_UF, macro=_MC)),
+                  ("V2 U7 + 고점 -5% 추적매도", "core_btc", 5, 0, 5, 72, 12, 3, True, dict(_UF, macro=_MC)),
+                  ("V3 U7 + 신호 때 100억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10)),
+                  ("V4 U7 + 50억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=5e9)),
+                  ("V5 U7 + 3시간 6%↑ 안 삼", "core_btc", 5, 15, 0, 72, 12, 3, True, _UFX(**{"3시간 등락%": 6})),
+                  ("V6 U7 + RSI 65~70 안 삼(65 미만 또는 70↑만)", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, rsiGap=(65, 70))),
+                  ("V7 U7 + 비트코인 1시간 EMA +0.5%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인1시간EMA거리%": 0.5})),
+                  ("V8 U7 + 지정가 -1%", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, buf=-1)),
+                  ("V9 U7 + 지정가 -3%", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, buf=-3))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
@@ -617,6 +617,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             if any(ft.get(k) is None or ft[k] < v for k, v in opt.get("fmin", {}).items()):
                 continue
             if any(ft.get(k) is not None and ft[k] >= v for k, v in opt.get("fmax", {}).items()):
+                continue
+            if opt.get("rsiGap") and ft.get("RSI") is not None and opt["rsiGap"][0] <= ft["RSI"] < opt["rsiGap"][1]:
                 continue
             if opt.get("bbRankMin") and (ft.get("볼린저폭 순위(최근5일중)") is None or ft["볼린저폭 순위(최근5일중)"] < opt["bbRankMin"]):
                 continue
