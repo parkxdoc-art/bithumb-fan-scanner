@@ -770,10 +770,21 @@ def backtest(body=None, progress=lambda d, t, m: None):
     per = {vi: ([], 0) for vi in range(len(BT_VARIANTS))}
     done = 0
 
+    # 12/21: 그 시각 24h 거래대금 순위를 재려고, 코인마다 매시간 24h 거래대금을 저장 (float32 배열)
+    from array import array
+    hv = {}
+
     def one(m):
         cs = dt.fetch(m, 60, total_bars)
         if len(cs) < 700:
             return {}
+        a, run = array("f"), 0.0
+        for n, x in enumerate(cs):
+            run += x["c"] * x["v"]
+            if n >= 24:
+                run -= cs[n - 24]["c"] * cs[n - 24]["v"]
+            a.append(run)
+        hv[m] = (cs[0]["ts"], a)
         return _bt_coin(cs, p, mid, m, names.get(m, m), btc_at)
 
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -787,6 +798,29 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 continue
             for vi, (ts, ms) in r.items():
                 per[vi] = (per[vi][0] + ts, per[vi][1] + ms)
+
+    # 12/21: 라이브 스캐너처럼 '그 시각 24h 거래대금 상위 topN(60)위 안' 코인 신호만 인정
+    def v_at(m, ts):
+        s = hv.get(m)
+        if not s:
+            return 0.0
+        n = int((ts - s[0]).total_seconds() // 3600)
+        return float(s[1][n]) if 0 <= n < len(s[1]) else 0.0
+    _rk = {}
+
+    def in_top(t):
+        ts = datetime.fromisoformat(t["signalTime"][:19])
+        key = (t["market"], ts)
+        if key not in _rk:
+            me = v_at(t["market"], ts)
+            _rk[key] = sum(1 for m2 in hv if m2 != t["market"] and v_at(m2, ts) > me) < p["topN"]
+        return _rk[key]
+    outside = {}
+    for vi in per:
+        keep = [t for t in per[vi][0] if in_top(t)]
+        outside[vi] = len(per[vi][0]) - len(keep)
+        per[vi] = (keep, per[vi][1])
+    note += f" · 신호는 그 시각 거래대금 상위 {p['topN']}위 안만 (라이브와 같게)"
 
     k = int(p["capital"] // p["invest"]) if p["capital"] else 0
     rank = {m: val.get(m, 0) for m in pool}
