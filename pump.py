@@ -721,11 +721,38 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
     return out
 
 
+def hist_pool(p, progress, cap=150):
+    """12/21: 백테스트 코인 목록을 '그 기간에 실제로 거래가 활발했던 코인'으로 고름.
+    지금 거래대금 순위로 고르면, 그때는 활발했는데 지금 조용한 코인이 빠지고 그때는 조용했던 코인이 들어감.
+    → 원화마켓 전체의 일봉을 보고, 기간 중 하루 거래대금(거래량×종가)이 10억(×0.8 여유)을 넘은 날이 있는 코인만.
+    (신호는 어차피 그때 24h 거래대금 10억↑에서만 나오니, 이 조건으로 빠지는 신호는 없음)
+    많으면 10억↑ 날이 많은 순으로 cap개까지. 이미 상장 폐지된 코인은 거래소에서 봉을 못 받아 빠짐."""
+    progress(0, 0, "코인 목록 불러오는 중")
+    mk = dt.scanner.krw_markets()
+    names = dict(mk)
+    tk = dt.scanner.tickers([m for m, _ in mk])
+    val = {m: float(tk.get(m, {}).get("acc_trade_price_24h") or 0) for m, _ in mk}
+    cand = [m for m, _ in mk if m[4:] not in dt.STABLE]
+    need = p["minValue"] * 0.8
+    days = {}
+    for n, m in enumerate(cand):
+        progress(n, len(cand), f"{names.get(m, m)} 그때 거래대금 확인 중")
+        try:
+            ds = dt.fetch_days(m, p["days"] + 5)[-(p["days"] + 1):]
+        except Exception:
+            continue
+        cnt = sum(1 for d in ds if d["v"] * d["c"] >= need)
+        if cnt:
+            days[m] = cnt
+    pool = sorted(days, key=lambda m: -days[m])[:cap]
+    note = f"원화마켓 {len(cand)}개 중 기간 안에 하루 거래대금 {int(p['minValue'] / 1e8)}억↑ 날이 있던 {len(days)}개" + \
+        (f" (많아서 활발한 순 {cap}개만)" if len(days) > cap else "")
+    return pool, names, val, note
+
+
 def backtest(body=None, progress=lambda d, t, m: None):
     p = bt_params(body)
-    # 12/21: 코인 목록은 '지금 거래대금 상위 topN개'로 고정 (오늘 거래대금 10억↑ 조건을 빼서, 주말·새벽처럼
-    # 장이 조용할 때 돌려도 코인 수가 47~49개로 줄지 않게). 10억↑ 조건은 신호가 뜬 그때의 24h 거래대금으로 따로 걸러짐(minVal)
-    pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=0), progress)
+    pool, names, val, note = hist_pool(p, progress)
     progress(0, len(pool), "기간 확인 중")
     btc = dt.fetch("KRW-BTC", 60, p["days"] * 24 + 60)
     bcl = [x["c"] for x in btc]
@@ -796,7 +823,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
     real = next((i for i, v in enumerate(BT_VARIANTS) if isinstance(v[-1], dict) and v[-1].get("minVal")), best)
     if (body or {}).get("only"):
         real = next((i for i, v in enumerate(BT_VARIANTS) if v[0].startswith(body["only"])), real)
-    return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d") if mid else None,
+    return dict(params=p, coins=len(pool), poolNote=note, mid=mid.strftime("%Y-%m-%d") if mid else None,
                 lossStudy=dict(loss_study(all_trades[real]), name=variants[real]["name"]),
                 tradesName=variants[real]["name"],
                 quarterNames=[f"{a[:10]}~" for a, _ in quarter_edges],
