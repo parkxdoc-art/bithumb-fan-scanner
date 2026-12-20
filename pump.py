@@ -124,6 +124,11 @@ def features(cs, i, cl, vo, e20, e50, e480, va, rs, btc_at):
     b = btc_at(cs[i]["ts"] + timedelta(hours=1))
     if b:
         f["비트코인1시간EMA거리%"], f["비트코인24h등락%"] = b
+    tr = getattr(btc_at, "trend", None)          # 12/21: 비트코인 큰 흐름 (20일·50일 EMA 대비 %)
+    if tr:
+        t2 = tr(cs[i]["ts"] + timedelta(hours=1))
+        if t2:
+            f["비트코인20일선거리%"], f["비트코인50일선거리%"] = t2
         f["비트코인대비강도%p"] = f["24h등락%"] - b[1] if b[1] is not None else None
     # 최근 12봉 동안 4봉 묶음 저점이 연속으로 높아진 횟수 (계단식 상승)
     lows = [min(x["l"] for x in cs[k:k + 4]) for k in range(i - 23, i + 1, 4)]
@@ -432,15 +437,15 @@ _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지�
 _UFIN = dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0)
 _UFX = lambda **k: dict(_UFIN, fmax=dict(_UFIN["fmax"], **k))      # 볼린저폭 12 미만은 그대로 두고 조건 추가
 UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C · +10% 절반 → 나머지 본전 지키며 +15%)", *_U, _UFIN),
-                  # 12/21 4차: 3차 V3(비트 EMA 위 + 100억↑)이 제일 나음 → 주변 값 · 조합 (우연인지 확인)
-                  ("V3 비트 1시간 EMA 위 + 신호 때 100억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10)),
-                  ("V3-70 같은데 70억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=7e9)),
-                  ("V3-150 같은데 150억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1.5e10)),
-                  ("W1 V3 + 3시간 6%↑ 안 삼", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), minVal=1e10)),
-                  ("W2 V3 + 고점 -5% 추적매도(익절 없음)", "core_btc", 5, 0, 5, 72, 12, 3, True, dict(_UF, macro=_MC, minVal=1e10)),
-                  ("W3 V3 + 비트 EMA +0.5%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10, fmin={"비트코인1시간EMA거리%": 0.5})),
-                  ("W4 V3 + 3시간 6%↑ 안 삼 + 추적매도", "core_btc", 5, 0, 5, 72, 12, 3, True, dict(_UF, macro=_MC, minVal=1e10, fmax=dict(_UF["fmax"], **{"3시간 등락%": 6}))),
-                  ("W5 V3 + 3시간 6%↑ 안 삼 · 70억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), minVal=7e9))]
+                  # 12/21 5차: 앞 절반(비트코인 하락장)에서 다 졌음 → 비트코인 큰 흐름(20일·50일선 위)일 때만
+                  ("R1 최종 + 비트코인 20일선 위", *_U, dict(_UFIN, fmin={"비트코인20일선거리%": 0})),
+                  ("R2 최종 + 비트코인 50일선 위", *_U, dict(_UFIN, fmin={"비트코인50일선거리%": 0})),
+                  ("R3 U7(비트 1시간 EMA 위) + 비트 50일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인50일선거리%": 0})),
+                  ("R4 V3(U7 + 100억↑) + 비트 50일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10, fmin={"비트코인50일선거리%": 0})),
+                  ("R5 U7 + 50억↑ + 비트 50일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=5e9, fmin={"비트코인50일선거리%": 0})),
+                  ("R6 U7 + 비트 20일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmin={"비트코인20일선거리%": 0})),
+                  ("R7 빗썸식 FG(-2% · 30억↑ · +3% 지키기) + 비트 50일선 위", *_U, dict(_BFIN, buf=-2, minVal=3e9, fmin=dict(_BF["fmin"], **{"비트코인50일선거리%": 0}))),
+                  ("V3 비트 1시간 EMA 위 + 100억↑ (4차 1등)", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
@@ -772,9 +777,10 @@ def backtest(body=None, progress=lambda d, t, m: None):
     p = bt_params(body)
     pool, names, val, note = hist_pool(p, progress)
     progress(0, len(pool), "기간 확인 중")
-    btc = dt.fetch("KRW-BTC", 60, p["days"] * 24 + 60)
+    btc = dt.fetch("KRW-BTC", 60, p["days"] * 24 + 1400)
     bcl = [x["c"] for x in btc]
     be = ema(bcl, 20)
+    b480, b1200 = ema(bcl, 480), ema(bcl, 1200)
     bends = [x["ts"] + timedelta(hours=1) for x in btc]
 
     def btc_at(t):
@@ -782,6 +788,13 @@ def backtest(body=None, progress=lambda d, t, m: None):
         if k < 24 or not be[k]:
             return None
         return ((bcl[k] / be[k] - 1) * 100, (bcl[k] / bcl[k - 24] - 1) * 100)
+
+    def btc_trend(t):
+        k = bisect_right(bends, t) - 1
+        if k < 1300 or not b480[k] or not b1200[k]:
+            return None
+        return ((bcl[k] / b480[k] - 1) * 100, (bcl[k] / b1200[k] - 1) * 100)
+    btc_at.trend = btc_trend
     now = btc[-1]["ts"] if btc else None
     mid = now - timedelta(days=p["days"] / 2)
     total_bars = p["days"] * 24 + 520
