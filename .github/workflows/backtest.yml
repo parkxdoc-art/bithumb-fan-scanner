@@ -44,7 +44,10 @@ jobs:
           BT_BODY: ${{ inputs.body }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: if [ "$EXCHANGE" = "krx" ]; then python tools/run_krx.py; else python tools/run_bt.py; fi
+        run: |
+          if [ "$EXCHANGE" = "krx" ]; then python tools/run_krx.py
+          elif [ -f "tools/$BT_KIND.py" ]; then python "tools/$BT_KIND.py"
+          else python tools/run_bt.py; fi
       - name: 받은 봉 저장
         if: always()
         uses: actions/cache/save@v4
