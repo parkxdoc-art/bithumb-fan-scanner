@@ -149,7 +149,7 @@ def universe(per_market=150):
     out, errs = [], []
     for mk in ("KOSPI", "KOSDAQ"):
         got = []
-        for page in range(1, 10):
+        for page in range(1, 40):
             if len(got) >= per_market:
                 break
             try:
@@ -479,19 +479,22 @@ def _signals(cs):
     return sig, dict(s5=s5, s20=s20, s60=s60, s200=s200, val=val, rs=rs, r2=r2, rs60=rs60, va=sma(vo, 20))
 
 
-def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None, rank=0):
+def _bt_coin(code, name, cs, p, mkt_ok, start, vlist=None, rank=0, mk=""):
     sig, I = _signals(cs)
     out = {}
+    vtop = getattr(mkt_ok, "vtop", None)     # 12/21: '그때' 시장별 20일 거래대금 순위로 상위 N 확인 (지금 시총 순위 대신)
     for vi, (vn, ek, xk, o) in enumerate(vlist or VARIANTS):
         trades, free = [], 0
         H = o.get("hold", p["maxHold"])
-        if o.get("top") and rank >= o["top"]:
+        if o.get("top") and not vtop and rank >= o["top"]:
             out[vi] = []
             continue
         for i in (_psig(cs, o, I) if ek == "P" else sorted(sig[ek])):
             if i < free or i + 1 >= len(cs) or cs[i]["t"] < start:
                 continue
             if (I["val"][i] or 0) < o.get("minV", p["minValue"]):
+                continue
+            if o.get("top") and vtop and not vtop(mk, cs[i]["t"], I["val"][i] or 0, o["top"]):
                 continue
             if o.get("r2") is not None and not (I["r2"][i] is not None and I["r2"][i] < o["r2"]):
                 continue
@@ -675,7 +678,10 @@ def backtest(p, prog=lambda m: None):
     VL = SETS.get((p or {}).get("set")) or VARIANTS
     p = {**DEF, **{k: v for k, v in (p or {}).items() if k in DEF}}
     prog("종목 목록 받는 중…")
-    uni, errs = universe(UNI.get((p0 or {}).get("set"), 150))
+    hist = bool((p0 or {}).get("hist"))
+    # 12/21 hist: 지금 시총 상위로 고르면 '살아남은 종목'만 들어감 → 코스피·코스닥 전 종목 + 상장폐지 종목을 넣고,
+    #            📈 '상위 150'은 그날의 20일 평균 거래대금 순위(시장별)로 판단
+    uni, errs = universe(3000 if hist else UNI.get((p0 or {}).get("set"), 150))
     if not uni:
         raise RuntimeError("종목 목록을 못 받았어요: " + "; ".join(errs[:2]))
     if (p0 or {}).get("delist"):
@@ -731,13 +737,39 @@ def backtest(p, prog=lambda m: None):
         if len(cs) < 120:
             return None
         used[0] += 1
+        if hist:
+            return (u, cs)
         return _bt_coin(code, name, cs, p, mkt_ok, start, VL, u[3] if len(u) > 3 else 0)
 
-    with ThreadPoolExecutor(6) as ex:
-        for r in ex.map(one, uni):
-            if r:
-                for k, v in r.items():
-                    per[k] += v
+    if hist:
+        got = []
+        with ThreadPoolExecutor(6) as ex:
+            got = [r for r in ex.map(one, uni) if r]
+        prog("그날그날 거래대금 순위 계산 중…")
+        day = {}
+        for u, cs in got:
+            vals = sma([x["c"] * x["v"] for x in cs], 20)
+            for x, v in zip(cs, vals):
+                if v:
+                    day.setdefault((u[2], x["t"]), []).append(v)
+        for kk in day:
+            day[kk].sort(reverse=True)
+
+        def vtop(mk, t, v, n):
+            lst = day.get((mk, t))
+            return not lst or len(lst) < n or v >= lst[n - 1]
+        mkt_ok.vtop = vtop
+        for u, cs in got:
+            r = _bt_coin(u[0], u[1], cs, p, mkt_ok, start, VL, 0, u[2])
+            for k, v in r.items():
+                per[k] += v
+        del got, day
+    else:
+        with ThreadPoolExecutor(6) as ex:
+            for r in ex.map(one, uni):
+                if r:
+                    for k, v in r.items():
+                        per[k] += v
     prog("계산 중…")
     vs, takenAll = [], {}
     for k, (vn, ek, xk, o) in enumerate(VL):
@@ -806,7 +838,7 @@ def backtest(p, prog=lambda m: None):
         v["posMonths"] = sum(1 for d in ms.values() if d["won"] > 0)
     ok = [k for k, v in enumerate(vs) if v["perDay"] >= 1 and all(x > 0 for x in v["quarters"]) and v["noTop5"] > 0]
     best = max(ok or range(len(vs)), key=lambda k: (vs[k]["total"] / vs[k]["maxDD"]) if vs[k]["maxDD"] else vs[k]["total"])
-    return dict(set=(p0 or {}).get("set", "final"), delist=bool((p0 or {}).get("delist")), delistN=sum(1 for u in uni if u[0] in DELISTED), time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
+    return dict(set=(p0 or {}).get("set", "final"), hist=hist, delist=bool((p0 or {}).get("delist")), delistN=sum(1 for u in uni if u[0] in DELISTED), time=datetime.now(KST).strftime("%Y-%m-%d %H:%M"), params=p, stocks=len(uni), used=used[0],
                 start=start.strftime("%Y-%m-%d"), end=end.strftime("%Y-%m-%d"), variants=vs, best=best, passed=ok, kospi=kospi, bench=bench,
                 trades=sorted(takenAll[best], key=lambda t: t["buy"]),
                 tradesBy=[sorted(takenAll[k], key=lambda t: t["buy"]) for k in range(len(vs))], errs=errs)
@@ -1159,7 +1191,7 @@ def api_csv():
     w.writerow([f"국장 스윙 백테스트 (일봉): {r['start']}~{r['end']} · 코스피·코스닥 시총 상위 {r['stocks']}종목 중 {r['used']}개 · "
                 f"20일 평균 거래대금 {p['minValue'] / 1e8:.0f}억↑ · 지정가(종가 -3% 또는 -4%)는 다음 날만 · 손절 -12% · 최대 5일 · "
                 f"시작 {p['capital']:,}원 · 동시에 최대 10종목(12자리는 실험 이름에) · 한 번 = 굴리는 돈 ÷ 자리 수 · 전체 돈이 최고 기록을 넘을 때 새로 번 순수익의 {100 - p['reinvest']}%는 따로 빼두고 {p['reinvest']}%는 다시 굴림(복리) · 비용(수수료+세금) 왕복 {p['cost']}% 가정 · "
-                f"갭 하락은 시가에 손절 · 판 다음 날부터 같은 종목 다시 살 수 있음 · " + (f"상장폐지 종목 {r.get('delistN', 0)}개 포함(시총 순위 없이 전부 넣음 · 폐지 때 들고 있으면 -80% 가정 · 거래정지 되면 못 팔고 폐지까지)" if r.get("delist") else "시총 상위는 지금 기준이라 예전에 망한 종목은 빠져 있음(결과가 실제보다 좋게 나올 수 있음)")])
+                f"갭 하락은 시가에 손절 · 판 다음 날부터 같은 종목 다시 살 수 있음 · " + ("[편향 뺀 시험: 코스피·코스닥 전 종목 + 상장폐지 · 📈 상위 150은 그날 20일 거래대금 순위] " if r.get("hist") else "") + (f"상장폐지 종목 {r.get('delistN', 0)}개 포함(시총 순위 없이 전부 넣음 · 폐지 때 들고 있으면 -80% 가정 · 거래정지 되면 못 팔고 폐지까지)" if r.get("delist") else "시총 상위는 지금 기준이라 예전에 망한 종목은 빠져 있음(결과가 실제보다 좋게 나올 수 있음)")])
     qs = r["variants"][0]["qStart"]
     k = r["kospi"]
     w.writerow([f"비교: 코스피 그냥 들고 있기 {k['start']:,.0f} → {k['end']:,.0f} = {k['pct']:+.1f}% ({p['capital']:,}원이면 {k['won']:+,.0f}원)"])
