@@ -60,16 +60,21 @@ VARIANTS = [
 ]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 업비트 결과에서 보인 실마리 ──
+UB = dict(G, btcMin=5)          # 지금 업비트 스윙 최종 (비트 50일선 위 5~10%)
 UPBIT_VARIANTS = [
-    ("빗썸 최종 승률형 그대로 (비교용)", "D", "3", FINAL_BE),
-    ("업비트: 비트 50일선 위 5~10%일 때만", "D", "3", dict(G, btcMin=5)),
-    ("업비트: 신호 날 거래대금 100억↑", "D", "3", dict(G, valMin=1e10)),
-    ("업비트: 거래량 1.5~3배만", "D", "3", dict(G, vrMax=3)),
-    ("업비트: 비트 5~10% + 거래대금 100억↑", "D", "3", dict(G, btcMin=5, valMin=1e10)),
-    ("업비트: 비트 5~10% + 거래량 1.5~3배", "D", "3", dict(G, btcMin=5, vrMax=3)),
-    ("업비트: 비트 5~10% + 거래대금 100억↑ + 본절 8%", "D", "3", dict(G, btcMin=5, valMin=1e10, be=8)),
-    ("업비트: 비트 3~10%일 때만", "D", "3", dict(G, btcMin=3)),
-    ("업비트: 비트 5~10% · 최고가 -12% 정리", "D", "T", dict(G, btcMin=5, trail=12)),
+    ("업비트 지금 최종 (비트 50일선 위 5~10%)", "D", "3", UB),
+    ("빗썸 최종 승률형 그대로", "D", "3", FINAL_BE),
+    # 12/21 편향 뺀 뒤 다시 찾기: 급등주 X6에서 효과 컸던 '비트코인 20일선 위' · 큰 코인 · 정리 방법
+    ("S1 빗썸 승률형 + 비트 20일선 위", "D", "3", dict(FINAL_BE, btc20=True)),
+    ("S2 빗썸 승률형 + 100억↑", "D", "3", dict(FINAL_BE, valMin=1e10)),
+    ("S3 빗썸 승률형 + 비트 20일선 위 + 100억↑", "D", "3", dict(FINAL_BE, btc20=True, valMin=1e10)),
+    ("S4 빗썸 승률형 + 비트 20일선 아래로 가면 정리", "D", "3", dict(FINAL_BE, btcExit20=True)),
+    ("S5 S1 + 비트 20일선 아래로 가면 정리", "D", "3", dict(FINAL_BE, btc20=True, btcExit20=True)),
+    ("S6 빗썸 승률형 · 20일선 아래 마감하면 정리", "D", "2", FINAL_BE),
+    ("S7 빗썸 승률형 + 다음 날 더 올라 마감해야 삼", "D", "3", dict(FINAL_BE, confirm=True)),
+    ("S8 빗썸 승률형 + 일봉 RSI 55↑", "D", "3", dict(FINAL_BE, rsiMin=55)),
+    ("S9 S1 + 다음 날 확인", "D", "3", dict(FINAL_BE, btc20=True, confirm=True)),
+    ("S10 S1 + 50억↑", "D", "3", dict(FINAL_BE, btc20=True, valMin=5e9)),
 ]
 if dt.scanner.UPBIT:
     VARIANTS = UPBIT_VARIANTS
