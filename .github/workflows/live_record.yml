@@ -1,0 +1,38 @@
+name: 빗썸 실전 기록 한 번 남기기
+
+# 평소엔 텔레그램 알림 실행(alerts.yml)이 매시 3분에 남겨요. 이건 지금 바로 한 번 남기고 싶을 때만 (조회만 · 주문 안 함)
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "계좌를 지금 새로 읽기"
+        type: boolean
+        default: true
+
+concurrency:
+  group: live-record
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests cryptography
+      - name: 계좌 숫자 잠가서 남기기
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BITHUMB_ACCESS_KEY: ${{ secrets.BITHUMB_ACCESS_KEY }}
+          BITHUMB_SECRET_KEY: ${{ secrets.BITHUMB_SECRET_KEY }}
+          BITHUMB_PROXY: ${{ secrets.BITHUMB_PROXY }}
+          GH_TOKEN: ${{ github.token }}
+          LIVE_FORCE: ${{ inputs.force && '1' || '0' }}
+        run: python live_record.py

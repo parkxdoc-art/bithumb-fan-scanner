@@ -1,20 +1,14 @@
-"""빗썸 실전매매 대시보드 (12/21~) — 조회만 해요. 주문을 내는 코드는 이 파일에 없어요.
+"""빗썸 실전매매 숫자 계산 (12/21~) — 조회만 해요. 주문을 내는 코드는 이 파일에 없어요.
 
-Render 환경변수 (빗썸 서비스 bithumb-fan-scanner에만)
-- BITHUMB_ACCESS_KEY / BITHUMB_SECRET_KEY : 자동매매와 같은 키 (화면·로그에 절대 안 나옴)
-- BITHUMB_PROXY : Fixie 주소 (키에 등록한 고정 IP로 나가야 해서)
-- DASH_PIN      : 대시보드 비밀번호 (없으면 계좌 정보를 아예 안 보여줌)
-- REAL_START    : 실전 시작일 (기본 2026-12-21) · REAL_BASE : 시작 자금 (기본 200000)
-
-Fixie 무료 한도(한 달 500번)를 자동매매와 같이 쓰니까, 새로고침 한 번에 개인 API는 2번만 불러요
-(/v1/accounts, /v1/orders). 현재가는 공개 시세라 Fixie를 안 거쳐요. 결과는 10분 동안 재사용해요.
+GitHub Actions 자동매매 실행(alerts.yml, 빗썸)이 live_record.py로 이 계산을 불러서
+결과를 잠가(암호화) live-data 브랜치에 남기고, 대시보드(static/live.html)가 비밀번호로 열어요.
+Render에는 키가 필요 없어요.
 """
 import base64
 import hashlib
 import hmac
 import json
 import os
-import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -23,11 +17,6 @@ import requests
 
 API = "https://api.bithumb.com"
 KST = timezone(timedelta(hours=9))
-CACHE_SEC = 600
-
-_cache = {"at": 0.0, "data": None}
-_lock = threading.Lock()
-_bad = {"n": 0, "until": 0.0}
 
 
 def _env(k, d=""):
@@ -163,48 +152,3 @@ def build(accts, orders, prices, start, base, now):
                 trades=len(closed), wins=wins, days=days, closed=closed[::-1], holds=holds, open=opened,
                 krw=round(krw), coins=sorted(coins, key=lambda c: -c["value"]),
                 account=round(krw + sum(c["value"] for c in coins)))
-
-
-def snapshot(pin, force=False):
-    want = _env("DASH_PIN")
-    if not want:
-        return dict(ok=False, why="Render 환경변수에 DASH_PIN(대시보드 비밀번호)이 아직 없어요.")
-    if time.time() < _bad["until"]:
-        return dict(ok=False, why="비밀번호를 여러 번 틀려서 5분 동안 잠겼어요.")
-    if not hmac.compare_digest(str(pin or "").encode(), want.encode()):
-        _bad["n"] += 1
-        if _bad["n"] >= 5:
-            _bad.update(n=0, until=time.time() + 300)
-        return dict(ok=False, why="비밀번호가 달라요.", pin=True)
-    _bad["n"] = 0
-    if not (_env("BITHUMB_ACCESS_KEY") and _env("BITHUMB_SECRET_KEY")):
-        return dict(ok=False, why="Render 환경변수에 빗썸 키가 아직 없어요.")
-    with _lock:
-        if _cache["data"] and time.time() - _cache["at"] < CACHE_SEC:
-            d = dict(_cache["data"])
-            d["cached"] = True
-            d["fresh"] = int(CACHE_SEC - (time.time() - _cache["at"]))
-            return d
-        now = datetime.now(KST)
-        try:
-            start = datetime.fromisoformat(_env("REAL_START", "2026-12-21")).replace(tzinfo=KST)
-        except Exception:
-            start = datetime(2026, 12, 21, tzinfo=KST)
-        base = _f(_env("REAL_BASE", "200000")) or 200000
-        try:
-            accts = _get("/v1/accounts")
-            qs = "states[]=wait&states[]=done&states[]=cancel&limit=100&order_by=desc"   # 빗썸 예제처럼 [] 그대로 해시
-            orders = _get("/v1/orders", qs)
-        except Exception as e:
-            return dict(ok=False, why=f"빗썸 조회 실패: {e}")
-        mk = {o.get("market") for o in orders if o.get("market")}
-        mk |= {f"KRW-{a['currency']}" for a in accts if a.get("currency") not in ("KRW", None)
-               and _f(a.get("balance")) + _f(a.get("locked")) > 0}
-        try:
-            px = _prices(mk)
-        except Exception:
-            px = {}
-        d = build(accts, orders, px, start, base, now)
-        d["full"] = len(orders) >= 100
-        _cache.update(at=time.time(), data=d)
-        return dict(d, cached=False, fresh=CACHE_SEC)

@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write    # 빗썸 실전 기록(잠긴 파일)을 live-data 브랜치에 남기려고
   actions: write
 
 jobs:
@@ -33,6 +33,10 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: 실전 기록용 잠금 도구 (빗썸만 · 실패해도 계속)
+        if: matrix.exchange == 'bithumb'
+        continue-on-error: true
+        run: pip install cryptography
       - name: 보낸 기록 불러오기
         uses: actions/cache/restore@v4
         with:
@@ -60,12 +64,16 @@ jobs:
           UPBIT_SECRET_KEY: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_SECRET_KEY || '' }}
           UPBIT_LIVE: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_LIVE || '' }}
           BITHUMB_AMOUNT: "100000"     # 12/21 실전 소액: 10만 원 × 최대 2개 = 20만 원
+          GH_TOKEN: ${{ matrix.exchange == 'bithumb' && github.token || '' }}   # 실전 기록 저장용
         run: |
           end=$(( $(date +%s) + 19800 ))     # 5시간 30분 동안
           test=$FIRST_TEST
           while :; do
             if [ "$EXCHANGE" = "krx" ]; then script=krx_alerts.py; else script=alerts.py; fi
             ALERT_TEST=$test python $script || echo "이번 확인 실패 (다음 시간에 다시)"
+            if [ "$EXCHANGE" = "bithumb" ]; then    # 실전 대시보드 기록 (조회만 · 실패해도 주문과 상관없음)
+              timeout 120 python live_record.py || echo "실전 기록 건너뜀"
+            fi
             test=0
             now=$(date +%s)
             next=$(( (now / 3600 + 1) * 3600 + 180 ))   # 다음 정각 + 3분

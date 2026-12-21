@@ -20,7 +20,6 @@ import daytrade
 import pump
 import superpump
 import paper
-import real
 import sizing
 import swing
 import scanner
@@ -185,18 +184,6 @@ def paper_check():
         return jsonify(paper.check(body.get("trades") or []))
     except Exception as e:
         return jsonify(error=str(e), results=[]), 500
-
-
-@app.post("/api/real")
-def real_dash():
-    """빗썸 실전매매 대시보드 숫자 (조회만 · 비밀번호 필요)"""
-    if scanner.UPBIT:
-        return jsonify(ok=False, why="실전 대시보드는 빗썸 앱에만 있어요.")
-    body = request.get_json(silent=True) or {}
-    try:
-        return jsonify(real.snapshot(body.get("pin")))
-    except Exception as e:
-        return jsonify(ok=False, why="불러오기 실패: " + str(e)[:120])
 
 
 @app.get("/api/defaults/<kind>")

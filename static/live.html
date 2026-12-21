@@ -60,10 +60,11 @@ form.pin button{background:var(--sel);border:0;color:#fff;font-size:16px;font-we
 </style></head><body>
 <main>
 <div class="top"><h1>🤖 빗썸 실전매매</h1><span><a href="/">스캐너로</a> <button id="rf" aria-label="새로고침">↻</button></span></div>
-<div class="note" id="demo" hidden>예시 숫자예요. 빗썸 앱(Render)에서 열면 실제 계좌 숫자가 나와요.</div>
+<div class="note" id="demo" hidden>예시 숫자예요. 빗썸 스캐너에서 열면 실제 계좌 숫자가 나와요.</div>
 <div id="err"></div>
 <div class="box" id="pinBox" hidden><div class="hd"><div class="t"><span>대시보드 비밀번호</span></div></div>
-<form class="pin" id="pinForm"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Render에 넣은 DASH_PIN"><button>열기</button></form></div>
+<p class="note" style="padding:12px 16px 0;margin:0">텔레그램 [빗썸] 🔐 메시지에 온 비밀번호를 넣어 주세요. 폰이 기억해서 다음부터는 바로 열려요.</p>
+<form class="pin" id="pinForm"><input id="pin" type="password" autocomplete="current-password" autocapitalize="off" placeholder="예: abcd-efgh-jkmn"><button>열기</button></form></div>
 <div id="dash" hidden>
 <div class="box hero"><small id="hSmall">자동매매 자산 (시작 20만 원 기준)</small><div class="big" id="hEq">-</div><div class="sub" id="hRet">-</div></div>
 <div class="box grid">
@@ -96,12 +97,19 @@ const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
 const num = v => { const n = Number(v || 0); return n >= 100 ? n.toLocaleString("ko-KR", {maximumFractionDigits: 0}) : n >= 1 ? n.toLocaleString("ko-KR", {maximumFractionDigits: 2}) : String(+n.toPrecision(4)); };
 const coin = m => String(m || "").replace(/^KRW-/, "");
 const LIVE = /onrender\.com$/.test(location.hostname) || location.hostname === "localhost" || location.hostname === "127.0.0.1";
-const CAP = 3;                 // 하루 새로 불러오기 횟수 (Fixie 무료 한도 아끼려고)
+const SRC = "https://raw.githubusercontent.com/parkxdoc-art/bithumb-fan-scanner/live-data/live.json";   // 자동매매가 매시 3분에 잠가서 남기는 기록
 const kst = (d = new Date()) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10);
 let D = null, calM = null, pick = null;
 
-function used() { try { const u = JSON.parse(localStorage.getItem("real_calls") || "{}"); return u.d === kst() ? u.n : 0; } catch (e) { return 0; } }
-function bump() { localStorage.setItem("real_calls", JSON.stringify({d: kst(), n: used() + 1})); }
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function unlock(box, pw) {
+  const raw = new TextEncoder().encode(pw.toLowerCase().replace(/[^a-z0-9]/g, ""));
+  const base = await crypto.subtle.importKey("raw", raw, "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name: "PBKDF2", salt: b64(box.salt), iterations: box.it || 200000, hash: "SHA-256"}, base, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  const out = await crypto.subtle.decrypt({name: "AES-GCM", iv: b64(box.iv)}, key, b64(box.ct));
+  return JSON.parse(new TextDecoder().decode(out));
+}
+const ago = s => { const t = new Date(s.replace(" ", "T") + ":00+09:00").getTime(); const m = Math.round((Date.now() - t) / 60000); return isNaN(m) ? "" : m < 60 ? `${Math.max(m, 0)}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 1440)}일 전`; };
 
 function demo() {
   const t = kst(), y = kst(new Date(Date.now() - 864e5));
@@ -112,7 +120,7 @@ function demo() {
       {market: "KRW-XYZ", qty: 45, buy: 2210, sell: 2195, pnl: -790, pct: -0.8, buyAt: t.slice(5).replace("-", "/") + " 09:03", sellAt: t.slice(5).replace("-", "/") + " 15:03", day: t, how: "정리"}],
     holds: [{market: "KRW-DEF", qty: 3100, avg: 32.1, cur: 31.4, value: 97340, cost: 99510, pnl: -2170, pct: -2.18, tp: 36.9, since: "오늘 13:03"}],
     open: [{market: "KRW-DEF", side: "ask", price: 36.9, vol: 3100, left: 3100, at: "오늘 13:03", kind: "익절 대기"}],
-    krw: 113930, coins: [{coin: "DEF", qty: 3100, value: 97340, avg: 32.1}], account: 211270, cached: false, fresh: 600};
+    krw: 113930, coins: [{coin: "DEF", qty: 3100, value: 97340, avg: 32.1}], account: 211270, fetchedAt: t + " 18:03"};
 }
 
 function draw(d) {
@@ -147,7 +155,7 @@ function draw(d) {
     d.coins.map(c => `<div class="row"><div><b>${esc(c.coin)}</b><small>${num(c.qty)}개 · 평균 ${num(c.avg)}</small></div><div class="r"><b>${c.value ? plain(c.value) : "-"}</b></div></div>`).join("") +
     `<div class="row"><div><b>합계</b><small>직접 산 코인도 들어가요</small></div><div class="r"><b>${plain(d.account)}</b></div></div>`;
 
-  $("#msg").textContent = `${d.at} 기준` + (d.cached ? " · 10분 안에 불러온 숫자를 다시 보여줘요" : "") + (LIVE ? ` · 오늘 새로 불러오기 ${Math.max(0, CAP - used())}번 남음` : "") + (d.full ? " · 주문이 100개를 넘어 오래된 매매는 빠졌을 수 있어요" : "");
+  $("#msg").textContent = `현재가 ${d.at} 기준 (${ago(d.at)})` + (d.fetchedAt && d.fetchedAt !== d.at ? ` · 계좌는 ${d.fetchedAt}에 읽었어요` : "") + " · 매시 3분쯤 바뀌어요";
 }
 
 function chart(d) {
@@ -197,32 +205,29 @@ $("#next").onclick = () => { const [Y, M] = calM.split("-").map(Number); const d
 
 function fail(why, pin) {
   $("#err").innerHTML = `<div class="err">${esc(why)}</div>`;
-  if (pin) { $("#pinBox").hidden = false; localStorage.removeItem("real_pin"); }
+  $("#msg").textContent = "";
+  if (pin) { $("#pinBox").hidden = false; localStorage.removeItem("real_pw"); }
 }
 
-async function load(force) {
+async function load() {
   if (!LIVE) { $("#demo").hidden = false; draw(demo()); return; }
-  const pin = localStorage.getItem("real_pin");
-  if (!pin) { $("#pinBox").hidden = false; return; }
-  const last = (() => { try { return JSON.parse(localStorage.getItem("real_last") || "null"); } catch (e) { return null; } })();
-  if (last && !force) draw(last);
-  if (!force && last && Date.now() - (last._t || 0) < 3600e3) return;          // 1시간 안에 본 건 그대로
-  if (used() >= CAP && !confirm(`오늘 새로 불러오기 ${CAP}번을 다 썼어요.\nFixie 무료 한도(한 달 500번)는 자동매매 주문과 같이 써요.\n그래도 불러올까요?`)) return;
-  $("#rf").disabled = true; $("#msg").textContent = "빗썸에서 불러오는 중…";
+  const pw = localStorage.getItem("real_pw");
+  if (!pw) { $("#pinBox").hidden = false; return; }
+  $("#rf").disabled = true; $("#msg").textContent = "불러오는 중…";
   try {
-    const r = await fetch("/api/real", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({pin})});
-    const d = await r.json();
-    if (!d.ok) { fail(d.why || "불러오지 못했어요.", d.pin); if (last) $("#msg").textContent = `${last.at} 기준 (예전 숫자)`; return; }
-    if (!d.cached) bump();
-    d._t = Date.now(); localStorage.setItem("real_last", JSON.stringify(d));
+    const r = await fetch(SRC + "?t=" + Date.now(), {cache: "no-store"});
+    if (r.status === 404) { fail("아직 첫 기록이 없어요. 자동매매가 다음 매시 3분에 돌면 생겨요."); return; }
+    const box = await r.json();
+    let d;
+    try { d = (await unlock(box, pw)).data; } catch (e) { fail("비밀번호가 달라요. 텔레그램에 온 비밀번호를 다시 넣어 주세요.", true); return; }
     draw(d);
-  } catch (e) { fail("서버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요."); }
+  } catch (e) { fail("기록을 불러오지 못했어요. 잠시 뒤 ↻를 눌러 주세요."); }
   finally { $("#rf").disabled = false; }
 }
 
-$("#pinForm").onsubmit = e => { e.preventDefault(); const v = $("#pin").value.trim(); if (!v) return; localStorage.setItem("real_pin", v); $("#pin").value = ""; load(true); };
-$("#rf").onclick = () => load(true);
-load(false);
+$("#pinForm").onsubmit = e => { e.preventDefault(); const v = $("#pin").value.trim(); if (!v) return; localStorage.setItem("real_pw", v); $("#pin").value = ""; $("#err").innerHTML = ""; load(); };
+$("#rf").onclick = () => load();
+load();
 }
 </script>
 </body></html>
