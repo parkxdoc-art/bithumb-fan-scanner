@@ -41,49 +41,54 @@ def minutes(m, a, b):
     return [(k, out[k]) for k in sorted(out) if a <= k <= b]
 
 
-rows, miss = [], 0
-for n, t in enumerate(trades):
-    e = float(t["entry"])
-    k = datetime.fromisoformat(str(t["entryTime"])[:19])
-    j = datetime.fromisoformat(str(t["exitTime"])[:19])
-    why0 = t["why"]
-    try:
-        ms = minutes(t["market"], k, j + timedelta(hours=1, minutes=5))
-    except Exception:
-        ms = []
-    if len(ms) < 30:
-        miss += 1
-        rows.append((t, t["won"], why0, "1분봉 없음"))
-        continue
-    st = next((i for i, (_, b) in enumerate(ms) if b["l"] <= e * 1.000001), 0)
-    peak, ex, why = e, None, None
-    hlow, hhigh_peak = None, None
-    for i in range(st, len(ms)):
-        ts, b = ms[i]
-        if ts >= j + timedelta(hours=1) and why0 not in ("손절", "+3% 지키기", "익절"):
-            ex, why = float(t["exit"]), why0          # 그 밖의 정리는 원래 그대로
-            break
-        line = e * 1.03 if peak >= e * 1.07 else e * 0.95
-        # 매시 3분: 지난 1시간봉 저가가 선 아래였으면 정리 (alerts.py 매시간 판단)
-        if ts.minute == 3 and ts - timedelta(minutes=3) > k:
-            h0 = ts.replace(minute=0) - timedelta(hours=1)
-            lows = [bb["l"] for tt, bb in ms[st:i] if h0 <= tt < h0 + timedelta(hours=1)]
-            if lows and min(lows) <= line:
-                ex, why = b["c"] * (1 - slip), "매시 확인 정리"
+CACHE = {}
+
+
+def sim(step):
+    rows, miss = [], 0
+    for n, t in enumerate(trades):
+        e = float(t["entry"])
+        k = datetime.fromisoformat(str(t["entryTime"])[:19])
+        j = datetime.fromisoformat(str(t["exitTime"])[:19])
+        why0 = t["why"]
+        key = (t["market"], str(t["entryTime"]))
+        if key not in CACHE:
+            try:
+                CACHE[key] = minutes(t["market"], k, j + timedelta(hours=1, minutes=5))
+            except Exception:
+                CACHE[key] = []
+        ms = CACHE[key]
+        if len(ms) < 30:
+            miss += 1
+            rows.append((t, t["won"], why0, "1분봉 없음"))
+            continue
+        st = next((i for i, (_, b) in enumerate(ms) if b["l"] <= e * 1.000001), 0)
+        peak, ex, why = e, None, None
+        for i in range(st, len(ms)):
+            ts, b = ms[i]
+            if ts >= j + timedelta(hours=1) and why0 not in ("손절", "+3% 지키기", "익절"):
+                ex, why = float(t["exit"]), why0
                 break
-        if b["h"] >= e * 1.15:
-            ex, why = e * 1.15, "익절"
-            break
-        if b["c"] <= line and i > st:
-            ex, why = b["c"] * (1 - slip), ("+3% 지키기" if line > e else "손절") + " (1분)"
-            break
-        peak = max(peak, b["h"])
-    if ex is None:
-        ex, why = float(t["exit"]), why0
-    pct = (ex * (1 - fee) / (e * (1 + fee)) - 1) * 100
-    rows.append((t, t.get("amount", p["invest"]) * pct / 100, why, ""))
-    if n % 10 == 0:
-        print(f"{n}/{len(trades)}", flush=True)
+            line = e * 1.03 if peak >= e * 1.07 else e * 0.95
+            if ts.minute == 3 and ts - timedelta(minutes=3) > k:
+                h0 = ts.replace(minute=0) - timedelta(hours=1)
+                lows = [bb["l"] for tt, bb in ms[st:i] if h0 <= tt < h0 + timedelta(hours=1)]
+                if lows and min(lows) <= line:
+                    ex, why = b["c"] * (1 - slip), "매시 확인 정리"
+                    break
+            if b["h"] >= e * 1.15:
+                ex, why = e * 1.15, "익절"
+                break
+            chk = step == 1 or ts.minute % step == 3 % step
+            if chk and b["c"] <= line and i > st:
+                ex, why = b["c"] * (1 - slip), ("+3% 지키기" if line > e else "손절") + f" ({step}분)"
+                break
+            peak = max(peak, b["h"]) if step == 1 or chk else max(peak, b["c"] if False else b["h"])
+        if ex is None:
+            ex, why = float(t["exit"]), why0
+        pct = (ex * (1 - fee) / (e * (1 + fee)) - 1) * 100
+        rows.append((t, t.get("amount", p["invest"]) * pct / 100, why, ""))
+    return rows, miss
 
 
 def dd(ws):
@@ -95,20 +100,17 @@ def dd(ws):
     return low
 
 
-order = sorted(range(len(rows)), key=lambda i: str(rows[i][0]["exitTime"]))
-A = [trades[i]["won"] for i in order]
-B = [rows[i][1] for i in order]
 pf = lambda ws: sum(w for w in ws if w > 0) / max(1e-9, -sum(w for w in ws if w < 0))
-from collections import Counter  # noqa: E402
-ca = Counter(r[0]["why"] for r in rows)
-cb = Counter(r[2] for r in rows)
-worst_a = sorted(A)[:3]
-worst_b = sorted(B)[:3]
-txt = (f"[빗썸] 🧪 1분 확인 시험 (급등주 최종본 1년 · 매매 {len(rows)}개 · 1분봉 없음 {miss})\n\n"
-       f"1시간봉(백테스트): {sum(A):+,.0f}원 · 승률 {sum(w > 0 for w in A) / len(A) * 100:.0f}% · 최대 손실 구간 {dd(A):,.0f} · 번돈/잃은돈 {pf(A):.2f}\n"
-       f"1분 확인(실전): {sum(B):+,.0f}원 · 승률 {sum(w > 0 for w in B) / len(B) * 100:.0f}% · 최대 손실 구간 {dd(B):,.0f} · 번돈/잃은돈 {pf(B):.2f}\n\n"
-       f"가장 크게 잃은 3번: 1시간 {[round(x) for x in worst_a]} → 1분 {[round(x) for x in worst_b]}\n\n"
-       f"청산 (1시간): {dict(ca)}\n청산 (1분): {dict(cb)}")
+order = sorted(range(len(trades)), key=lambda i: str(trades[i]["exitTime"]))
+A = [trades[i]["won"] for i in order]
+line = lambda nm, ws: (f"{nm}: {sum(ws):+,.0f}원 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · "
+                       f"최대 손실 구간 {dd(ws):,.0f} · 번돈/잃은돈 {pf(ws):.2f} · 가장 크게 잃은 1번 {min(ws):,.0f}")
+out = [line("1시간봉 백테스트 (손절선 그 가격)", A)]
+for step in (1, 5, 10):
+    rows, miss = sim(step)
+    out.append(line(f"{step}분 확인", [rows[i][1] for i in order]) + (f" (1분봉 없음 {miss})" if miss else ""))
+    print(out[-1], flush=True)
+txt = f"[빗썸] 🧪 손절 확인 간격 시험 (급등주 최종본 1년 · 매매 {len(trades)}개 · 한 번 {p['invest']:,.0f}원)\n\n" + "\n\n".join(out)
 print("===== 결과 =====\n" + txt)
 tok, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
 if tok and chat:
