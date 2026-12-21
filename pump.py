@@ -587,7 +587,7 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
             continue
         alert = cs[i]["ts"] + timedelta(hours=1)
         wkend = alert.weekday() >= 5
-        if p["weekendOff"] and wkend and not WK_TEST:
+        if wkend and not WK_TEST:
             continue
         if not (p["hourFrom"] <= alert.hour < p["hourTo"]):
             continue
@@ -629,7 +629,7 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 continue
             wk = opt.get("wk")            # 12/19 주말 시험: None=평일만(지금) · ("all", 기준) 평일+주말 · ("only", 기준) 주말만
             if f.get("wkend"):
-                if p["weekendOff"] and not wk:
+                if not wk:     # 12/21: 최종본 규칙은 평일만 → 화면의 '토·일요일 매수 안 함' 체크와 상관없이 주말은 뺌 (주말은 wk 시험에서만)
                     continue
                 if wk and wk[1] is not None and (f.get("b24") is None or f["b24"] < wk[1]):
                     continue
