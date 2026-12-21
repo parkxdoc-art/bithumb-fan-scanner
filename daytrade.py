@@ -853,7 +853,9 @@ def cap_open(trades, k, rank=None):
 def backtest(body=None, progress=lambda d, t, m: None):
     p = params(body)
     t0 = time.time()
-    pool, names, val = _pool(p, progress)
+    # 12/21: 지금 거래대금 상위로 고르면 살아남은 코인만 들어감 → 그날그날 상위권에 든 적 있는 코인 전부 + 신호 때(전날) 상위 topN위 안만
+    import pump as _pm
+    pool, names, val, pool_note = _pm.hist_pool(dict(days=p["days"], topN=p["topN"], minValue=p["minValue"]), progress)
     tf = p["tf"] if p["tf"] in (15, 30, 60, 240) else 15
     p["tf"] = tf
     bars = p["days"] * 1440 // tf
@@ -891,7 +893,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
         def gap_at(i):
             v = btc_h1(cs[i]["ts"] + timedelta(minutes=tf))
             return v[1] if v else None
-        tr = simulate(cs, sig, ind["atr"], p, m, names.get(m, m))
+        tr = [t for t in simulate(cs, sig, ind["atr"], p, m, names.get(m, m)) if _pm.day_rank_ok(t["signalTime"], m, p["topN"])]
         for t in tr:
             size_trade(t, gap_at(t["si"]), p)
         for vn, ov in EXIT_VARIANTS:
@@ -903,7 +905,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 vs, _ = signals(cs, pv, btc_ok, d_at, btc_d, btc_h1, btc_chg, cache)
                 for k in range(min(warm, len(vs))):
                     vs[k] = None
-            vt = simulate(cs, vs, ind["atr"], pv, m, "")
+            vt = [t for t in simulate(cs, vs, ind["atr"], pv, m, "") if _pm.day_rank_ok(t["signalTime"], m, p["topN"])]
             for t in vt:
                 size_trade(t, gap_at(t.pop("si")), p)
             var.setdefault(vn, []).extend(vt)
@@ -994,7 +996,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
     man = lambda w: f"{w / 10000:,.0f}만"
     if p["capital"]:
         exit_cmp.append(vrow(f"참고: 돈 제한 없을 때 ({man(p['invest'])}씩)", raw))
-    return dict(exitCompare=exit_cmp, hourTable=hour_tab[0], dayTable=hour_tab[1], time=scanner.now_kst(), params=p, coins=len(pool), errors=errors,
+    return dict(exitCompare=exit_cmp, hourTable=hour_tab[0], dayTable=hour_tab[1], time=scanner.now_kst(), params=p, coins=len(pool), poolNote=pool_note, errors=errors,
                 dataFrom=min(starts)[:16].replace("T", " ") if starts else None,
                 seconds=round(time.time() - t0), summary=summarize(trades), bySetup=by_setup,
                 byCoin=by_coin, trades=trades)

@@ -800,7 +800,23 @@ def hist_pool(p, progress, cap=260):
     pool = sorted(hits, key=lambda m: -hits[m])[:cap]
     note = f"원화마켓 {len(cand)}개 중 그날 거래대금 {lim}위 안에 든 날이 있던 {len(hits)}개" + \
         (f" (많아서 자주 든 순 {cap}개만)" if len(hits) > cap else "")
+    drank = {}                      # (날짜, 코인) → 그날 거래대금 순위 (0부터) — 단타·스윙 백테스트가 씀
+    for day, xs in daily.items():
+        for r, (v, m) in enumerate(sorted(xs, reverse=True)):
+            drank[(day, m)] = r
+    hist_pool.drank = drank
     return pool, names, val, note
+
+
+def day_rank_ok(t_iso, m, n, same_day=False):
+    """그 신호 때 거래대금 상위 n위 안이었는지 (일봉 기준). 하루 안 봉은 전날 순위로 (미래 정보 안 씀)"""
+    dr = getattr(hist_pool, "drank", None)
+    if not dr:
+        return True
+    d = datetime.fromisoformat(t_iso[:10])
+    if not same_day:
+        d -= timedelta(days=1)
+    return dr.get((d.strftime("%Y-%m-%d"), m), 999) < n
 
 
 def backtest(body=None, progress=lambda d, t, m: None):

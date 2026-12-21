@@ -292,7 +292,9 @@ def _bt_coin(cs, p, mid, start, m, name, btc):
 
 def backtest(body=None, progress=lambda d, t, m: None):
     p = bt_params(body)
-    pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
+    # 12/21: 코인 후보를 '그날그날 거래대금 상위권에 든 적 있는 코인 전부'로, 신호는 그날 상위 topN위 안만 (지금 순위 편향 제거)
+    import pump as _pm
+    pool, names, val, pool_note = _pm.hist_pool(dict(days=p["days"], topN=p["topN"], minValue=p["minValue"]), progress)
     n = p["days"] + 260
     progress(0, len(pool), "비트코인 일봉 불러오는 중")
     b = _days("KRW-BTC", n)
@@ -313,7 +315,8 @@ def backtest(body=None, progress=lambda d, t, m: None):
         cs = _days(m, n)
         if len(cs) < 260:
             return {}
-        return _bt_coin(cs, p, mid, start, m, names.get(m, m), btc)
+        r = _bt_coin(cs, p, mid, start, m, names.get(m, m), btc)
+        return {vi: ([t for t in ts if _pm.day_rank_ok(t["signalTime"], m, p["topN"], same_day=True)], ms) for vi, (ts, ms) in r.items()}
 
     with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {ex.submit(one, m): m for m in pool}
@@ -368,7 +371,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
     best = max(ok or cand, key=lambda i: variants[i]["retDD"] or 0)
     if (body or {}).get("only"):
         best = next((i for i, v in enumerate(VARIANTS) if v[0].startswith(body["only"])), best)
-    return dict(params=p, coins=len(pool), mid=mid.strftime("%Y-%m-%d"),
+    return dict(params=p, coins=len(pool), poolNote=pool_note, mid=mid.strftime("%Y-%m-%d"),
                 entries=ENTRIES, exitNames=EXITS,
                 lossStudy=dict(pump.loss_study(all_trades[best], SW_EDGES), name=variants[best]["name"]),
                 quarterNames=[f"{a}~" for a, _ in qe],

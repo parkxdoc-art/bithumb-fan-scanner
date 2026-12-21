@@ -276,7 +276,7 @@ def csv_out(kind):
     if kind == "swingbt":
         res = (JOBS.get("swingbt") or {}).get("result") or {}
         p = res.get("params") or {}
-        top = [f"스윙 백테스트 (일봉): 기간 {p.get('days')}일 · 거래대금 상위 {p.get('topN')}개 중 코인 {res.get('coins')}개 · 신호 날 거래대금 {int((p.get('minVal') or 0) / 1e8)}억↑"
+        top = [f"스윙 백테스트 (일봉): 기간 {p.get('days')}일 · {res.get('poolNote') or ''} · 신호는 그날 거래대금 상위 {p.get('topN')}위 안만 · 코인 {res.get('coins')}개 · 신호 날 거래대금 {int((p.get('minVal') or 0) / 1e8)}억↑"
                f" · 지정가 종가+{p.get('limitBuffer')}% {p.get('limitWait')}일 유지 · 손절 = 최근 {p.get('lowLook')}일 최저가 -{p.get('lowBuf')}% (매수가에서 {p.get('maxStop')}%보다 멀면 안 삼)"
                f" · 익절 없음 · 최대 {p.get('maxHold')}일 · 한 번 {int(p.get('invest') or 0):,}원 · 총 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 슬리피지 {p.get('slipPct')}% · 재매수 대기 {p.get('cooldown')}일 · 앞뒤 기준일 {res.get('mid')}"]
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]), _r(v["pfWon"]),
@@ -378,6 +378,8 @@ def csv_out(kind):
                  round(v.get("noTop5", 0)), round(v.get("stressWon", 0))] + list(v.get("quarters", []))
                 for v in res.get("exitCompare", [])]
         top = settings_line(res.get("params"), res.get("coins"), res.get("dataFrom"))
+        if res.get("poolNote"):
+            top = [f"코인 후보: {res['poolNote']} · 신호는 전날 거래대금 상위 {(res.get('params') or {}).get('topN')}위 안만 (지금 순위 편향 제거)"] + top
         rows.append([])
         rows.append(["시간대·요일 (시간·요일·비트강도 제한 없이 돌린 결과)", "매매", "10만원당 평균(원)", "총 손익(원)",
                      "비트코인 1시간 평균 등락%", "비트코인 오른 비율%"])
