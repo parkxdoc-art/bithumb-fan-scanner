@@ -89,4 +89,7 @@ jobs:
       - name: 다음 실행 예약 (끊기지 않게 이어 달리기)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run alerts.yml --repo ${{ github.repository }} --ref main -f test=false
+        # 12/21: 바로 예약하면 방금 저장한 기록(캐시)이 아직 안 보여서 다음 실행이 예전 기록을 불러오는 일이 있었음 → 2분 기다렸다 예약
+        run: |
+          sleep 120
+          gh workflow run alerts.yml --repo ${{ github.repository }} --ref main -f test=false

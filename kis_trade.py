@@ -7,7 +7,7 @@
 """
 import os
 import traceback
-from datetime import datetime
+from datetime import timedelta, datetime
 
 import kis
 import krx
@@ -192,6 +192,25 @@ def run(st, now, r=None):
             _buy(S, today, out)
         held, summ = kis.balance()
         hmap = {h["code"]: h for h in held}
+        # 12/21: 기록(알림 상태)이 예전 걸로 돌아가서 산 종목을 잊는 일이 있었음 → 모의 계좌는 계좌에 있는데 기록에 없는 종목을
+        #        최근 계획(planned)에서 찾아 다시 등록 (실전은 엉아 종목일 수 있어서 계획에 있던 종목만)
+        planned = S.setdefault("planned", {})
+        for x in (S.get("plan") or {}).get("list", []):
+            planned[x["code"]] = dict(name=x["name"], kind=x.get("kind", "E"), date=(S.get("plan") or {}).get("date"))
+        for code in [c for c in list(planned) if planned[c].get("date") and planned[c]["date"] < f"{now - timedelta(days=14):%Y-%m-%d}"]:
+            planned.pop(code, None)
+        for code, h in hmap.items():
+            if code in pos or code in (S.get("pending") or {}):
+                continue
+            pl = planned.get(code)
+            if not pl and not kis.PAPER:
+                continue
+            k = (pl or {}).get("kind", "E")
+            pos[code] = dict(name=h["name"], kind=k, entry=h["avg"], qty=h["qty"], buy=(pl or {}).get("date") or today,
+                             stop=krx.floor_tick(h["avg"] * (1 - SL[k] / 100)),
+                             tp=krx.floor_tick(h["avg"] * (1 + TP[k] / 100)) if k in TP else None)
+            out.append(f"🔁 {_ic(k)} {h['name']} {h['qty']}주 — 계좌엔 있는데 기록에 없어서 다시 등록 · 손절 {_w(pos[code]['stop'])}"
+                       + (f" · 익절 {_w(pos[code]['tp'])}" if k in TP else ""))
         # 새로 체결된 종목 등록
         for code, x in (S.get("pending") or {}).items():
             if code in hmap and code not in pos:
