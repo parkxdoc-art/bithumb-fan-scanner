@@ -451,7 +451,13 @@ BT_VARIANTS = [("⭐ 빗썸 최종 12/21 FG (지정가 -2% · 신호 때 24h 30�
                ("FG+B20 FG + 비트코인 20일선 위", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmin=dict(_BF["fmin"], **{"비트코인20일선거리%": 0}))),
                ("FG+E FG + 비트 1시간 EMA 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
                ("FG+E+B20 FG + 비트 1시간 EMA 위 + 20일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmin=dict(_BF["fmin"], **{"비트코인20일선거리%": 0}))),
-               ("FG50 FG + 50억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=5e9))]
+               ("FG50 FG + 50억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=5e9)),
+               # 12/21 주말·시간 다시 시험 (예전 시험은 '지금 상위 코인' 편향이 있던 때라 다시)
+               ("W1 FG + 주말도 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("all", None))),
+               ("W2 FG + 주말은 비트 24h 0%↑일 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("all", 0))),
+               ("W3 FG 주말만 (주말 신호 따로 보기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("only", None))),
+               ("H1 FG + 낮 12~15시도 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None)),
+               ("WH FG + 주말도 · 12~15시도", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("all", None), skipH=None))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}
@@ -465,7 +471,11 @@ UPBIT_VARIANTS = [("⭐ 업비트 최종 12/21 X6 (비트 1시간 EMA 위 · 비
                   ("이전 최종 12/19 (지정가 -2% · 볼린저폭 12 미만 · 10억↑)", *_U, _UFIN),
                   ("X6-70 같은데 70억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, minVal=7e9)),
                   ("X6-p1 같은데 비트 20일선 +1%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, fmin={"비트코인20일선거리%": 1})),
-                  ("X6-nb 같은데 볼린저폭 조건 없이", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, fmax={"3시간 등락%": 6}))]
+                  ("X6-nb 같은데 볼린저폭 조건 없이", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, fmax={"3시간 등락%": 6})),
+                  ("W1 X6 + 주말도 삼", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, wk=("all", None))),
+                  ("W3 X6 주말만", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, wk=("only", None))),
+                  ("H1 X6 + 낮 12~15시도 삼", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, skipH=None)),
+                  ("WH X6 + 주말도 · 12~15시도", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, wk=("all", None), skipH=None))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
