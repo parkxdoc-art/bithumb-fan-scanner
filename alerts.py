@@ -11,7 +11,7 @@ import json
 import os
 import sys
 import traceback
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 
@@ -214,12 +214,14 @@ def ppaper_alerts(st, now):
         u = res.get(t["id"]) or {}
         s = u.get("status", "")
         nm = f"{t.get('name') or t['market']} ({t.get('symbol') or ''})"
+        if t.get("re"):
+            nm = "♻️ 재매수 · " + nm
         if s in ("주문 대기", "", "오류", "신호봉을 못 찾음"):
             keep.append(t)
             continue
         if s in ("미체결 취소", "기간 지남(20일↑)"):
             if s == "미체결 취소":
-                msgs.append(f"🧪 모의 · {nm}\n✋ 3시간 안에 지정가 {n(t['limit'])}원까지 안 내려와서 취소됐어요")
+                msgs.append(f"🧪 모의 · {nm}\n✋ {t.get('wait', 3) - (1 if t.get('re') else 0)}시간 안에 지정가 {n(t['limit'])}원까지 안 내려와서 취소됐어요")
             continue
         if not t.get("filled"):
             t["filled"] = True
@@ -239,6 +241,15 @@ def ppaper_alerts(st, now):
         ic = DONE_ICON.get(base, "🏁")
         msgs.append(f"🧪 모의 · {nm}\n{ic} 매도 완료 — {s}\n"
                     f"산 값 {n(u.get('fill', 0))}원 → 판 값 {n(u.get('exit', 0))}원 · <b>{u.get('pct', 0):+.2f}% ({w(u.get('won', 0))})</b>")
+        # 12/21 빗썸 시험 (기록만): -5% 손절된 코인이 6시간 안에 산 값 -10%까지 더 빠지면 모의로 다시 사 봄
+        # 백테스트 1년: 95번 +256만 → 99번 +282만 (재매수 4번뿐이라 몇 주 모의로 확인)
+        if not UPBIT and t.get("kind") == "pump" and not t.get("re") and base == "손절" and u.get("fill") and u.get("exitTime"):
+            fill = float(u["fill"])
+            st0 = (datetime.fromisoformat(str(u["exitTime"])[:19]) - timedelta(hours=1)).isoformat()   # 손절한 그 시간봉부터 지켜봄
+            keep.append(dict(t, id=t["id"] + "|re", re=True, signalTime=st0, limit=fill * 0.90, wait=7,
+                             filled=False, lockSent=False, halfSent=False))
+            msgs.append(f"🧪 모의 · ♻️ 재매수 후보 · {nm}\n👀 6시간 안에 <b>{n(fill * 0.90)}원</b>(처음 산 값 -10%)까지 더 빠지면 모의로 다시 사 볼게요\n"
+                        f"(시험 중 · 실제 주문은 안 해요 · 다시 사면 손절 -5% · 🔒 +7%→+3% · 익절 +15% 그대로)")
     st["ppaper"] = keep
     return msgs
 
