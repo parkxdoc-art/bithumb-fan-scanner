@@ -78,7 +78,13 @@ jobs:
             now=$(date +%s)
             next=$(( (now / 3600 + 1) * 3600 + 180 ))   # 다음 정각 + 3분
             [ $next -ge $end ] && break
-            sleep $(( next - now ))
+            # 12/22: 정각 사이엔 10분마다 들고 있는 코인 손절·지키는 선만 확인 (코인만)
+            while [ $(( $(date +%s) + 600 )) -lt $next ]; do
+              sleep 600
+              if [ "$EXCHANGE" != "krx" ]; then timeout 120 python guard.py || echo "10분 확인 건너뜀"; fi
+            done
+            now=$(date +%s)
+            [ $next -gt $now ] && sleep $(( next - now ))
           done
       - name: 보낸 기록 저장
         if: always()

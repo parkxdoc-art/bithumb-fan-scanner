@@ -262,6 +262,8 @@ def run(st, now, pres, msgs):
                             f"🎯 익절 지정가 매도 걸어둠: " + " · ".join(lines) + "\n"
                             + ("손절 -5% · +10% 절반 팔린 뒤엔 산 가격 아래로 오면 정리" if UP else "손절 -5% · +7% 넘으면 +3% 지키기"))
             if it["state"] == "hold":
+                if u.get("peakPct") is not None:
+                    it["pk"] = max(float(it.get("pk") or 0), float(u["peakPct"]))
                 if s in ("보유중", "주문 대기", "", "오류", "신호봉을 못 찾음"):
                     if not UP and (u.get("peakPct") or 0) >= 7 and not it.get("lockSent"):
                         it["lockSent"] = True
@@ -307,5 +309,67 @@ def run(st, now, pres, msgs):
             keep.append(it)
         except Exception as e:
             msgs.append(f"{TAG} · {it.get('name')}\n⚠️ 처리 중 오류: {e}")
+            keep.append(it)
+    st["auto"] = keep
+
+
+# ───────────── 10분마다 손절·익절선 확인 (12/22) ─────────────
+def _prices(markets):
+    u = "https://api.upbit.com/v1/ticker" if UP else "https://api.bithumb.com/v1/ticker"
+    r = requests.get(u, params=dict(markets=",".join(markets)), timeout=10).json()
+    return {x["market"]: float(x["trade_price"]) for x in r}
+
+
+def _sell_rest(it):
+    """남은 익절 주문 취소 → 봇이 산 수량 중 안 팔린 것 시장가 매도. 판 수량 돌려줌"""
+    sold = 0.0
+    for t in it.get("tps", []):
+        if t.get("id"):
+            try:
+                o = get_order(t["id"])
+                if o.get("state") == "wait":
+                    cancel(t["id"])
+                    o = get_order(t["id"])
+                sold += float(o.get("executed_volume") or 0)
+            except Exception:
+                pass
+    coin = it["market"].split("-")[1]
+    bal = float((accounts().get(coin) or {}).get("balance") or 0)
+    q = math.floor(min(bal, float(it.get("qty") or 0) - sold) * 1e8) / 1e8
+    if q > 0:
+        order(it["market"], "ask", "market", volume=q)
+    return q
+
+
+def guard(st, msgs, price_fn=None):
+    """정각 사이 10분마다: 들고 있는 코인 지금 가격이 손절선(-5%)·지키는 선 아래면 바로 정리.
+    매수·익절 주문·그 밖의 정리(힘없음·비트 급락·지표·3일)는 그대로 매시간 1시간봉으로 판단.
+    시세는 공개 시세라 Fixie를 안 씀 (팔 때만 씀)"""
+    hold = [it for it in st.get("auto", []) if it.get("state") == "hold"]
+    if not hold:
+        return
+    px = (price_fn or _prices)(sorted({it["market"] for it in hold}))
+    keep = []
+    for it in st.get("auto", []):
+        p = px.get(it["market"]) if it.get("state") == "hold" else None
+        if not p:
+            keep.append(it)
+            continue
+        e = float(it["entry"])
+        it["peakPx"] = max(float(it.get("peakPx") or e), p, e * (1 + float(it.get("pk") or 0) / 100))
+        line, why = e * 0.95, "손절 -5%"
+        if not UP and it["peakPx"] >= e * 1.07:
+            line, why = e * 1.03, "+3% 지키기"
+        if UP and (it.get("halfSent") or it["peakPx"] >= e * 1.10):
+            line, why = e, "본전 지키기"
+        if p > line:
+            keep.append(it)
+            continue
+        try:
+            q = _sell_rest(it) if LIVE else it.get("qty")
+            msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 10분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
+                        + (f" · {_num(q)}개 시장가" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
+        except Exception as ex:
+            msgs.append(f"{TAG} · {it['name']}\n⚠️ 10분 확인 정리 매도 실패: {ex} (다음 확인 때 다시)")
             keep.append(it)
     st["auto"] = keep
