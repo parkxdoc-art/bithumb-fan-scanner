@@ -56,15 +56,22 @@ def plan(st, r, now):
     except Exception as e:                # 잔고를 못 읽으면 실전에서 엉뚱한 금액으로 사지 않게 내일은 안 삼
         S["plan"] = dict(date=r["next"], list=[])
         return f"⚠️ 계좌 잔고를 못 읽어서 내일은 안 사요 ({e})"
-    cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"], amt) >= 1 and x["code"] not in pos]
-    free = max(slots - len(pos), 0)
+    if AUTO:
+        cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"], amt) >= 1 and x["code"] not in pos]
+        free = max(slots - len(pos), 0)
+    else:
+        # 12/21 모의: 📊 국장 스윙 모의(100만 원 · 5칸)가 내일 사는 종목·금액 그대로 → 📊 모의와 🤖 한투 모의를 똑같이 비교
+        cand = [dict(x, amt=x.get("amount") or amt) for x in s["orders"] if x["code"] not in pos]
+        cand = [x for x in cand if _qty(x["limit"], x["amt"]) >= 1]
+        free = len(cand)
     pick = [] if r["fomcNext"] else cand[:free]
-    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], lb=x.get("lb"), amt=amt) for x in pick])
+    S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], lb=x.get("lb"), amt=x.get("amt") or amt) for x in pick])
     if r["fomcNext"]:
         return "📝 내일은 FOMC 날이라 안 사요"
     if not pick:
         return f"📝 내일 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
-    return f"📝 <b>내일 9시 자동 주문 (종목당 {_w(amt)}원어치{' · ' + how if how else ''})</b>\n" + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'], amt)}주 × 지정가 {_w(x['limit'])}원" for x in pick)
+    return (f"📝 <b>내일 9시 자동 주문 (" + (f"종목당 {_w(amt)}원어치{' · ' + how if how else ''}" if AUTO else "📊 국장 스윙 모의와 같은 종목·금액") + ")</b>\n"
+            + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'], x.get('amt') or amt)}주 × 지정가 {_w(x['limit'])}원" for x in pick))
 
 
 def _buy(S, today, out):
@@ -98,8 +105,8 @@ def _buy(S, today, out):
                 out.append(f"⏸️ {x['name']} 자리({SLOTS}칸)가 다 차서 안 사요")
                 continue
             free -= 1
-        if not AUTO:
-            x = dict(x, amt=AMT)        # 모의: 지금 금액(20만 원)으로 다시 계산
+        if not AUTO and not x.get("amt"):
+            x = dict(x, amt=AMT)        # 모의: 금액이 없는 예전 계획만 20만 원으로
         if x.get("kind") == "P" and x.get("lb") is None and not p.get("force"):   # 12/18 전에 -2%로 짠 계획 → -1%로 고쳐서 주문
             x = dict(x, limit=krx.floor_tick(x["limit"] / 0.98 * 0.99))
         q = _qty(x["limit"], x.get("amt"))
