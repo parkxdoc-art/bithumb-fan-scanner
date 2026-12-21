@@ -59,7 +59,7 @@ jobs:
           UPBIT_ACCESS_KEY: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_ACCESS_KEY || '' }}
           UPBIT_SECRET_KEY: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_SECRET_KEY || '' }}
           UPBIT_LIVE: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_LIVE || '' }}
-          BITHUMB_AMOUNT: "500000"
+          BITHUMB_AMOUNT: "100000"     # 12/21 실전 소액: 10만 원 × 최대 2개 = 20만 원
         run: |
           end=$(( $(date +%s) + 19800 ))     # 5시간 30분 동안
           test=$FIRST_TEST
