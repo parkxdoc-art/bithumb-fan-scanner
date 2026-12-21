@@ -133,7 +133,23 @@ def _w(v):
     return f"{round(v):,}"
 
 
-def on_signal(st, r, buy, now, msgs, big=False):
+def limit_order(market, side, px, vol, cid):
+    """지정가 주문 — 호가 단위가 안 맞아 거절되면 더 큰 단위로 내려서 다시 (최대 4번)"""
+    t, err = tick(px), None
+    for m in (1, 5, 10, 100):
+        p2 = math.floor(px / (t * m) + 1e-9) * (t * m)
+        if p2 <= 0:
+            break
+        try:
+            return order(market, side, "limit", p2, vol, cid=f"{cid}-{m}"), p2
+        except RuntimeError as e:
+            err = e
+            if not any(k in str(e).lower() for k in ("price", "가격", "단위", "tick", "invalid")):
+                raise
+    raise err
+
+
+def on_signal(st, r, buy, now, msgs, big=False, pp=None):
     """급등주 알림을 보낼 때: 자리가 있으면 지정가 매수 (연습이면 주문했을 거라고만)"""
     a = st.setdefault("auto", [])
     aid = f"{r['market']}|{r['time']}"
@@ -148,13 +164,16 @@ def on_signal(st, r, buy, now, msgs, big=False):
     amt = BIG if big else AMT
     vol = math.floor(amt / px * 1e8) / 1e8
     it = dict(id=aid, market=r["market"], name=nm, limit=px, vol=vol, amt=round(px * vol), placed=f"{now:%Y-%m-%d %H:%M}", state="buy")
+    if pp:
+        it["pp"] = dict(pp)       # 모의 계산 기록이 지워져도 이걸로 다시 계산 (손절 놓치지 않게)
     try:
         if LIVE:
             if krw() < px * vol * 1.003:
                 msgs.append(f"{TAG} · {nm}\n⚠️ 원화가 모자라서 못 사요 (필요 {_w(px * vol)}원)")
                 return
-            o = order(r["market"], "bid", "limit", px, vol, cid=f"pump-{int(time.time())}")
+            o, p2 = limit_order(r["market"], "bid", px, vol, f"pump-{int(time.time())}")
             it["buyId"] = _oid(o)
+            it["limit"] = p2
         a.append(it)
         msgs.append(f"{TAG} · {nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · 3시간 안에 안 사지면 취소" + (" · 💪 강해서 크게" if big and BIG != AMT else "")
                     + ("" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
@@ -178,6 +197,14 @@ def run(st, now, pres, msgs):
                 msgs.append(f"🔑 {NAME} API 키 연결 실패: {e}\n(권한·IP 등록·BITHUMB_PROXY를 확인해 주세요)")
                 st["keyErr"] = True
     a = st.get("auto", [])
+    miss = [it["pp"] for it in a if it.get("pp") and it["id"] not in pres]
+    if miss:                       # 12/22: 모의 기록이 없어진 자리도 직접 계산 (손절·정리 놓치지 않게)
+        try:
+            import paper
+            for u in paper.check(miss).get("results", []):
+                pres[u["id"]] = u
+        except Exception as e:
+            print("자동매매 모의 계산 실패", e)
     keep = []
     for it in a:
         try:
@@ -188,17 +215,23 @@ def run(st, now, pres, msgs):
                 if LIVE and it.get("buyId"):
                     o = get_order(it["buyId"])
                     filled = float(o.get("executed_volume") or 0)
-                    if o.get("state") == "wait" and s == "미체결 취소":       # 3시간 지남 → 남은 주문 취소
-                        cancel(it["buyId"])
-                    done = o.get("state") in ("done", "cancel") or s not in ("주문 대기", "")
-                    if filled <= 0 and done:
+                    from datetime import datetime as _dt
+                    old = now - _dt.strptime(it["placed"], "%Y-%m-%d %H:%M") >= timedelta(hours=2, minutes=50)
+                    wait = o.get("state") == "wait"
+                    if filled <= 0:
+                        if wait and not old and s != "미체결 취소":     # 아직 3시간 안 지남 → 계속 기다림
+                            keep.append(it)
+                            continue
+                        if wait:
+                            cancel(it["buyId"])                          # 3시간 지남 → 주문 취소 (거래소에 남겨두지 않음)
                         msgs.append(f"{TAG} · {it['name']}\n✋ 3시간 안에 안 사져서 매수 주문 취소했어요")
                         continue
-                    if filled <= 0 or (o.get("state") == "wait" and s in ("주문 대기", "")):
+                    if wait and not old and s in ("주문 대기", ""):       # 일부만 사졌고 아직 시간 남음 → 더 기다림
                         keep.append(it)
                         continue
-                    if o.get("state") == "wait":
+                    if wait:
                         cancel(it["buyId"])                              # 일부만 사졌으면 나머지는 취소
+                        filled = float(get_order(it["buyId"]).get("executed_volume") or filled)
                 else:
                     if s in ("주문 대기", ""):
                         keep.append(it)
@@ -215,7 +248,11 @@ def run(st, now, pres, msgs):
                     px = down(it["entry"] * (1 + pct / 100))
                     oid = None
                     if LIVE:
-                        oid = _oid(order(it["market"], "ask", "limit", px, q, cid=f"tp{pct}-{int(time.time())}"))
+                        try:
+                            o, px = limit_order(it["market"], "ask", px, q, f"tp{pct}-{int(time.time())}")
+                            oid = _oid(o)
+                        except Exception as e:                       # 익절 주문이 실패해도 모의 계산으로 팔 때 시장가로 정리됨
+                            msgs.append(f"{TAG} · {it['name']}\n⚠️ 익절 지정가 주문 실패 ({e}) → 익절가 닿으면 시장가로 팔게요")
                     it["tps"].append(dict(pct=pct, px=px, q=q, id=oid))
                     lines.append(f"+{pct}% {_num(px)}원에 {_num(q)}개")
                 msgs.append(f"{TAG} · {it['name']}\n✅ 매수 체결 {_num(filled)}개 × {_num(it['entry'])}원\n"
@@ -244,7 +281,7 @@ def run(st, now, pres, msgs):
                     if s.startswith("익절") and waiting:            # 1시간봉으론 닿았는데 아직 덜 팔렸으면 다음 시간에 다시 확인
                         keep.append(it)
                         continue
-                if s.startswith("익절"):
+                if s.startswith("익절") and (not LIVE or sold >= float(it.get("qty") or 0) * 0.999):
                     msgs.append(f"{TAG} · {it['name']}\n🎉 +15% 익절 매도 완료 · 모의 기준 {u.get('pct', 0):+.2f}%")
                     continue
                 if LIVE:                                                  # 그 밖의 정리: 남은 익절 주문 취소 → 봇 수량 중 남은 것 시장가 매도

@@ -163,12 +163,13 @@ def pump_alerts(st, now):
         # 12/19 텔레그램 모의매매: 알림 보낸 후보를 규칙대로 따라가며 체결·🔒/✂️·매도 때 알려줌
         big = res.get("bigRsi") and (r.get("rsi") or 0) >= res["bigRsi"]
         lk = res.get("lock") or [None, None]
-        AUTO_NEW.append((r, buy, bool(big)))
-        st.setdefault("ppaper", []).append(dict(
+        pp = dict(
             id=f"{r['market']}|{r['time']}", kind="pump", market=r["market"], name=r.get("name"), symbol=r.get("symbol"),
             signalTime=r["time"], limit=buy, amount=(1000000 if big else 500000) if UPBIT else 1500000,
             wait=3, stopPct=5, tgtPct=res.get("tgt", 15), halfPct=res.get("half"), lockAt=lk[0], lockPct=lk[1],
-            chkH=12, chkPct=3, maxH=72))
+            chkH=12, chkPct=3, maxH=72)
+        st.setdefault("ppaper", []).append(pp)
+        AUTO_NEW.append((r, buy, bool(big), pp))
         msgs.append(
             f"🚀 <b>급등주 후보 · {coin(r)}</b> ({r['symbol']})"
             + (f" · {r['recent']['hours']}시간 전 신호" if r.get("recent") else "") + "\n"
@@ -191,8 +192,8 @@ def auto_alerts(st, now):
     """빗썸·업비트 급등주 자동매매 (연습/실전) — 체결·익절·정리 확인, 그다음 새 후보 매수"""
     msgs = []
     coin_trade.run(st, now, PRES, msgs)
-    for r, buy, big in AUTO_NEW:
-        coin_trade.on_signal(st, r, buy, now, msgs, big)
+    for r, buy, big, pp in AUTO_NEW:
+        coin_trade.on_signal(st, r, buy, now, msgs, big, pp)
     AUTO_NEW.clear()
     return msgs
 
