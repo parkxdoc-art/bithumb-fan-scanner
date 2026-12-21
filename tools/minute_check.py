@@ -44,7 +44,7 @@ def minutes(m, a, b):
 CACHE = {}
 
 
-def sim(step):
+def sim(step, lock_hourly=False):
     rows, miss = [], 0
     for n, t in enumerate(trades):
         e = float(t["entry"])
@@ -80,7 +80,7 @@ def sim(step):
                 ex, why = e * 1.15, "익절"
                 break
             chk = step == 1 or ts.minute % step == 3 % step
-            if chk and b["c"] <= line and i > st:
+            if chk and b["c"] <= line and i > st and not (lock_hourly and line > e):
                 ex, why = b["c"] * (1 - slip), ("+3% 지키기" if line > e else "손절") + f" ({step}분)"
                 break
             peak = max(peak, b["h"]) if step == 1 or chk else max(peak, b["c"] if False else b["h"])
@@ -106,9 +106,9 @@ A = [trades[i]["won"] for i in order]
 line = lambda nm, ws: (f"{nm}: {sum(ws):+,.0f}원 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · "
                        f"최대 손실 구간 {dd(ws):,.0f} · 번돈/잃은돈 {pf(ws):.2f} · 가장 크게 잃은 1번 {min(ws):,.0f}")
 out = [line("1시간봉 백테스트 (손절선 그 가격)", A)]
-for step in (1, 5, 10):
-    rows, miss = sim(step)
-    out.append(line(f"{step}분 확인", [rows[i][1] for i in order]) + (f" (1분봉 없음 {miss})" if miss else ""))
+for step, lh, nm in ((1, False, "1분 확인 (손절·+3% 지키기 둘 다)"), (1, True, "손절만 1분 · +3% 지키기는 매시간")):
+    rows, miss = sim(step, lh)
+    out.append(line(nm, [rows[i][1] for i in order]) + (f" (1분봉 없음 {miss})" if miss else ""))
     print(out[-1], flush=True)
 txt = f"[빗썸] 🧪 손절 확인 간격 시험 (급등주 최종본 1년 · 매매 {len(trades)}개 · 한 번 {p['invest']:,.0f}원)\n\n" + "\n\n".join(out)
 print("===== 결과 =====\n" + txt)
