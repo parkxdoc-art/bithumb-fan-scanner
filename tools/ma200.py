@@ -50,7 +50,7 @@ for n, m in enumerate(cand):
     if n % 50 == 0:
         log(f"일봉 {n}/{len(cand)}")
     try:
-        ds = dt.fetch_days(m, DAYS + 260)[:-1]          # 진행 중인 오늘 봉 빼기
+        ds = dt.fetch_days(m, DAYS + (560 if SET == "len" else 260))[:-1]          # 진행 중인 오늘 봉 빼기
     except Exception:
         continue
     if len(ds) > 30:
@@ -83,12 +83,13 @@ btcD_up = {x["t"][:10]: (s is not None and x["c"] > s) for x, s in zip(btcD, btc
 def run(bars, key, v, btc_up):
     """bars: 봉 목록, key(i): 그 봉의 날짜(순위 확인용), v: 설정 → 매매 목록"""
     cl = [b["c"] for b in bars]
-    s = sma(cl, 200)
+    N = v.get("n", 200)
+    s = sma(cl, N)
     s50 = sma(cl, 50)
     lo = [b["l"] for b in bars]
     vv = [b["v"] for b in bars]
     va = sma(vv, 20)
-    trades, i, n = [], 201, len(bars)
+    trades, i, n = [], N + 1, len(bars)
     while i < n - 1:
         b = bars[i]
         day = key(b)
@@ -196,6 +197,15 @@ if SET == "h1":
         ("시전3 시전2 + 비트 1시간 200선 위", "1h", dict(pre=(-2, -0.5), a50=1, hl=1, flat=2, stop=4, tp=8, hold=48, btc=True)),
         ("시전4 시전2 + 거래량 2배↑", "1h", dict(pre=(-2, -0.5), a50=1, hl=1, flat=2, stop=4, tp=8, hold=48, vol=2)),
     ]
+if SET == "len":       # 12/21: 200 대신 300 · 400 · 500 이평 돌파
+    VARS = []
+    for N in (300, 400, 500):
+        VARS += [(f"일{N} 일봉 {N}일선 돌파 · 손절 -10% · 익절 +20% · {N}선 -3% 아래로 지면 팔기 · 최대 60일", "1d", dict(n=N, stop=10, tp=20, exitBelow=3, hold=60)),
+                 (f"일{N}B 같은데 + 비트 200일선 위", "1d", dict(n=N, stop=10, tp=20, exitBelow=3, hold=60, btc=True)),
+                 (f"4h{N} 4시간 {N}선 돌파 · 손절 -7% · 익절 +15% · -2% 아래로 지면 팔기 · 최대 10일", "4h", dict(n=N, stop=7, tp=15, exitBelow=2, hold=60)),
+                 (f"4h{N}B 같은데 + 비트 4시간 200선 위", "4h", dict(n=N, stop=7, tp=15, exitBelow=2, hold=60, btc=True)),
+                 (f"1h{N} 1시간 {N}선 돌파 · 손절 -5% · 익절 +10% · 최대 2일", "1h", dict(n=N, stop=5, tp=10, hold=48)),
+                 (f"1h{N}B 같은데 + 비트 1시간 200선 위", "1h", dict(n=N, stop=5, tp=10, hold=48, btc=True))]
 res = {k[0]: [] for k in VARS}
 # 일봉
 for m in pool:
@@ -209,27 +219,27 @@ for m in pool:
         v = dict(o, tf=tf, m=m, dval=dval.get)
         res[name] += run(ds, lambda b: b["t"][:10], v, lambda b: btcD_up.get(b["t"][:10], False))
 log("일봉 끝 · 짧은 봉 받는 중")
-TF = "1h" if SET == "h1" else "4h"
-UNIT = 60 if TF == "1h" else 240
-bars4 = (DAYS + 40) * (24 if TF == "1h" else 6)
-btc4 = dt.fetch("KRW-BTC", UNIT, bars4)
-b4s = sma([x["c"] for x in btc4], 200)
-btc4_up = {x["t"]: (s is not None and x["c"] > s) for x, s in zip(btc4, b4s)}
-for n, m in enumerate(pool):
-    if n % 20 == 0:
-        log(f"4시간봉 {n}/{len(pool)}")
-    try:
-        cs = dt.fetch(m, UNIT, bars4)
-    except Exception:
-        continue
-    if len(cs) < 260:
-        continue
-    dval = {d["t"][:10]: d["v"] * d["c"] for d in D.get(m, [])}
-    for name, tf, o in VARS:
-        if tf != TF:
+for TF in sorted({tf for _, tf, _ in VARS if tf != "1d"}):
+    UNIT = 60 if TF == "1h" else 240
+    bars4 = (DAYS + 100) * (24 if TF == "1h" else 6)
+    btc4 = dt.fetch("KRW-BTC", UNIT, bars4)
+    b4s = sma([x["c"] for x in btc4], 200)
+    btc4_up = {x["t"]: (s is not None and x["c"] > s) for x, s in zip(btc4, b4s)}
+    for n, m in enumerate(pool):
+        if n % 20 == 0:
+            log(f"{TF} {n}/{len(pool)}")
+        try:
+            cs = dt.fetch(m, UNIT, bars4)
+        except Exception:
             continue
-        v = dict(o, tf=tf, m=m, dval=dval.get)
-        res[name] += run(cs, lambda b: b["t"][:16], v, lambda b: btc4_up.get(b["t"], False))
+        if len(cs) < 260:
+            continue
+        dval = {d["t"][:10]: d["v"] * d["c"] for d in D.get(m, [])}
+        for name, tf, o in VARS:
+            if tf != TF:
+                continue
+            v = dict(o, tf=tf, m=m, dval=dval.get)
+            res[name] += run(cs, lambda b: b["t"][:16], v, lambda b, u=btc4_up: u.get(b["t"], False))
 
 
 def stats(ts):
@@ -257,7 +267,7 @@ def stats(ts):
 
 buf = io.StringIO()
 w = csv.writer(buf)
-w.writerow([("200이평 돌파 전(바로 아래) 시험 · " if SET == "pre" else "200이평 돌파 시험 · ") + f"{'업비트' if UP else '빗썸'} · {start_day}~{end_day} · 후보 {len(pool)}개(그날 거래대금 80위 안에 든 적 있는 코인) · "
+w.writerow([("300·400·500이평 돌파 시험 · " if SET == "len" else "200이평 돌파 전(바로 아래) 시험 · " if SET == "pre" else "200이평 돌파 시험 · ") + f"{'업비트' if UP else '빗썸'} · {start_day}~{end_day} · 후보 {len(pool)}개(그날 거래대금 80위 안에 든 적 있는 코인) · "
             f"신호 = 그 전날 거래대금 상위 {TOPN}위 안 + 하루 거래대금 {MINVAL / 1e8:.0f}억↑ · 다음 봉 시가에 100만 원 · 비용 왕복 {COST}% · 동시 보유 제한 없음"])
 w.writerow(["방법", "매매", "승률%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈", "앞쪽 절반(원)", "뒤쪽 절반(원)",
             "큰 수익 5번 빼면(원)", "체결 0.5% 더 나쁘면(원)", "평균 보유(봉)", "1분기(원)", "2분기(원)", "3분기(원)", "4분기(원)"])
@@ -271,7 +281,7 @@ w.writerow([])
 w.writerow(["매매 기록", "코인", "산 때", "판 때", "결과", "수익률%", "손익(원)", "보유(봉)"])
 for name, _, _ in VARS:
     for t in sorted(res[name], key=lambda t: t["buy"]):
-        w.writerow([name[:4], t["coin"], t["buy"], t["sell"], t["why"], round(t["pct"], 2), round(t["won"]), t["hold"]])
+        w.writerow([name.split(" ")[0], t["coin"], t["buy"], t["sell"], t["why"], round(t["pct"], 2), round(t["won"]), t["hold"]])
 txt = buf.getvalue()
 os.makedirs("bt_out", exist_ok=True)
 fn = f"ma200_{SET}_{EX}.csv"
