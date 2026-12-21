@@ -251,7 +251,7 @@ def swing_alerts(st, now):
     msgs = []
     if not res.get("btcOk"):
         if first:
-            print(f"스윙: 비트코인 50일선 대비 {res.get('btcGap')} → 쉬는 날")
+            print(f"스윙: 비트코인 50일선 대비 {res.get('btcGap')} · 20일선 대비 {res.get('btc20')} → 쉬는 날")
         return msgs
     for r in res.get("rows", []):
         if not r.get("ok") or not once(st, f"swing|{r['market']}|{r['signalTime']}"):
@@ -260,8 +260,8 @@ def swing_alerts(st, now):
             f"📈 <b>스윙 신호 · {coin(r)}</b> ({r['symbol']}) — 신호일 {r['signalTime']}\n"
             f"· 진입가 <b>{n(r['limit'])}</b>원 이하 (지정가, {'오늘·내일' if r['daysLeft'] == 2 else '오늘까지'})\n"
             f"· 손절가 {n(r['stop'])}원 ({pct(r['stop'], r['limit'])})\n"
-            + (f"· 익절가 없음 — 최고가 -15% 또는 20일째 정리\n" if UPBIT else
-               f"· 익절가 없음 — 산 뒤 {n(r['limit'] * 1.08)}원(+8%) 넘으면 손절선을 산 가격으로, 최고가 -15% 또는 20일째 정리\n")
+            + f"· 익절가 없음 — 산 뒤 {n(r['limit'] * (1 + swing.RULE['be'] / 100))}원(+{swing.RULE['be']:g}%) 넘으면 손절선을 산 가격으로, 최고가 -15% 또는 20일째 정리\n"
+            + (f"· 업비트 확인 규칙: {r.get('crossTime')} 20일선 회복 → 다음 날 더 올라 마감 확인됨\n" if swing.RULE.get("confirm") else "")
             + f"거래량 {r['volRatio']:.1f}배 · 20일선 {r['gap20']:+.1f}% · 7일 {r['chg7']:+.1f}%\n"
             f"산 뒤 스캐너 스윙 탭에서 <b>✅ 실제로 샀어요</b>를 눌러 두세요 (정리 알림)")
     return msgs

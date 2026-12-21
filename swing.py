@@ -64,19 +64,11 @@ VARIANTS = [
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 업비트 결과에서 보인 실마리 ──
 UB = dict(G, btcMin=5)          # 지금 업비트 스윙 최종 (비트 50일선 위 5~10%)
 UPBIT_VARIANTS = [
-    ("업비트 지금 최종 (비트 50일선 위 5~10%)", "D", "3", UB),
-    ("빗썸 최종 승률형 그대로", "D", "3", FINAL_BE),
-    # 12/21 2차: S9(빗썸 승률형 + 비트 20일선 위 + 다음 날 더 올라 마감해야 삼)이 제일 나음 → 주변 값 · 조합
-    ("S9 빗썸 승률형 + 비트 20일선 위 + 다음 날 확인", "D", "3", dict(FINAL_BE, btc20=True, confirm=True)),
-    ("S9a S9 + 비트 20일선 아래로 가면 정리", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, btcExit20=True)),
-    ("S9b S9 + 50억↑", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, valMin=5e9)),
-    ("S9c S9 · 본절 +5%", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, be=5)),
-    ("S9d S9 · 본절 +12%", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, be=12)),
-    ("S9e S9 · 최고가 -12% 정리", "D", "T", dict(FINAL_BE, btc20=True, confirm=True, trail=12)),
-    ("S9f S9 · 최고가 -20% 정리", "D", "T", dict(FINAL_BE, btc20=True, confirm=True, trail=20)),
-    ("S9g S9 + 거래량 상한 없음", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, vrMax=None)),
-    ("S9h S9 + 비트 50일선 위 5~10%", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, btcMin=5)),
-    ("S9i S9 + 7일 -3~10%로 넓힘", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, chg7Min=-3)),
+    ("⭐ 업비트 최종 12/21 S9c (빗썸 승률형 + 비트 20일선 위 + 다음 날 확인 + +5% 본절)", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, be=5)),
+    ("이전 업비트 최종 (비트 50일선 위 5~10%)", "D", "3", UB),
+    ("S9 같은데 본절 +8%", "D", "3", dict(FINAL_BE, btc20=True, confirm=True)),
+    ("S9a 같은데 비트 20일선 아래로 가면 정리", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, btcExit20=True, be=5)),
+    ("S9b 같은데 50억↑", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, valMin=5e9, be=5)),
 ]
 if dt.scanner.UPBIT:
     VARIANTS = UPBIT_VARIANTS
@@ -391,9 +383,9 @@ LIVE_DEFAULTS = dict(topN=150, minValue=1e8)
 RULE = dict(e20Min=2, vrMin=1.5, vrMax=8, chg7Min=0, chg7Max=10, valMin=3e9, btcMin=0, btcMax=10,
             buf=1.0, wait=2, lowLook=10, lowBuf=1.0, maxStop=20.0, trail=15, be=8, maxHold=20)
 if dt.scanner.UPBIT:
-    # 업비트 2년 백테: '비트 50일선 위 5~10%'(거래량 상한·본절 없음)가 가장 좋음
-    # 32번 · 56% · +119만 · 최대 손실 -13만 (엄격 기준은 아슬아슬하게 못 넘음 → 모의매수로 확인)
-    RULE.update(btcMin=5, vrMax=1e9, be=0)
+    # 12/21 업비트 S9c (편향 뺀 2년 백테 37번 · 78% · +76만 · 최대 손실 -18만 · 번돈/잃은돈 3.39):
+    # 빗썸 승률형 + 비트코인 20일선 위 + 신호 다음 날 종가가 더 높게 마감해야(확인) 그다음 날 주문 + +5% 가면 본절
+    RULE.update(be=5, btc20=True, confirm=True)
 
 
 def live_params(body=None):
@@ -408,7 +400,7 @@ def live_params(body=None):
     return p
 
 
-def _eval(cs, I, i, btc_gap):
+def _eval(cs, I, i, btc_gap, btc20=None, s0=None):
     """마감 일봉 i가 최종 규칙에 맞는지: (20일선 회복 여부, 조건 목록[(통과, 설명)], 숫자들)"""
     cl, e20, va = I["cl"], I["e20"], I["va"]
     if i < 60 or not e20[i] or not e20[i - 1] or not va[i - 1]:
@@ -418,8 +410,9 @@ def _eval(cs, I, i, btc_gap):
     g20 = (cl[i] / e20[i] - 1) * 100
     c7 = (cl[i] / cl[i - 7] - 1) * 100
     val = cl[i] * I["vo"][i]
-    stop = min(c["l"] for c in cs[i - RULE["lowLook"] + 1:i + 1]) * (1 - RULE["lowBuf"] / 100)
-    limit = cl[i] * (1 + RULE["buf"] / 100)
+    s0 = i if s0 is None else s0       # 확인(confirm) 규칙: 다음 날(s0) 기준으로 지정가·손절선
+    stop = min(c["l"] for c in cs[s0 - RULE["lowLook"] + 1:s0 + 1]) * (1 - RULE["lowBuf"] / 100)
+    limit = cl[s0] * (1 + RULE["buf"] / 100)
     sp = (1 - stop / limit) * 100
     R = RULE
     checks = [
@@ -432,8 +425,13 @@ def _eval(cs, I, i, btc_gap):
          f"비트코인이 50일선보다 {btc_gap:+.1f}% ({R['btcMin']:g}~{R['btcMax']:g}%)" if btc_gap is not None else "비트코인 정보 없음"),
         (sp <= R["maxStop"], f"손절선까지 {sp:.1f}% (20% 이하)"),
     ]
-    info = dict(close=cl[i], limit=limit, stop=stop, stopPct=sp, volRatio=vr, gap20=g20, chg7=c7,
-                value=val, rsi=I["rs"][i], signalTime=cs[i]["t"][:10])
+    if R.get("btc20"):
+        checks.append((btc20 is not None and btc20 > 0,
+                       f"비트코인이 20일선보다 {btc20:+.1f}% (위여야 함)" if btc20 is not None else "비트코인 20일선 정보 없음"))
+    if s0 != i:
+        checks.append((cl[s0] > cl[i], f"다음 날({cs[s0]['t'][5:10]}) 종가가 신호 날보다 {(cl[s0] / cl[i] - 1) * 100:+.1f}% (더 높아야 함)"))
+    info = dict(close=cl[s0], limit=limit, stop=stop, stopPct=sp, volRatio=vr, gap20=g20, chg7=c7,
+                value=val, rsi=I["rs"][i], signalTime=cs[s0]["t"][:10], crossTime=cs[i]["t"][:10])
     return cross, checks, info
 
 
@@ -447,6 +445,9 @@ def live(p, progress=lambda d, t, m: None):
     be = ema(bcl, 50)
     bmap = {x["t"][:10]: (bcl[k] / be[k] - 1) * 100 for k, x in enumerate(b) if be[k]}
     btc_now = bmap.get(b[-1]["t"][:10])
+    be20 = ema(bcl, 20)
+    bmap20 = {x["t"][:10]: (bcl[k] / be20[k] - 1) * 100 for k, x in enumerate(b) if be20[k]}
+    btc20_now = bmap20.get(b[-1]["t"][:10])
     try:
         tk = dt.scanner.tickers(pool)
     except Exception:
@@ -459,9 +460,11 @@ def live(p, progress=lambda d, t, m: None):
             return []
         I = _ind(cs)
         out = []
-        for back, left in ((0, 2), (1, 1)):    # 어제 마감 신호(오늘·내일 주문) / 그제 신호(오늘까지 주문)
-            i = len(cs) - 1 - back
-            cross, checks, info = _eval(cs, I, i, bmap.get(cs[i]["t"][:10]))
+        cf = 1 if RULE.get("confirm") else 0     # 확인 규칙: 신호(20일선 회복)는 하루 더 앞 날, 주문 기준은 그다음 날
+        for back, left in ((0, 2), (1, 1)):    # 어제 마감 기준(오늘·내일 주문) / 그제 마감 기준(오늘까지 주문)
+            s0 = len(cs) - 1 - back
+            i = s0 - cf
+            cross, checks, info = _eval(cs, I, i, bmap.get(cs[i]["t"][:10]), bmap20.get(cs[i]["t"][:10]), s0)
             if not cross:
                 continue
             ok = all(c for c, _ in checks)
@@ -483,7 +486,9 @@ def live(p, progress=lambda d, t, m: None):
     rows.sort(key=lambda r: (not r["ok"], r["failed"], -r["value"]))
     last = b[-1]["ts"]
     return dict(time=now_kst(), params=p, rule=RULE, coins=len(pool), btcGap=btc_now,
-                btcOk=btc_now is not None and RULE["btcMin"] < btc_now < RULE["btcMax"],
+                btcOk=btc_now is not None and RULE["btcMin"] < btc_now < RULE["btcMax"]
+                and (not RULE.get("btc20") or (btc20_now is not None and btc20_now > 0)),
+                btc20=btc20_now,
                 lastClosed=b[-1]["t"][:10], nextClose=(last + timedelta(days=2)).strftime("%m-%d %H:%M"),
                 rows=rows)
 
