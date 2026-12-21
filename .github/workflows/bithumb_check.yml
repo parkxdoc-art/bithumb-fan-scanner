@@ -26,6 +26,9 @@ jobs:
           BITHUMB_ACCESS_KEY: ${{ secrets.BITHUMB_ACCESS_KEY }}
           BITHUMB_SECRET_KEY: ${{ secrets.BITHUMB_SECRET_KEY }}
           BITHUMB_PROXY: ${{ secrets.BITHUMB_PROXY }}
+          BITHUMB_LIVE: ${{ secrets.BITHUMB_LIVE }}
+          UPBIT_LIVE: ${{ secrets.UPBIT_LIVE }}
+          BITHUMB_AMOUNT: "100000"
           UPBIT_ACCESS_KEY: ${{ secrets.UPBIT_ACCESS_KEY }}
           UPBIT_SECRET_KEY: ${{ secrets.UPBIT_SECRET_KEY }}
           EXCHANGE: ${{ inputs.exchange || 'bithumb' }}
