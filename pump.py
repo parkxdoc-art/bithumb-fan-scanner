@@ -691,12 +691,12 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                     lk = entry * (1 + opt["lock"][1] / 100) if opt.get("lock") and peak >= entry * (1 + opt["lock"][0] / 100) else 0   # 12/19 수익 지키기
                     line = max(stop, tr, bel, flo, lk)
                     if b["l"] <= line and j > k:
-                        ex = min(b["o"], line)
+                        ex = b["c"] if opt.get("late") else min(b["o"], line)   # late: 매시간 확인이라 그 봉 끝(다음 정각 3분)에 파는 경우
                         why = "손절" if line == stop else "본절" if line == bel else "단계바닥" if line == flo else "+3% 지키기" if line == lk else "추적매도"
                         ex *= (1 - slip)
                         break
                     if b["l"] <= line and j == k and not li:
-                        ex, why = line * (1 - slip), "손절"
+                        ex, why = (b["c"] if opt.get("late") else line) * (1 - slip), "손절"
                         break
                     if tgt and b["h"] >= tgt:
                         ex, why = tgt, "익절"

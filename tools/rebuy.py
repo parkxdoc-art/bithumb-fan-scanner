@@ -16,11 +16,7 @@ def v(name, **o):
 
 pump.BT_VARIANTS = [
     base,
-    v("J. -5% 손절 → 6시간 안 -10% 재매수", rebuy=dict(stop=5, at=10, wait=6)),
-    v("J+B. J인데 비트 24시간 -2% 이하면 재매수 안 함", rebuy=dict(stop=5, at=10, wait=6, btc=True)),
-    v("H+B. 24시간 안 -10% 재매수 + 비트 조건", rebuy=dict(stop=5, at=10, wait=24, btc=True)),
-    v("L+B. 6시간 안 -8% 재매수 + 비트 조건", rebuy=dict(stop=5, at=8, wait=6, btc=True)),
-    v("M+B. 6시간 안 -12% 재매수 + 비트 조건", rebuy=dict(stop=5, at=12, wait=6, btc=True)),
+    v("실전처럼: 손절·+3% 지키기를 그 시간 끝(정각 3분)에 팔면", late=True),
 ]
 os.environ["BT_KIND"] = "pumpbt"
 runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_bt.py"), run_name="__main__")
