@@ -547,10 +547,14 @@ def loss_study(ts, extra=None):
     return dict(trades=len(ts), total=A + B, a=A, b=B, cuts=cuts[:15], bins=bins)
 
 
+# 12/21: 규칙으로 정해진 값은 화면에서 못 바꾸게 고정 (헷갈림 방지) — 기간 · 금액만 바꿀 수 있음
+BT_FIXED = ("topN", "minValue", "limitBuffer", "limitWait", "cooldown", "hourFrom", "hourTo", "weekendOff", "feePct", "slipPct")
+
+
 def bt_params(body=None):
     p = dict(BT_DEFAULTS)
     for k, v in (body or {}).items():
-        if k in p:
+        if k in p and k not in BT_FIXED:
             try:
                 if isinstance(p[k], bool):
                     p[k] = v in (True, 1, "1", "true", "on")

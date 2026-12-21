@@ -281,21 +281,15 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="pumpbt" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>급등주 백테스트</b> — 위 기준(거래대금 2배↑ + RSI 60↑ + 경고 없음)이 뜬 순간 <b>지정가(신호봉 종가 -2%)</b>로 샀다면 지난 1년 동안 어땠는지 계산해요. 파는 방법, 비트코인 조건, 실전 확인, 거르기 시험, 손절필요 시험까지 25가지를 한 번에 비교해요. 평일 아침 6시~밤 11시 신호만, 한 번 50만 원, 총 300만 원(동시에 6개까지).</p>
+  <p class="note" style="margin-top:0"><b>급등주 백테스트</b> — 지금 쓰는 최종 규칙 그대로, 지난 1년 동안 샀다면 어땠는지 계산해요. 최종본과 비교용 몇 가지를 한 번에 보여줘요.<br>
+  · 규칙(고정): 평일 6~23시 · 주말 쉼 · 그 시각 거래대금 상위 60위 안 · 지정가 종가 -2% 3시간 유지 · 같은 코인 24시간 쉼<br>
+  · 코인 후보: 그날그날 거래대금 상위권에 든 적 있는 코인 전부 (지금 순위로 고르지 않음)</p>
   <details><summary>백테스트 조건</summary>
     <div class="grid">
       <div><label>기간(일)</label><input type="number" data-f="days"></div>
-      <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
-      <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
       <div><label>한 번 매수 금액(원)</label><input type="number" data-f="invest"></div>
       <div><label>총 투자금(원)</label><input type="number" data-f="capital"></div>
-      <div><label>지정가 여유(%)</label><input type="number" step="0.1" data-f="limitBuffer"></div>
-      <div><label>지정가 유지 시간</label><input type="number" data-f="limitWait"></div>
-      <div><label>같은 코인 다시 사기까지(시간)</label><input type="number" data-f="cooldown"></div>
-      <div><label>매매 시작 시각</label><input type="number" data-f="hourFrom"></div>
-      <div><label>매매 끝 시각</label><input type="number" data-f="hourTo"></div>
     </div>
-    <label class="chk"><input type="checkbox" data-f="weekendOff"> 토·일요일 매수 안 함</label>
     <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
   </details>
   <button class="btn" data-go>급등주 백테스트 시작</button>

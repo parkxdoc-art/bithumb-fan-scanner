@@ -115,7 +115,7 @@ def _upbit_page():
     h = h.replace("· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 🔒 <b>+7%까지 오르면</b> 그 뒤엔 <b>+3% 아래로 오면 정리</b> (수익 지키기) · +15%면 익절<br>· 1년 백테스트(12/21, 그때 거래대금 상위 60위 기준 · 150만×2 · 12~15시도): 95번, 승률 48%, +256만 원, 가장 크게 잃은 구간 -40만 원, 4구간 모두 플러스 (모의·소액 실전으로 확인 중)", "· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요 (업비트 1년: 최대 손실 구간 -60만→-45만, 수익은 +118만→+119만)")
     h = h.replace("1년 백테스트(12/21): 95번, 승률 약 48%, +256만 원 (150만 원 × 2칸 · 지정가 -2% · 30억↑ · 12~15시도 · +7% 넘으면 +3% 지키기)", "업비트 1년 백테스트(12/21 X6): 118번, 승률 약 51%, +122만 원 (비트 상승 흐름일 때만 · +10% 절반 · 나머지 본전 지키며 +15%)")
     h = h.replace("const PUMP_AMT = 1500000, PUMP_BIG = 1500000, PUMP_MAX = 2;", "const PUMP_AMT = 500000, PUMP_BIG = 1000000, PUMP_MAX = 99;").replace("const PUMP_MIDREST = false;", "const PUMP_MIDREST = true;").replace("· 평일 <b>6~23시</b>에 사요 (12/21: 낮 12~15시도 삼 · 주말은 쉼)", "· 평일 <b>6~12시, 15~23시</b>에만 사요").replace("12시간 +3% 확인 · 익절 +15%대로 가요", "12시간 +3% 확인 · +10%에서 절반 · 익절 +15%대로 가요")
-    h = h.replace("지정가(신호봉 종가 -2%)", "지정가(신호봉 종가 -2%, 업비트 규칙)")
+    h = h
     h = h.replace("주문유형 '자동'</b>", "주문유형 '예약-지정가'</b>")  # 박스 탭: 업비트 손절 예약 주문 이름
     # 스윙: 업비트 규칙 (비트 50일선 5~10%, 거래량 상한·본절 없음 = 기본형)
     h = h.replace('localStorage.getItem("swing_mode") || "be"; } catch(e) { return "be"; }',
@@ -313,8 +313,8 @@ def csv_out(kind):
     if kind in ("pumpbt", "superbt"):
         res = (JOBS.get(kind) or {}).get("result") or {}
         p = res.get("params") or {}
-        top = [f"{'초급등' if kind == 'superbt' else '급등주 기준'} 백테스트: 기간 {p.get('days')}일 · {res.get('poolNote') or ''} 중 코인 {res.get('coins')}개{(' (큰 코인 ' + str(res.get('skipped')) + '개는 일봉으로 먼저 제외)') if res.get('skipped') else ''} · {'바닥에서 거래량 폭발 + 양봉 · 슬리피지 ' + str(p.get('slipPct')) + '% · 신호 때 24h 거래대금 ' + str(int((p.get('minVal24') or 0) / 1e4)) + '만원↑' if kind == 'superbt' else '거래대금 2배↑+RSI 60↑+경고 없음'} · 지정가 종가+{p.get('limitBuffer')}% {p.get('limitWait')}시간 유지"
-               f" · 한 번 {int(p.get('invest') or 0):,}원 · 총 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 매매시간 {p.get('hourFrom')}~{p.get('hourTo')}시 · 주말은 쉼(W 시험만 주말 포함) · 재매수 대기 {p.get('cooldown')}시간 · 앞뒤 기준일 {res.get('mid')}"]
+        top = [f"{'초급등' if kind == 'superbt' else '급등주 기준'} 백테스트: 기간 {p.get('days')}일 · {res.get('poolNote') or ''} 중 코인 {res.get('coins')}개{(' (큰 코인 ' + str(res.get('skipped')) + '개는 일봉으로 먼저 제외)') if res.get('skipped') else ''} · {'바닥에서 거래량 폭발 + 양봉 · 슬리피지 ' + str(p.get('slipPct')) + '% · 신호 때 24h 거래대금 ' + str(int((p.get('minVal24') or 0) / 1e4)) + '만원↑' if kind == 'superbt' else '거래대금 2배↑+RSI 60↑+경고 없음'} · 지정가·시간 등은 각 방법 이름의 규칙대로 (지정가 {p.get('limitWait')}시간 유지)"
+               f" · 한 번 {int(p.get('invest') or 0):,}원 · 총 {int(p.get('capital') or 0):,}원 · 수수료 {p.get('feePct')}% · 평일 {p.get('hourFrom')}~{p.get('hourTo')}시 · 주말은 쉼(W 시험만 주말 포함) · 같은 코인 {p.get('cooldown')}시간 쉼 · 앞뒤 기준일 {res.get('mid')}"]
         rows = [[v["name"], v["trades"], round(v["winRate"], 1), round(v["totalWon"]), round(v["maxDDWon"]), _r(v["pfWon"]),
                  round(v["firstWon"]), round(v["secondWon"]), v["misses"], " / ".join(f"{k} {n}" for k, n in v["exits"].items()),
                  round(v.get("noTop5", 0)), round(v.get("stressWon", 0))] + list(v.get("quarters", []))
