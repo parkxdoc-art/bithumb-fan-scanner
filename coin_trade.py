@@ -313,7 +313,7 @@ def run(st, now, pres, msgs):
     st["auto"] = keep
 
 
-# ───────────── 10분마다 손절·익절선 확인 (12/22) ─────────────
+# ───────────── 들고 있으면 1분마다 손절·지키는 선 확인 (12/22) ─────────────
 def _prices(markets):
     u = "https://api.upbit.com/v1/ticker" if UP else "https://api.bithumb.com/v1/ticker"
     r = requests.get(u, params=dict(markets=",".join(markets)), timeout=10).json()
@@ -342,7 +342,7 @@ def _sell_rest(it):
 
 
 def guard(st, msgs, price_fn=None):
-    """정각 사이 10분마다: 들고 있는 코인 지금 가격이 손절선(-5%)·지키는 선 아래면 바로 정리.
+    """정각 사이 (들고 있으면 1분마다): 들고 있는 코인 지금 가격이 손절선(-5%)·지키는 선 아래면 바로 정리.
     매수·익절 주문·그 밖의 정리(힘없음·비트 급락·지표·3일)는 그대로 매시간 1시간봉으로 판단.
     시세는 공개 시세라 Fixie를 안 씀 (팔 때만 씀)"""
     hold = [it for it in st.get("auto", []) if it.get("state") == "hold"]
@@ -367,9 +367,9 @@ def guard(st, msgs, price_fn=None):
             continue
         try:
             q = _sell_rest(it) if LIVE else it.get("qty")
-            msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 10분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
+            msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 1분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
                         + (f" · {_num(q)}개 시장가" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
         except Exception as ex:
-            msgs.append(f"{TAG} · {it['name']}\n⚠️ 10분 확인 정리 매도 실패: {ex} (다음 확인 때 다시)")
+            msgs.append(f"{TAG} · {it['name']}\n⚠️ 1분 확인 정리 매도 실패: {ex} (다음 확인 때 다시)")
             keep.append(it)
     st["auto"] = keep
