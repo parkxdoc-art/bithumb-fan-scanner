@@ -64,17 +64,17 @@ UB = dict(G, btcMin=5)          # 지금 업비트 스윙 최종 (비트 50일�
 UPBIT_VARIANTS = [
     ("업비트 지금 최종 (비트 50일선 위 5~10%)", "D", "3", UB),
     ("빗썸 최종 승률형 그대로", "D", "3", FINAL_BE),
-    # 12/21 편향 뺀 뒤 다시 찾기: 급등주 X6에서 효과 컸던 '비트코인 20일선 위' · 큰 코인 · 정리 방법
-    ("S1 빗썸 승률형 + 비트 20일선 위", "D", "3", dict(FINAL_BE, btc20=True)),
-    ("S2 빗썸 승률형 + 100억↑", "D", "3", dict(FINAL_BE, valMin=1e10)),
-    ("S3 빗썸 승률형 + 비트 20일선 위 + 100억↑", "D", "3", dict(FINAL_BE, btc20=True, valMin=1e10)),
-    ("S4 빗썸 승률형 + 비트 20일선 아래로 가면 정리", "D", "3", dict(FINAL_BE, btcExit20=True)),
-    ("S5 S1 + 비트 20일선 아래로 가면 정리", "D", "3", dict(FINAL_BE, btc20=True, btcExit20=True)),
-    ("S6 빗썸 승률형 · 20일선 아래 마감하면 정리", "D", "2", FINAL_BE),
-    ("S7 빗썸 승률형 + 다음 날 더 올라 마감해야 삼", "D", "3", dict(FINAL_BE, confirm=True)),
-    ("S8 빗썸 승률형 + 일봉 RSI 55↑", "D", "3", dict(FINAL_BE, rsiMin=55)),
-    ("S9 S1 + 다음 날 확인", "D", "3", dict(FINAL_BE, btc20=True, confirm=True)),
-    ("S10 S1 + 50억↑", "D", "3", dict(FINAL_BE, btc20=True, valMin=5e9)),
+    # 12/21 2차: S9(빗썸 승률형 + 비트 20일선 위 + 다음 날 더 올라 마감해야 삼)이 제일 나음 → 주변 값 · 조합
+    ("S9 빗썸 승률형 + 비트 20일선 위 + 다음 날 확인", "D", "3", dict(FINAL_BE, btc20=True, confirm=True)),
+    ("S9a S9 + 비트 20일선 아래로 가면 정리", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, btcExit20=True)),
+    ("S9b S9 + 50억↑", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, valMin=5e9)),
+    ("S9c S9 · 본절 +5%", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, be=5)),
+    ("S9d S9 · 본절 +12%", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, be=12)),
+    ("S9e S9 · 최고가 -12% 정리", "D", "T", dict(FINAL_BE, btc20=True, confirm=True, trail=12)),
+    ("S9f S9 · 최고가 -20% 정리", "D", "T", dict(FINAL_BE, btc20=True, confirm=True, trail=20)),
+    ("S9g S9 + 거래량 상한 없음", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, vrMax=None)),
+    ("S9h S9 + 비트 50일선 위 5~10%", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, btcMin=5)),
+    ("S9i S9 + 7일 -3~10%로 넓힘", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, chg7Min=-3)),
 ]
 if dt.scanner.UPBIT:
     VARIANTS = UPBIT_VARIANTS
