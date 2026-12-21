@@ -101,7 +101,7 @@ def run(bars, key, v, btc_up):
             lo_p, hi_p = v["pre"]
             gap = (cl[i] / s[i] - 1) * 100
             cross = (lo_p <= gap <= hi_p and max(cl[i - 10:i + 1]) < s[i]
-                     and (not v.get("flat") or s[i] >= s[i - 20] * (1 - v["flat"] / 100))
+                     and (not v.get("flat") or (s[i - 20] is not None and s[i] >= s[i - 20] * (1 - v["flat"] / 100)))
                      and (not v.get("a50") or (s50[i] and cl[i] > s50[i]))
                      and (not v.get("hl") or min(lo[i - 10:i + 1]) > min(lo[i - 30:i - 10])))
         else:
