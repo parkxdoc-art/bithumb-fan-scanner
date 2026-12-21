@@ -1,0 +1,115 @@
+"""12/22 시험: 빗썸 급등주 최종본을 '들고 있으면 1분마다 현재가로 손절·지키는 선 확인'으로 다시 계산
+1시간봉 백테스트 매매(⭐ 최종본)를 그대로 가져와서, 각 매매를 1분봉으로 따라가며 파는 시점·가격만 다시 계산.
+- 익절 +15%: 거래소 지정가 (1분봉 고가가 닿으면 그 가격)
+- 손절 -5% / +7% 찍은 뒤 +3% 지키기: 1분봉 종가(그때 현재가)가 선 아래면 그 값에 팖 + 매시 3분에 지난 1시간봉 저가도 확인
+- 그 밖의 정리(힘없음·비트 급락·지표 전·3일): 원래 백테스트와 같은 시각·가격"""
+import os
+import sys
+import time
+from datetime import datetime, timedelta
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import requests  # noqa: E402
+import app  # noqa: E402
+import scanner  # noqa: E402
+import pump  # noqa: E402
+
+pump.BT_VARIANTS = pump.BT_VARIANTS[:1]
+fn, mk, _ = app.KINDS["pumpbt"]
+t0 = time.time()
+res = fn(mk({}), progress=lambda d, t, m: None)
+p = res["params"]
+fee, slip = p["feePct"] / 100, p["slipPct"] / 100
+trades = res["trades"]
+print(f"매매 {len(trades)}개 · 백테스트 {(time.time() - t0) / 60:.1f}분", flush=True)
+
+
+def minutes(m, a, b):
+    """a~b (KST, 봉 시작 시각) 1분봉, 오래된 것부터"""
+    out, to = {}, (b + timedelta(minutes=1)).strftime("%Y-%m-%d %H:%M:%S")
+    for _ in range(40):
+        raw = scanner._get("/candles/minutes/1", {"market": m, "count": 200, "to": to}) or []
+        for x in raw:
+            ts = datetime.fromisoformat(x["candle_date_time_kst"][:19])
+            out[ts] = dict(o=float(x["opening_price"]), h=float(x["high_price"]), l=float(x["low_price"]), c=float(x["trade_price"]))
+        if len(raw) < 200:
+            break
+        old = min(datetime.fromisoformat(x["candle_date_time_kst"][:19]) for x in raw)
+        if old <= a:
+            break
+        to = old.strftime("%Y-%m-%d %H:%M:%S")
+    return [(k, out[k]) for k in sorted(out) if a <= k <= b]
+
+
+rows, miss = [], 0
+for n, t in enumerate(trades):
+    e = float(t["entry"])
+    k = datetime.fromisoformat(str(t["entryTime"])[:19])
+    j = datetime.fromisoformat(str(t["exitTime"])[:19])
+    why0 = t["why"]
+    try:
+        ms = minutes(t["market"], k, j + timedelta(hours=1, minutes=5))
+    except Exception:
+        ms = []
+    if len(ms) < 30:
+        miss += 1
+        rows.append((t, t["won"], why0, "1분봉 없음"))
+        continue
+    st = next((i for i, (_, b) in enumerate(ms) if b["l"] <= e * 1.000001), 0)
+    peak, ex, why = e, None, None
+    hlow, hhigh_peak = None, None
+    for i in range(st, len(ms)):
+        ts, b = ms[i]
+        if ts >= j + timedelta(hours=1) and why0 not in ("손절", "+3% 지키기", "익절"):
+            ex, why = float(t["exit"]), why0          # 그 밖의 정리는 원래 그대로
+            break
+        line = e * 1.03 if peak >= e * 1.07 else e * 0.95
+        # 매시 3분: 지난 1시간봉 저가가 선 아래였으면 정리 (alerts.py 매시간 판단)
+        if ts.minute == 3 and ts - timedelta(minutes=3) > k:
+            h0 = ts.replace(minute=0) - timedelta(hours=1)
+            lows = [bb["l"] for tt, bb in ms[st:i] if h0 <= tt < h0 + timedelta(hours=1)]
+            if lows and min(lows) <= line:
+                ex, why = b["c"] * (1 - slip), "매시 확인 정리"
+                break
+        if b["h"] >= e * 1.15:
+            ex, why = e * 1.15, "익절"
+            break
+        if b["c"] <= line and i > st:
+            ex, why = b["c"] * (1 - slip), ("+3% 지키기" if line > e else "손절") + " (1분)"
+            break
+        peak = max(peak, b["h"])
+    if ex is None:
+        ex, why = float(t["exit"]), why0
+    pct = (ex * (1 - fee) / (e * (1 + fee)) - 1) * 100
+    rows.append((t, t.get("amount", p["invest"]) * pct / 100, why, ""))
+    if n % 10 == 0:
+        print(f"{n}/{len(trades)}", flush=True)
+
+
+def dd(ws):
+    eq = mx = low = 0.0
+    for w in ws:
+        eq += w
+        mx = max(mx, eq)
+        low = min(low, eq - mx)
+    return low
+
+
+order = sorted(range(len(rows)), key=lambda i: str(rows[i][0]["exitTime"]))
+A = [trades[i]["won"] for i in order]
+B = [rows[i][1] for i in order]
+pf = lambda ws: sum(w for w in ws if w > 0) / max(1e-9, -sum(w for w in ws if w < 0))
+from collections import Counter  # noqa: E402
+ca = Counter(r[0]["why"] for r in rows)
+cb = Counter(r[2] for r in rows)
+worst_a = sorted(A)[:3]
+worst_b = sorted(B)[:3]
+txt = (f"[빗썸] 🧪 1분 확인 시험 (급등주 최종본 1년 · 매매 {len(rows)}개 · 1분봉 없음 {miss})\n\n"
+       f"1시간봉(백테스트): {sum(A):+,.0f}원 · 승률 {sum(w > 0 for w in A) / len(A) * 100:.0f}% · 최대 손실 구간 {dd(A):,.0f} · 번돈/잃은돈 {pf(A):.2f}\n"
+       f"1분 확인(실전): {sum(B):+,.0f}원 · 승률 {sum(w > 0 for w in B) / len(B) * 100:.0f}% · 최대 손실 구간 {dd(B):,.0f} · 번돈/잃은돈 {pf(B):.2f}\n\n"
+       f"가장 크게 잃은 3번: 1시간 {[round(x) for x in worst_a]} → 1분 {[round(x) for x in worst_b]}\n\n"
+       f"청산 (1시간): {dict(ca)}\n청산 (1분): {dict(cb)}")
+print("===== 결과 =====\n" + txt)
+tok, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+if tok and chat:
+    requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data=dict(chat_id=chat, text=txt), timeout=10)
