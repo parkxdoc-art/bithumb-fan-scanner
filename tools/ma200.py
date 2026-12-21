@@ -5,6 +5,7 @@
 결과: bt_out/ma200_{거래소}.csv + 로그 + 텔레그램"""
 import csv
 import io
+import json
 import os
 import sys
 import time
@@ -15,6 +16,7 @@ import requests  # noqa: E402
 import daytrade as dt  # noqa: E402
 
 EX = os.environ.get("EXCHANGE", "bithumb")
+SET = json.loads(os.environ.get("BT_BODY") or "{}").get("set", "cross")   # cross: 돌파하면 삼 · pre: 돌파 직전(200선 바로 아래)에 삼
 UP = EX == "upbit"
 DAYS = 365
 MINVAL = 1e10 if UP else 3e9          # 신호 때 하루 거래대금 (업비트 100억 · 빗썸 30억)
@@ -82,6 +84,8 @@ def run(bars, key, v, btc_up):
     """bars: 봉 목록, key(i): 그 봉의 날짜(순위 확인용), v: 설정 → 매매 목록"""
     cl = [b["c"] for b in bars]
     s = sma(cl, 200)
+    s50 = sma(cl, 50)
+    lo = [b["l"] for b in bars]
     vv = [b["v"] for b in bars]
     va = sma(vv, 20)
     trades, i, n = [], 201, len(bars)
@@ -91,9 +95,19 @@ def run(bars, key, v, btc_up):
         if day < start_day or s[i] is None or s[i - 1] is None:
             i += 1
             continue
-        cross = cl[i] > s[i] and cl[i - 1] <= s[i - 1]
-        if v.get("above"):
-            cross = cross and cl[i] >= s[i] * (1 + v["above"] / 100)
+        if v.get("pre"):
+            # 돌파 전: 200선 바로 아래(pre 범위) · 최근 10봉 동안 200선 위로 안 감 · 200선이 안 내려감(평평/오름)
+            #          · 50선 위 · 저점이 높아지는 중
+            lo_p, hi_p = v["pre"]
+            gap = (cl[i] / s[i] - 1) * 100
+            cross = (lo_p <= gap <= hi_p and max(cl[i - 10:i + 1]) < s[i]
+                     and (not v.get("flat") or s[i] >= s[i - 20] * (1 - v["flat"] / 100))
+                     and (not v.get("a50") or (s50[i] and cl[i] > s50[i]))
+                     and (not v.get("hl") or min(lo[i - 10:i + 1]) > min(lo[i - 30:i - 10])))
+        else:
+            cross = cl[i] > s[i] and cl[i - 1] <= s[i - 1]
+            if v.get("above"):
+                cross = cross and cl[i] >= s[i] * (1 + v["above"] / 100)
         if not cross:
             i += 1
             continue
@@ -154,6 +168,21 @@ VARS = [
     ("4h6 4h5 + 거래량 2배↑ + 비트 4시간 200선 위", "4h", dict(stop=5, tp=10, hold=30, vol=2, btc=True)),
 ]
 
+if SET == "pre":
+    VARS = [
+        ("전1 일봉 200일선 -5~-1% 아래 · 50일선 위 · 저점 높아짐 · 손절 -8% · 익절 +15% · 최대 30일", "1d", dict(pre=(-5, -1), a50=1, hl=1, stop=8, tp=15, hold=30)),
+        ("전2 전1 + 200일선 평평/오름(20일 전보다 -2% 안쪽)", "1d", dict(pre=(-5, -1), a50=1, hl=1, flat=2, stop=8, tp=15, hold=30)),
+        ("전3 전2 + 비트코인 200일선 위", "1d", dict(pre=(-5, -1), a50=1, hl=1, flat=2, stop=8, tp=15, hold=30, btc=True)),
+        ("전4 전2 + 익절 +25% · 200일선 -3% 아래로 지면 팔기", "1d", dict(pre=(-5, -1), a50=1, hl=1, flat=2, stop=8, tp=25, exitBelow=3, hold=40)),
+        ("전5 전2 + -3~-0.5% (더 가까이)", "1d", dict(pre=(-3, -0.5), a50=1, hl=1, flat=2, stop=8, tp=15, hold=30)),
+        ("전6 전2 + 거래량 2배↑(모이기 시작)", "1d", dict(pre=(-5, -1), a50=1, hl=1, flat=2, stop=8, tp=15, hold=30, vol=2)),
+        ("4전1 4시간 200선 -4~-1% 아래 · 50선 위 · 저점 높아짐 · 손절 -6% · 익절 +12% · 최대 5일", "4h", dict(pre=(-4, -1), a50=1, hl=1, stop=6, tp=12, hold=30)),
+        ("4전2 4전1 + 200선 평평/오름", "4h", dict(pre=(-4, -1), a50=1, hl=1, flat=2, stop=6, tp=12, hold=30)),
+        ("4전3 4전2 + 비트 4시간 200선 위", "4h", dict(pre=(-4, -1), a50=1, hl=1, flat=2, stop=6, tp=12, hold=30, btc=True)),
+        ("4전4 4전2 + 익절 +20% · 최대 10일", "4h", dict(pre=(-4, -1), a50=1, hl=1, flat=2, stop=6, tp=20, hold=60)),
+        ("4전5 4전2 + -2~-0.5% (더 가까이)", "4h", dict(pre=(-2, -0.5), a50=1, hl=1, flat=2, stop=6, tp=12, hold=30)),
+        ("4전6 4전2 + 거래량 2배↑", "4h", dict(pre=(-4, -1), a50=1, hl=1, flat=2, stop=6, tp=12, hold=30, vol=2)),
+    ]
 res = {k[0]: [] for k in VARS}
 # 일봉
 for m in pool:
@@ -214,7 +243,7 @@ def stats(ts):
 
 buf = io.StringIO()
 w = csv.writer(buf)
-w.writerow([f"200이평 돌파 시험 · {'업비트' if UP else '빗썸'} · {start_day}~{end_day} · 후보 {len(pool)}개(그날 거래대금 80위 안에 든 적 있는 코인) · "
+w.writerow([("200이평 돌파 전(바로 아래) 시험 · " if SET == "pre" else "200이평 돌파 시험 · ") + f"{'업비트' if UP else '빗썸'} · {start_day}~{end_day} · 후보 {len(pool)}개(그날 거래대금 80위 안에 든 적 있는 코인) · "
             f"신호 = 그 전날 거래대금 상위 {TOPN}위 안 + 하루 거래대금 {MINVAL / 1e8:.0f}억↑ · 다음 봉 시가에 100만 원 · 비용 왕복 {COST}% · 동시 보유 제한 없음"])
 w.writerow(["방법", "매매", "승률%", "총 손익(원)", "가장 크게 잃은 구간(원)", "번돈/잃은돈", "앞쪽 절반(원)", "뒤쪽 절반(원)",
             "큰 수익 5번 빼면(원)", "체결 0.5% 더 나쁘면(원)", "평균 보유(봉)", "1분기(원)", "2분기(원)", "3분기(원)", "4분기(원)"])
@@ -231,7 +260,7 @@ for name, _, _ in VARS:
         w.writerow([name[:4], t["coin"], t["buy"], t["sell"], t["why"], round(t["pct"], 2), round(t["won"]), t["hold"]])
 txt = buf.getvalue()
 os.makedirs("bt_out", exist_ok=True)
-fn = f"ma200_{EX}.csv"
+fn = f"ma200_{SET}_{EX}.csv"
 open(os.path.join("bt_out", fn), "w", encoding="utf-8-sig").write(txt)
 print(f"===== 걸린 시간 {(time.time() - t0) / 60:.1f}분 =====")
 print("===== CSV 시작 =====")
