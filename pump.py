@@ -278,7 +278,9 @@ LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 # 지정가 = 신호봉 종가 × (1 + LIVE_BUF%). 업비트 백테(2차)에서 '종가 -2% + 볼린저폭 12 미만'만 엄격 기준 통과
 # 12/21 빗썸도 -2%: 편향 뺀 백테(그때 상위 60위 · 코인 260개)에서 '지정가 -2% + 30억↑'(FG)만 숫자를 흔들어도 튼튼
 LIVE_BUF = -2.0
-LIVE_MINVAL24 = None if dt.scanner.UPBIT else 3e9   # 빗썸: 신호 때 24h 거래대금 30억↑
+LIVE_MINVAL24 = 5e9 if dt.scanner.UPBIT else 3e9   # 신호 때 24h 거래대금: 빗썸 30억↑ · 업비트 50억↑ (12/21)
+# 12/21 업비트 X6: 비트코인 1시간 EMA 위 + 비트코인 20일선 위 + 3시간 6%↑ 이미 오른 건 안 삼 (편향 뺀 백테 118번 · +122만 · 2.23)
+UPBIT_X6 = bool(dt.scanner.UPBIT)
 UPBIT_BBW_MAX = 12
 # 업비트 3차: RSI 70↑ 강한 신호는 금액 2배일 때만 엄격 기준 통과 + 효율(번 돈 ÷ 최대 손실)도 가장 좋음
 LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None
@@ -315,9 +317,10 @@ def live(body=None, progress=lambda d, t, m: None):
     p = live_params(body)
     pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
     progress(0, len(pool), "비트코인 1시간봉 불러오는 중")
-    btc = dt.fetch("KRW-BTC", 60, 260)
+    btc = dt.fetch("KRW-BTC", 60, 1400)
     bcl = [x["c"] for x in btc]
     be = ema(bcl, 20)
+    b480 = ema(bcl, 480)
     bends = [x["ts"] + timedelta(hours=1) for x in btc]
 
     def btc_at(t):
@@ -325,6 +328,10 @@ def live(body=None, progress=lambda d, t, m: None):
         if k < 24 or not be[k]:
             return None
         return ((bcl[k] / be[k] - 1) * 100, (bcl[k] / bcl[k - 24] - 1) * 100)
+
+    def btc20(t):          # 비트코인 20일선(1시간봉 EMA 480) 대비 %
+        k = bisect_right(bends, t) - 1
+        return (bcl[k] / b480[k] - 1) * 100 if k >= 480 and b480[k] else None
 
     def one(m):
         cs = dt.fetch(m, 60, 560)
@@ -356,6 +363,17 @@ def live(body=None, progress=lambda d, t, m: None):
             # 빗썸 12/16 백테: 최근 6시간 거래량이 하루 평균의 0.8배 미만이면 안 삼 → 승률 38.8→43.6%, 수익↑, 최대 손실 구간↓
             if not dt.scanner.UPBIT and f.get("거래량추세(6h/하루평균)") is not None and f["거래량추세(6h/하루평균)"] < 0.8:
                 warn.append(f"최근 6시간 거래량 줄어드는 중 ({f['거래량추세(6h/하루평균)']:.1f}배, 0.8배 필요)")
+            if UPBIT_X6:
+                tk = cs[k]["ts"] + timedelta(hours=1)
+                bg = f.get("비트코인1시간EMA거리%")
+                if bg is None or bg <= 0:
+                    warn.append("비트코인이 1시간 EMA 아래 (업비트는 비트 단기 흐름 좋을 때만)")
+                b2 = btc20(tk)
+                if b2 is None or b2 < 0:
+                    warn.append("비트코인이 20일선 아래 (하락장 · 업비트는 쉼)")
+                h3 = (cl[k] / cl[k - 3] - 1) * 100 if cl[k - 3] else 0
+                if h3 >= 6:
+                    warn.append(f"3시간 안에 {h3:.1f}% 이미 오름 (6%↑는 안 삼)")
             if LIVE_MINVAL24:
                 v24k = sum(cs[q]["c"] * vo[q] for q in range(k - 23, k + 1))
                 if v24k < LIVE_MINVAL24:
@@ -402,7 +420,8 @@ def live(body=None, progress=lambda d, t, m: None):
     b = btc_at(btc[-1]["ts"] + timedelta(hours=1)) if btc else None
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool),
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
-                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF, lock=LIVE_LOCK)
+                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF, lock=LIVE_LOCK,
+                btc20=btc20(btc[-1]["ts"] + timedelta(hours=1)) if btc else None)
 
 
 # ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
@@ -441,19 +460,12 @@ _MC = {"kinds": ("CPI", "고용", "FOMC"), "pre": 24, "post": 6, "close": True}
 _UF = dict(_UC, fmax={"볼린저폭%": 12}, buf=-2)     # 업비트 최종 (지정가 -2% + 볼린저폭 12 미만)
 _UFIN = dict(_UF, bigRsi=70, macro=_MC, ladder=_LAD, ladFloor=0)
 _UFX = lambda **k: dict(_UFIN, fmax=dict(_UFIN["fmax"], **k))      # 볼린저폭 12 미만은 그대로 두고 조건 추가
-UPBIT_VARIANTS = [("⭐ 업비트 최종 (평일만 · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · 지표 C · +10% 절반 → 나머지 본전 지키며 +15%)", *_U, _UFIN),
-                  # 12/21 7차: X1(3시간 6%↑ 안 삼) · X3(50억↑)이 기준 통과 → 둘 합치기 + 주변 값
-                  ("X1 R6 + 3시간 6%↑ 안 삼", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), fmin={"비트코인20일선거리%": 0})),
-                  ("X3 R6 + 50억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=5e9, fmin={"비트코인20일선거리%": 0})),
-                  ("X3-70 R6 + 70억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=7e9, fmin={"비트코인20일선거리%": 0})),
-                  ("X3-100 R6 + 100억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, minVal=1e10, fmin={"비트코인20일선거리%": 0})),
-                  ("X6 R6 + 3시간 6%↑ 안 삼 + 50억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), minVal=5e9, fmin={"비트코인20일선거리%": 0})),
-                  ("X6-70 같은데 70억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), minVal=7e9, fmin={"비트코인20일선거리%": 0})),
-                  ("X6-h5 같은데 3시간 5%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 5}), minVal=5e9, fmin={"비트코인20일선거리%": 0})),
-                  ("X6-h8 같은데 3시간 8%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 8}), minVal=5e9, fmin={"비트코인20일선거리%": 0})),
-                  ("X6-p1 같은데 비트 20일선 +1%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), minVal=5e9, fmin={"비트코인20일선거리%": 1})),
-                  ("X6-m1 같은데 비트 20일선 -1%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFX(**{"3시간 등락%": 6}), minVal=5e9, fmin={"비트코인20일선거리%": -1})),
-                  ("X6-nb X6에서 볼린저폭 12 미만 빼기", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UFIN, fmax={"3시간 등락%": 6}, minVal=5e9, fmin={"비트코인20일선거리%": 0}))]
+_UX6 = dict(_UFIN, fmax=dict(_UFIN["fmax"], **{"3시간 등락%": 6}), minVal=5e9, fmin={"비트코인20일선거리%": 0})
+UPBIT_VARIANTS = [("⭐ 업비트 최종 12/21 X6 (비트 1시간 EMA 위 · 비트 20일선 위 · 3시간 6%↑ 안 삼 · 50억↑ · 지정가 -2% · 볼린저폭 12 미만 · RSI 70↑ 100만 · +10% 절반 → 나머지 본전 지키며 +15%)", "core_btc", 5, 15, 0, 72, 12, 3, True, _UX6),
+                  ("이전 최종 12/19 (지정가 -2% · 볼린저폭 12 미만 · 10억↑)", *_U, _UFIN),
+                  ("X6-70 같은데 70억↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, minVal=7e9)),
+                  ("X6-p1 같은데 비트 20일선 +1%↑", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, fmin={"비트코인20일선거리%": 1})),
+                  ("X6-nb 같은데 볼린저폭 조건 없이", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_UX6, fmax={"3시간 등락%": 6}))]
 if dt.scanner.UPBIT:
     BT_VARIANTS = UPBIT_VARIANTS
 
