@@ -111,7 +111,7 @@ def run(bars, key, v, btc_up):
         if not cross:
             i += 1
             continue
-        prevday = (datetime.fromisoformat(day[:10]) - timedelta(days=1)).strftime("%Y-%m-%d") if v["tf"] == "4h" else day
+        prevday = (datetime.fromisoformat(day[:10]) - timedelta(days=1)).strftime("%Y-%m-%d") if v["tf"] != "1d" else day
         dv = v["dval"](prevday)
         if not ok_day(prevday, v["m"], dv or 0):
             i += 1
@@ -183,6 +183,19 @@ if SET == "pre":
         ("4전5 4전2 + -2~-0.5% (더 가까이)", "4h", dict(pre=(-2, -0.5), a50=1, hl=1, flat=2, stop=6, tp=12, hold=30)),
         ("4전6 4전2 + 거래량 2배↑", "4h", dict(pre=(-4, -1), a50=1, hl=1, flat=2, stop=6, tp=12, hold=30, vol=2)),
     ]
+if SET == "h1":
+    VARS = [
+        ("시1 1시간봉 200선 돌파 · 손절 -5% · 익절 +10% · 최대 2일(48봉)", "1h", dict(stop=5, tp=10, hold=48)),
+        ("시2 시1 + 돌파 봉 거래량 2배↑", "1h", dict(stop=5, tp=10, hold=48, vol=2)),
+        ("시3 시1 + 비트코인 1시간 200선 위", "1h", dict(stop=5, tp=10, hold=48, btc=True)),
+        ("시4 시2 + 비트 200선 위", "1h", dict(stop=5, tp=10, hold=48, vol=2, btc=True)),
+        ("시5 시1 + 200선 -2% 아래로 지면 팔기 · 익절 +15% · 최대 4일", "1h", dict(stop=5, tp=15, exitBelow=2, hold=96)),
+        ("시6 손절 -3% · 익절 +6% · 최대 1일", "1h", dict(stop=3, tp=6, hold=24)),
+        ("시전1 1시간 200선 -2~-0.5% 아래(돌파 전) · 50선 위 · 저점 높아짐 · 손절 -4% · 익절 +8%", "1h", dict(pre=(-2, -0.5), a50=1, hl=1, stop=4, tp=8, hold=48)),
+        ("시전2 시전1 + 200선 평평/오름", "1h", dict(pre=(-2, -0.5), a50=1, hl=1, flat=2, stop=4, tp=8, hold=48)),
+        ("시전3 시전2 + 비트 1시간 200선 위", "1h", dict(pre=(-2, -0.5), a50=1, hl=1, flat=2, stop=4, tp=8, hold=48, btc=True)),
+        ("시전4 시전2 + 거래량 2배↑", "1h", dict(pre=(-2, -0.5), a50=1, hl=1, flat=2, stop=4, tp=8, hold=48, vol=2)),
+    ]
 res = {k[0]: [] for k in VARS}
 # 일봉
 for m in pool:
@@ -195,24 +208,25 @@ for m in pool:
             continue
         v = dict(o, tf=tf, m=m, dval=dval.get)
         res[name] += run(ds, lambda b: b["t"][:10], v, lambda b: btcD_up.get(b["t"][:10], False))
-log("일봉 끝 · 4시간봉 받는 중")
-# 4시간봉
-bars4 = (DAYS + 40) * 6
-btc4 = dt.fetch("KRW-BTC", 240, bars4)
+log("일봉 끝 · 짧은 봉 받는 중")
+TF = "1h" if SET == "h1" else "4h"
+UNIT = 60 if TF == "1h" else 240
+bars4 = (DAYS + 40) * (24 if TF == "1h" else 6)
+btc4 = dt.fetch("KRW-BTC", UNIT, bars4)
 b4s = sma([x["c"] for x in btc4], 200)
 btc4_up = {x["t"]: (s is not None and x["c"] > s) for x, s in zip(btc4, b4s)}
 for n, m in enumerate(pool):
     if n % 20 == 0:
         log(f"4시간봉 {n}/{len(pool)}")
     try:
-        cs = dt.fetch(m, 240, bars4)
+        cs = dt.fetch(m, UNIT, bars4)
     except Exception:
         continue
     if len(cs) < 260:
         continue
     dval = {d["t"][:10]: d["v"] * d["c"] for d in D.get(m, [])}
     for name, tf, o in VARS:
-        if tf != "4h":
+        if tf != TF:
             continue
         v = dict(o, tf=tf, m=m, dval=dval.get)
         res[name] += run(cs, lambda b: b["t"][:16], v, lambda b: btc4_up.get(b["t"], False))
