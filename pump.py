@@ -771,6 +771,10 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 if rb and leg == 0 and why == "손절" and rb.get("at"):
                     px = entry * (1 - rb["at"] / 100)
                     k2 = next((jj for jj in range(j, min(j + 1 + rb.get("wait", 24), len(cs))) if cs[jj]["l"] <= px), None)
+                    if k2 is not None and rb.get("btc"):     # 다시 살 때도 비트코인 24시간 -2% 이하면 안 삼
+                        bb = btc_at(cs[k2]["ts"])
+                        if bb is None or bb[1] <= -2:
+                            k2 = None
                     if k2 is not None:
                         k, limit, leg = k2, px, 1
                         continue
