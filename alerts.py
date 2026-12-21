@@ -216,6 +216,9 @@ def ppaper_alerts(st, now):
         nm = f"{t.get('name') or t['market']} ({t.get('symbol') or ''})"
         if t.get("re"):
             nm = "♻️ 재매수 · " + nm
+        if t.get("re") and s == "주문 대기" and st.get("btcBad"):   # 재매수 기다리는 중 비트코인 급락(-2%↓)이면 취소
+            msgs.append(f"🧪 모의 · {nm}\n✋ 비트코인 24시간 -2% 아래라 재매수 취소했어요")
+            continue
         if s in ("주문 대기", "", "오류", "신호봉을 못 찾음"):
             keep.append(t)
             continue
@@ -243,7 +246,7 @@ def ppaper_alerts(st, now):
                     f"산 값 {n(u.get('fill', 0))}원 → 판 값 {n(u.get('exit', 0))}원 · <b>{u.get('pct', 0):+.2f}% ({w(u.get('won', 0))})</b>")
         # 12/21 빗썸 시험 (기록만): -5% 손절된 코인이 6시간 안에 산 값 -10%까지 더 빠지면 모의로 다시 사 봄
         # 백테스트 1년: 95번 +256만 → 99번 +282만 (재매수 4번뿐이라 몇 주 모의로 확인)
-        if not UPBIT and t.get("kind") == "pump" and not t.get("re") and base == "손절" and u.get("fill") and u.get("exitTime"):
+        if not UPBIT and t.get("kind") == "pump" and not t.get("re") and base == "손절" and u.get("fill") and u.get("exitTime") and not st.get("btcBad"):
             fill = float(u["fill"])
             st0 = (datetime.fromisoformat(str(u["exitTime"])[:19]) - timedelta(hours=1)).isoformat()   # 손절한 그 시간봉부터 지켜봄
             keep.append(dict(t, id=t["id"] + "|re", re=True, signalTime=st0, limit=fill * 0.90, wait=7,
