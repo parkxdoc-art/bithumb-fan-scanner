@@ -149,7 +149,9 @@ def pump_alerts(st, now):
     if not bad and st.get("btcBad"):
         msgs.append(f"✅ 비트코인 24시간 {b24:+.1f}% — −2% 위로 회복했어요. 급등주 매수 다시 가능해요.")
     st["btcBad"] = bad
-    if bad or now.isoweekday() >= 6 or not (6 <= now.hour < 12 or 15 <= now.hour < 23):
+    # 12/21 빗썸은 낮 12~15시도 삼 (편향 뺀 백테에서 그 시간 신호가 좋았음) · 업비트는 그대로 12~15시 쉼
+    rest = UPBIT and 12 <= now.hour < 15
+    if bad or now.isoweekday() >= 6 or not (6 <= now.hour < 23) or rest:
         return msgs
     top = [r for r in res.get("rows", []) if r.get("core") and not r.get("warn")]
     top.sort(key=lambda r: -(r.get("volRatio") or 0))

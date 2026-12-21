@@ -443,7 +443,8 @@ _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(
 _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나머지 50% (1차 +15/20/25/30은 최종보다 나빴음)
 _BFIN = dict(_BF, lock=(7, 3))
 _F20 = "20봉고점거리%"
-BT_VARIANTS = [("⭐ 빗썸 최종 12/21 FG (지정가 -2% · 신호 때 24h 30억↑ · 평일만 · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
+BT_VARIANTS = [("⭐ 빗썸 최종 12/21 FG+낮 (지정가 -2% · 신호 때 24h 30억↑ · 평일 6~23시(12~15시도) · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None)),
+               ("FG (12~15시 쉼 · 오늘 낮 최종)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
                ("이전 최종 12/19 (지정가 +0.5% · 10억↑)", "core_btc24", 5, 15, 0, 72, 12, 3, True, _BFIN),
                ("IG FG + 3시간 6%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmax={"3시간 등락%": 6})),
                ("IG20 FG + 3시간 6%↑ 안 삼 · 20억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=2e9, fmax={"3시간 등락%": 6})),
@@ -452,12 +453,7 @@ BT_VARIANTS = [("⭐ 빗썸 최종 12/21 FG (지정가 -2% · 신호 때 24h 30�
                ("FG+E FG + 비트 1시간 EMA 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
                ("FG+E+B20 FG + 비트 1시간 EMA 위 + 20일선 위", "core_btc", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmin=dict(_BF["fmin"], **{"비트코인20일선거리%": 0}))),
                ("FG50 FG + 50억↑", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=5e9)),
-               # 12/21 주말·시간 다시 시험 (예전 시험은 '지금 상위 코인' 편향이 있던 때라 다시)
-               ("W1 FG + 주말도 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("all", None))),
-               ("W2 FG + 주말은 비트 24h 0%↑일 때만", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("all", 0))),
-               ("W3 FG 주말만 (주말 신호 따로 보기)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("only", None))),
-               ("H1 FG + 낮 12~15시도 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None)),
-               ("WH FG + 주말도 · 12~15시도", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, wk=("all", None), skipH=None))]
+               ("W1 FG+낮 + 주말도 삼 (12/21: 주말은 손해 → 안 씀)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wk=("all", None)))]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 빗썸 최종 규칙(손절필요 C) + 업비트 결과에서 보인 실마리 ──
 _UC = {"minVal": 1e9, "skipH": (12, 15), "exit": "C"}

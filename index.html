@@ -165,7 +165,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <section data-p="pumpscan" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>급등주 최종 규칙</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + <b>24h 거래대금 30억↑</b>인 코인을 <b>지정가 종가 -2%</b>(눌릴 때)로 사요. 후보마다 <b>진입가·손절가·익절가와 신호 이유</b>를 보여주고, 애매한 건 다음 타임에 다시 확인해줘요.</p>
-  <p class="note">· 평일 <b>6~12시, 15~23시</b>에만 사요 · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 🔒 <b>+7%까지 오르면</b> 그 뒤엔 <b>+3% 아래로 오면 정리</b> (수익 지키기) · +15%면 익절<br>· 1년 백테스트(12/21, 그때 거래대금 상위 60위 기준 · 150만×2): 78번, 승률 42%, +169만 원, 가장 크게 잃은 구간 -32만 원, 4구간 모두 플러스 (모의로 확인 중)</p>
+  <p class="note">· 평일 <b>6~23시</b>에 사요 (12/21: 낮 12~15시도 삼 · 주말은 쉼) · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 🔒 <b>+7%까지 오르면</b> 그 뒤엔 <b>+3% 아래로 오면 정리</b> (수익 지키기) · +15%면 익절<br>· 1년 백테스트(12/21, 그때 거래대금 상위 60위 기준 · 150만×2 · 12~15시도): 95번, 승률 48%, +256만 원, 가장 크게 잃은 구간 -40만 원, 4구간 모두 플러스 (모의·소액 실전으로 확인 중)</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
@@ -679,7 +679,7 @@ function renderPumpScan(res){
   const late = rest.filter(r => vol2(r) && r.warn.length);
   const mkt = rest.filter(r => !vol2(r));
   const grp = (title, list) => `<p class="note" style="margin:10px 0 4px"><b>${title} (${list.length})</b></p>` + list.map(card).join("");
-  const restNow = (() => { const hr = new Date().getHours(); return hr >= 12 && hr < 15; })();
+  const restNow = (() => { const hr = new Date().getHours(); return PUMP_MIDREST && hr >= 12 && hr < 15; })();
   const ambs = all.filter(r => pAmb(r) && !heldAny(r.market) && !(pumpCool(r.market) > 0)).sort((a, b) => (b.rsi || 0) + (b.volRatio || 0) * 5 - (a.rsi || 0) - (a.volRatio || 0) * 5).slice(0, 5);
   const topIds = top.map(r => r.market);
   const newAmb = ambs.map(r => ({market: r.market, name: r.name, key: "", reason: `애매: RSI ${(r.rsi || 0).toFixed(0)}, 거래대금 ${(r.volRatio || 0).toFixed(1)}배`}))
@@ -836,11 +836,11 @@ const UNLOCK_MIN = 30;
 function isUnlocked(kind){ try { return Number(localStorage.getItem("unlock_" + kind) || 0) > Date.now(); } catch(e) { return false; } }
 function setUnlock(kind, on){ try { localStorage.setItem("unlock_" + kind, on ? String(Date.now() + UNLOCK_MIN * 60000) : "0"); } catch(e) {} }
 function unlockLeft(kind){ try { return Math.max(0, Math.ceil((Number(localStorage.getItem("unlock_" + kind) || 0) - Date.now()) / 60000)); } catch(e) { return 0; } }
-// 단타: 평일 6~19시 / 급등주: 평일 6~12시, 15~23시
+// 단타: 평일 6~19시 / 급등주: 평일 6~23시 (업비트는 12~15시 쉼 · PUMP_MIDREST)
 function dayOpen(){ const d = new Date(), hr = d.getHours(), wd = d.getDay(); return wd >= 1 && wd <= 5 && hr >= 6 && hr < 19; }
 function pumpClosedWhy(){ const d = new Date(), hr = d.getHours(), wd = d.getDay();
   if (wd === 0 || wd === 6) return "<b>주말</b>은 쉬어요.";
-  if (hr >= 12 && hr < 15) return "낮 <b>12~15시</b>는 쉬는 시간이에요 (1년 백테스트에서 승률 30%로 가장 약했어요).";
+  if (PUMP_MIDREST && hr >= 12 && hr < 15) return "낮 <b>12~15시</b>는 쉬는 시간이에요 (1년 백테스트에서 승률 30%로 가장 약했어요).";
   if (hr >= 23 || hr < 6) return "밤 <b>11시 ~ 아침 6시</b>는 쉬는 시간이에요.";
   return ""; }
 function dayGate(){
@@ -955,7 +955,7 @@ function pumpWhy(r, res){
              `아직 많이 안 오름 — 24시간 ${pct(r.chg24, 1)}, 7일 ${pct(r.chg7d, 1)}, 일봉 EMA20보다 ${pct(r.dGap, 1)} (경고 없음)`];
   if (r.trend != null && r.trend >= 1) l.push(`1시간 EMA20이 EMA50보다 ${r.trend.toFixed(1)}% 위 — 정배열 상승 흐름`);
   if (res.btc24 != null) l.push(`비트코인 24시간 ${pct(res.btc24, 1)} — ${res.btc24 > -2 ? "시장이 크게 빠지지 않음" : "시장 약세"}`);
-  l.push("1년 백테스트(12/21): 78번, 승률 약 42%, +169만 원 (150만 원 × 2칸 · 지정가 -2% · 30억↑ · +7% 넘으면 +3% 지키기)");
+  l.push("1년 백테스트(12/21): 95번, 승률 약 48%, +256만 원 (150만 원 × 2칸 · 지정가 -2% · 30억↑ · 12~15시도 · +7% 넘으면 +3% 지키기)");
   return l;
 }
 // 단타: 신호봉 고가 돌파 여부로 상태 판단
@@ -986,7 +986,8 @@ const SACCS = [
   {key: "swB", name: "⭐ 스윙 승률형", desc: "한 번 50만 · 기본형 + 산 뒤 +8% 가면 손절선을 산 가격으로 · 복리", base: 500000, big: 500000, be: 8}];
 const ALLACC = ACCS.concat(SACCS);
 // 빗썸 급등주: 한 번 150만 원 · 동시에 2개까지 (12/16 백테스트: 50만×6 +139만 / 150만×2 +286만, 최대 손실 구간 -32만). 업비트는 0 = 계좌 기본 금액
-const PUMP_AMT = 1500000, PUMP_BIG = 1500000, PUMP_MAX = 2;   // 업비트: 50만 · RSI 70↑ 강한 신호 100만 (실전 규칙과 같게)
+const PUMP_AMT = 1500000, PUMP_BIG = 1500000, PUMP_MAX = 2;
+const PUMP_MIDREST = false;   // 12/21 빗썸: 낮 12~15시도 삼 (편향 뺀 백테 +169만 → +256만). 업비트는 app.py가 true로 바꿈   // 업비트: 50만 · RSI 70↑ 강한 신호 100만 (실전 규칙과 같게)
 const PC = "paper_cfg2";
 const pKey = acc => "paper_acc_" + acc;
 const pLoad = acc => {
@@ -1042,7 +1043,7 @@ function paperAuto(kind, res){
   if (kind === "pump" && cfg.autoPump) {
     const hr = new Date().getHours(), wd = new Date().getDay();
     const top = (res.rows || []).filter(r => r.core && !r.warn.length).sort((a, b) => (b.volRatio || 0) - (a.volRatio || 0)).slice(0, res.params.maxShow || 5);
-    const why = hr >= 12 && hr < 15 ? "낮 12~15시 쉬는 시간" : (wd === 0 || wd === 6) ? "주말" : (hr >= 23 || hr < 6) ? "밤 11시~아침 6시 쉬는 시간" :
+    const why = PUMP_MIDREST && hr >= 12 && hr < 15 ? "낮 12~15시 쉬는 시간" : (wd === 0 || wd === 6) ? "주말" : (hr >= 23 || hr < 6) ? "밤 11시~아침 6시 쉬는 시간" :
                 (res.btc24 != null && res.btc24 <= -2) ? `비트코인 24시간 ${pct(res.btc24, 1)} (−2% 이하)` : "";
     pNote("pump", res.time, top.length ? (why ? `급등주 후보 ${top.length}개(${top.map(r => r.name).join(", ")}) → 매수 금지(${why})라 안 샀어요` : `급등주 후보 ${top.length}개 → 모의매수에 담았어요`) : "급등주 후보 없음");
     if (why) return;
