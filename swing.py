@@ -57,6 +57,8 @@ VARIANTS = [
     ("최종 승률형 (+8% 가면 본절)", "D", "3", FINAL_BE),
     ("참고: 5차 ⭐ (거래량 상한 없음)", "D", "3", G),
     ("참고: 최종 + 7일 -3~10%로 넓힘", "D", "3", dict(FINAL, chg7Min=-3)),
+    ("참고: 업비트 S9식 (승률형 + 비트 20일선 위 + 다음 날 확인)", "D", "3", dict(FINAL_BE, btc20=True, confirm=True)),
+    ("참고: S9c식 (S9 · 본절 +5%)", "D", "3", dict(FINAL_BE, btc20=True, confirm=True, be=5)),
 ]
 
 # ── 업비트 전용 실험 (EXCHANGE=upbit 일 때만): 업비트 결과에서 보인 실마리 ──
