@@ -20,6 +20,7 @@ import daytrade
 import pump
 import superpump
 import paper
+import real
 import sizing
 import swing
 import scanner
@@ -93,10 +94,14 @@ def index():
     return Response(_upbit_page(), mimetype="text/html")
 
 
+LIVE_LINK = '<p class="sub"><a href="/static/live.html" style="font-weight:700">🤖 실전매매 대시보드 →</a></p>\n'
+
+
 def _upbit_page():
     """같은 화면을 업비트용으로: 이름·색·앱 바로가기만 바꿈"""
     with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
         h = f.read()
+    h = h.replace(LIVE_LINK, "")                         # 실전 대시보드는 빗썸 앱에만
     h = h.replace("com.btckorea.bithumb", "com.dunamu.exchange")
     h = h.replace("https://m.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || \"\").replace(/^KRW-/, \"\"))}-KRW",
                   "https://m.upbit.com/exchange?code=CRIX.UPBIT.KRW-${encodeURIComponent(String(sym || \"\").replace(/^KRW-/, \"\"))}")
@@ -180,6 +185,18 @@ def paper_check():
         return jsonify(paper.check(body.get("trades") or []))
     except Exception as e:
         return jsonify(error=str(e), results=[]), 500
+
+
+@app.post("/api/real")
+def real_dash():
+    """빗썸 실전매매 대시보드 숫자 (조회만 · 비밀번호 필요)"""
+    if scanner.UPBIT:
+        return jsonify(ok=False, why="실전 대시보드는 빗썸 앱에만 있어요.")
+    body = request.get_json(silent=True) or {}
+    try:
+        return jsonify(real.snapshot(body.get("pin")))
+    except Exception as e:
+        return jsonify(ok=False, why="불러오기 실패: " + str(e)[:120])
 
 
 @app.get("/api/defaults/<kind>")

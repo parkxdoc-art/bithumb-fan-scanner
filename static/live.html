@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>빗썸 실전매매</title>
+<meta name="claude:search" content="빗썸 코인 자동매매 실전 계좌를 폰 한 화면에서 보는 어두운 화면의 대시보드예요. 지금 자산과 누적 수익률, 오늘·이번 달 손익, 보유 코인과 걸려 있는 주문, 자산 흐름 그래프, 일별 달력, 끝난 매매 목록을 보여줘요. 수익은 초록, 손실은 빨강이에요. 조회만 하고 주문은 내지 않아요.">
+<meta name="theme-color" content="#0f141c">
+<style>
+:root{color-scheme:dark;--bg:#0f141c;--card:#1a212c;--card2:#212938;--ink:#eef2f6;--mute:#8e99a6;--line:#2a3342;--up:#4cc46b;--dn:#ef5350;--upbg:#1b3324;--upln:#2f6b3f;--dnbg:#3a2124;--dnln:#7a2f2f;--sat:#5aa2ff;--sel:#5aa2ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Noto Sans KR",sans-serif;overflow-x:clip}
+main{max-width:560px;margin:0 auto;padding:16px 12px 48px}
+.top{display:flex;justify-content:space-between;align-items:center;padding:0 4px 12px;gap:8px}
+.top h1{margin:0;font-size:18px;font-weight:800}
+.top a{color:var(--mute);font-size:14px;text-decoration:none}
+.top button{background:var(--card);border:1px solid var(--line);color:var(--ink);font-size:20px;width:44px;height:44px;border-radius:12px}
+.top button:disabled{opacity:.4}
+.note{font-size:13px;color:var(--mute);padding:0 4px 10px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;margin-bottom:14px;overflow:hidden}
+.hero{padding:16px}
+.hero small{color:var(--mute);font-size:14px}
+.hero .big{font-size:30px;font-weight:800;letter-spacing:-.5px;margin:2px 0}
+.hero .sub{font-size:15px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid div{padding:14px 16px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.grid div:nth-child(2n){border-right:0}.grid div:nth-child(n+3){border-bottom:0}
+.grid small{display:block;color:var(--mute);font-size:14px}
+.grid b{display:block;font-size:20px;font-weight:800;margin-top:4px;letter-spacing:-.3px;overflow-wrap:anywhere}
+.grid i{display:block;font-style:normal;color:var(--mute);font-size:13px;margin-top:2px}
+.hd{padding:12px 16px;border-bottom:1px solid var(--line)}
+.hd .t{display:flex;justify-content:space-between;gap:8px;color:var(--mute);font-size:14px;font-weight:700}
+#chart{display:block;width:100%;height:200px}
+.cal{padding:12px}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.nav button{background:var(--card2);border:1px solid var(--line);color:var(--ink);font-size:15px;padding:8px 12px;border-radius:10px;min-height:44px}
+.nav b{font-size:18px}
+.wk,.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.wk span{text-align:center;font-size:13px;color:var(--mute);padding-bottom:4px}.wk span:first-child{color:var(--dn)}.wk span:last-child{color:var(--sat)}
+.days div{min-height:56px;border-radius:10px;padding:5px 4px;font-size:12px;line-height:1.2;background:var(--card2);border:1px solid var(--line);overflow:hidden}
+.days .e{background:none;border:0}
+.days .n{display:block;color:var(--mute);font-size:12px}
+.days .pos{background:var(--upbg);border-color:var(--upln)}.days .neg{background:var(--dnbg);border-color:var(--dnln)}
+.days .today{outline:2px solid var(--sel);outline-offset:-1px}
+.days .v{display:block;font-weight:800;font-size:12.5px;margin-top:4px;letter-spacing:-.4px;overflow-wrap:anywhere}
+.days button{all:unset;display:block;width:100%;height:100%;cursor:pointer}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row b{display:block;font-weight:600;font-size:15px}.row small{color:var(--mute);font-size:13px;display:block}
+.r{text-align:right;white-space:nowrap}
+.pill{font-weight:700;font-size:14px;padding:3px 9px;border-radius:9px;white-space:nowrap;display:inline-block}
+.pill.up{background:var(--upbg)}.pill.dn{background:var(--dnbg)}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.empty{color:var(--mute);font-size:14px;padding:14px 16px}
+details>summary{list-style:none;cursor:pointer;min-height:44px}
+details>summary::after{content:" ▾";color:var(--mute)}details[open]>summary::after{content:" ▴"}
+.msg{color:var(--mute);font-size:12px;margin:8px 4px 0;text-align:center}
+.err{background:var(--dnbg);border:1px solid var(--dnln);border-radius:12px;padding:12px 14px;font-size:14px;margin-bottom:14px}
+form.pin{padding:16px;display:flex;gap:8px}
+form.pin input{flex:1;background:var(--card2);border:1px solid var(--line);color:var(--ink);font-size:18px;padding:10px 12px;border-radius:10px;min-height:48px}
+form.pin button{background:var(--sel);border:0;color:#fff;font-size:16px;font-weight:700;padding:0 16px;border-radius:10px;min-height:48px}
+</style></head><body>
+<main>
+<div class="top"><h1>🤖 빗썸 실전매매</h1><span><a href="/">스캐너로</a> <button id="rf" aria-label="새로고침">↻</button></span></div>
+<div class="note" id="demo" hidden>예시 숫자예요. 빗썸 앱(Render)에서 열면 실제 계좌 숫자가 나와요.</div>
+<div id="err"></div>
+<div class="box" id="pinBox" hidden><div class="hd"><div class="t"><span>대시보드 비밀번호</span></div></div>
+<form class="pin" id="pinForm"><input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Render에 넣은 DASH_PIN"><button>열기</button></form></div>
+<div id="dash" hidden>
+<div class="box hero"><small id="hSmall">자동매매 자산 (시작 20만 원 기준)</small><div class="big" id="hEq">-</div><div class="sub" id="hRet">-</div></div>
+<div class="box grid">
+<div><small>오늘 판 것</small><b id="kToday">-</b></div>
+<div><small>이번 달</small><b id="kMonth">-</b></div>
+<div><small>누적 실현</small><b id="kReal">-</b><i id="kCnt"></i></div>
+<div><small>보유 평가</small><b id="kUnreal">-</b><i id="kHold"></i></div>
+</div>
+<div class="box"><div class="hd"><div class="t"><span>보유 중 (자동매매)</span><span id="posSum"></span></div></div><div id="holds"></div></div>
+<div class="box"><div class="hd"><div class="t"><span>걸려 있는 주문</span><span id="ordSum"></span></div></div><div id="orders"></div></div>
+<div class="box"><div class="hd"><div class="t"><span>자산 흐름 (복리)</span><span id="chHd"></span></div></div><svg id="chart" role="img" aria-label="자산 흐름 그래프"></svg></div>
+<div class="box"><div class="hd"><div class="t"><span>일별 달력</span><span>판 날 기준 손익</span></div></div>
+<div class="cal"><div class="nav"><button id="prev"></button><b id="calT"></b><button id="next"></button></div>
+<div class="wk"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+<div class="days" id="days"></div></div><div id="dayList"></div></div>
+<div class="box"><div class="hd"><div class="t"><span>끝난 매매</span><span id="clSum"></span></div></div><div id="closed"></div></div>
+<details class="box"><summary class="hd"><span class="t" style="display:inline">빗썸 계좌 전체</span></summary><div id="acct"></div></details>
+</div>
+<p class="msg" id="msg"></p>
+<p class="msg">조회만 하는 화면이에요. 여기서는 주문이 나가지 않아요.</p>
+</main>
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const won = v => (v > 0 ? "+" : v < 0 ? "-" : "") + Math.abs(Math.round(v || 0)).toLocaleString("ko-KR") + "원";
+const plain = v => Math.round(v || 0).toLocaleString("ko-KR") + "원";
+const pct = v => v == null ? "-" : (v > 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
+const num = v => { const n = Number(v || 0); return n >= 100 ? n.toLocaleString("ko-KR", {maximumFractionDigits: 0}) : n >= 1 ? n.toLocaleString("ko-KR", {maximumFractionDigits: 2}) : String(+n.toPrecision(4)); };
+const coin = m => String(m || "").replace(/^KRW-/, "");
+const LIVE = /onrender\.com$/.test(location.hostname) || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+const CAP = 3;                 // 하루 새로 불러오기 횟수 (Fixie 무료 한도 아끼려고)
+const kst = (d = new Date()) => new Date(d.getTime() + 9 * 3600e3).toISOString().slice(0, 10);
+let D = null, calM = null, pick = null;
+
+function used() { try { const u = JSON.parse(localStorage.getItem("real_calls") || "{}"); return u.d === kst() ? u.n : 0; } catch (e) { return 0; } }
+function bump() { localStorage.setItem("real_calls", JSON.stringify({d: kst(), n: used() + 1})); }
+
+function demo() {
+  const t = kst(), y = kst(new Date(Date.now() - 864e5));
+  return {ok: true, at: t + " 18:03", start: y, base: 200000, realized: 13420, unrealized: -2150, equity: 211270, ret: 5.64,
+    trades: 2, wins: 1, days: {[y]: 14210, [t]: -790},
+    closed: [
+      {market: "KRW-ABC", qty: 120, buy: 830, sell: 952, pnl: 14210, pct: 14.3, buyAt: "12/20 11:03", sellAt: "12/20 19:03", day: y, how: "익절"},
+      {market: "KRW-XYZ", qty: 45, buy: 2210, sell: 2195, pnl: -790, pct: -0.8, buyAt: t.slice(5).replace("-", "/") + " 09:03", sellAt: t.slice(5).replace("-", "/") + " 15:03", day: t, how: "정리"}],
+    holds: [{market: "KRW-DEF", qty: 3100, avg: 32.1, cur: 31.4, value: 97340, cost: 99510, pnl: -2170, pct: -2.18, tp: 36.9, since: "오늘 13:03"}],
+    open: [{market: "KRW-DEF", side: "ask", price: 36.9, vol: 3100, left: 3100, at: "오늘 13:03", kind: "익절 대기"}],
+    krw: 113930, coins: [{coin: "DEF", qty: 3100, value: 97340, avg: 32.1}], account: 211270, cached: false, fresh: 600};
+}
+
+function draw(d) {
+  D = d; $("#dash").hidden = false; $("#pinBox").hidden = true; $("#err").innerHTML = "";
+  const today = kst(), mon = today.slice(0, 7);
+  $("#hSmall").textContent = `자동매매 자산 (${d.start}부터 · 시작 ${plain(d.base)})`;
+  $("#hEq").textContent = plain(d.equity); $("#hEq").className = "big " + cls(d.equity - d.base);
+  $("#hRet").innerHTML = `<span class="${cls(d.ret)}">누적 ${pct(d.ret)} · ${won(d.equity - d.base)}</span>`;
+  const set = (id, v) => { const e = $(id); e.textContent = won(v); e.className = cls(v); };
+  set("#kToday", d.days[today] || 0);
+  set("#kMonth", Object.entries(d.days).filter(([k]) => k.startsWith(mon)).reduce((a, [, v]) => a + v, 0));
+  set("#kReal", d.realized); set("#kUnreal", d.unrealized);
+  $("#kCnt").textContent = d.trades ? `${d.trades}번 · 승률 ${Math.round(d.wins / d.trades * 100)}%` : "아직 판 게 없어요";
+  $("#kHold").textContent = d.holds.length ? `${d.holds.length}개 들고 있어요` : "들고 있는 것 없음";
+
+  $("#posSum").textContent = d.holds.length ? `${d.holds.length}개` : "";
+  $("#holds").innerHTML = d.holds.length ? d.holds.map(h => `<div class="row"><div><b>${esc(coin(h.market))}</b><small>${num(h.qty)}개 · 산 값 ${num(h.avg)} → 지금 ${h.cur ? num(h.cur) : "-"}</small><small>익절 ${num(h.tp)}원에 걸어둠 · ${esc(h.since)}</small></div><div class="r"><span class="pill ${h.pct > 0 ? "up" : h.pct < 0 ? "dn" : ""} ${cls(h.pct)}">${pct(h.pct)}</span><small class="${cls(h.pnl)}">${h.pnl == null ? "-" : won(h.pnl)}</small></div></div>`).join("") : `<div class="empty">지금 자동매매로 들고 있는 코인이 없어요.</div>`;
+
+  $("#ordSum").textContent = d.open.length ? `${d.open.length}개` : "";
+  $("#orders").innerHTML = d.open.length ? d.open.map(o => `<div class="row"><div><b>${esc(coin(o.market))} · ${esc(o.kind)}</b><small>${num(o.left)}개 남음 / ${num(o.vol)}개 · ${esc(o.at)}</small></div><div class="r"><b>${num(o.price)}원</b></div></div>`).join("") : `<div class="empty">걸려 있는 주문이 없어요.</div>`;
+
+  chart(d);
+  if (!calM) calM = today.slice(0, 7);
+  cal();
+
+  $("#clSum").textContent = d.trades ? `${d.trades}번` : "";
+  const row = c => `<div class="row"><div><b>${esc(coin(c.market))} · ${esc(c.how)}</b><small>${esc(c.buyAt)} ${num(c.buy)} → ${esc(c.sellAt)} ${num(c.sell)}</small></div><div class="r"><span class="pill ${c.pnl > 0 ? "up" : c.pnl < 0 ? "dn" : ""} ${cls(c.pnl)}">${pct(c.pct)}</span><small class="${cls(c.pnl)}">${won(c.pnl)}</small></div></div>`;
+  const cl = d.closed;
+  $("#closed").innerHTML = cl.length ? cl.slice(0, 5).map(row).join("") + (cl.length > 5 ? `<details><summary class="row"><small>${cl.length - 5}개 더 보기</small></summary>${cl.slice(5).map(row).join("")}</details>` : "") : `<div class="empty">아직 끝난 매매가 없어요.</div>`;
+
+  $("#acct").innerHTML = `<div class="row"><div><b>원화</b><small>주문에 묶인 돈 포함</small></div><div class="r"><b>${plain(d.krw)}</b></div></div>` +
+    d.coins.map(c => `<div class="row"><div><b>${esc(c.coin)}</b><small>${num(c.qty)}개 · 평균 ${num(c.avg)}</small></div><div class="r"><b>${c.value ? plain(c.value) : "-"}</b></div></div>`).join("") +
+    `<div class="row"><div><b>합계</b><small>직접 산 코인도 들어가요</small></div><div class="r"><b>${plain(d.account)}</b></div></div>`;
+
+  $("#msg").textContent = `${d.at} 기준` + (d.cached ? " · 10분 안에 불러온 숫자를 다시 보여줘요" : "") + (LIVE ? ` · 오늘 새로 불러오기 ${Math.max(0, CAP - used())}번 남음` : "") + (d.full ? " · 주문이 100개를 넘어 오래된 매매는 빠졌을 수 있어요" : "");
+}
+
+function chart(d) {
+  const ks = Object.keys(d.days).sort();
+  let eq = d.base; const pts = [[d.start, eq]];
+  ks.forEach(k => { eq += d.days[k]; pts.push([k, eq]); });
+  pts.push(["지금", d.equity]);
+  const W = 520, H = 200, L = 8, R = 8, T = 14, B = 22;
+  const vs = pts.map(p => p[1]), lo = Math.min(...vs, d.base), hi = Math.max(...vs, d.base), sp = (hi - lo) || 1;
+  const x = i => L + (W - L - R) * (pts.length < 2 ? 0 : i / (pts.length - 1));
+  const y = v => T + (H - T - B) * (1 - (v - lo) / sp);
+  const path = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+  const col = d.equity >= d.base ? "var(--up)" : "var(--dn)";
+  $("#chart").setAttribute("viewBox", `0 0 ${W} ${H}`);
+  $("#chart").innerHTML = `<line x1="${L}" x2="${W - R}" y1="${y(d.base)}" y2="${y(d.base)}" stroke="#56606d" stroke-dasharray="3 3"/>` +
+    `<path d="${path}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>` +
+    pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p[1])}" r="3" fill="${p[1] >= d.base ? "var(--up)" : "var(--dn)"}"/>`).join("") +
+    `<text x="${L}" y="${H - 6}" fill="#8e99a6" font-size="12">${esc(d.start.slice(5))}</text><text x="${W - R}" y="${H - 6}" fill="#8e99a6" font-size="12" text-anchor="end">지금</text>`;
+  $("#chHd").innerHTML = `<span class="${cls(d.equity - d.base)}">${plain(d.equity)}</span>`;
+}
+
+function cal() {
+  const [Y, M] = calM.split("-").map(Number), first = new Date(Date.UTC(Y, M - 1, 1)).getUTCDay(), n = new Date(Date.UTC(Y, M, 0)).getUTCDate(), today = kst();
+  $("#calT").textContent = `${Y}년 ${M}월`;
+  const pm = new Date(Date.UTC(Y, M - 2, 1)), nm = new Date(Date.UTC(Y, M, 1));
+  $("#prev").textContent = `◀ ${pm.getUTCMonth() + 1}월`; $("#next").textContent = `${nm.getUTCMonth() + 1}월 ▶`;
+  let h = "";
+  for (let i = 0; i < first; i++) h += `<div class="e"></div>`;
+  for (let dd = 1; dd <= n; dd++) {
+    const k = `${calM}-${String(dd).padStart(2, "0")}`, v = D.days[k];
+    h += `<div class="${v > 0 ? "pos" : v < 0 ? "neg" : ""} ${k === today ? "today" : ""}"><button data-k="${k}"><span class="n">${dd}</span>${v != null ? `<span class="v ${cls(v)}">${won(v).replace("원", "")}</span>` : ""}</button></div>`;
+  }
+  $("#days").innerHTML = h;
+  $("#days").querySelectorAll("button").forEach(b => b.onclick = () => { pick = b.dataset.k; day(); });
+  day();
+}
+
+function day() {
+  if (!pick) { $("#dayList").innerHTML = ""; return; }
+  const cs = D.closed.filter(c => c.day === pick);
+  $("#dayList").innerHTML = `<div class="hd"><div class="t"><span>${esc(pick)}</span><span class="${cls(D.days[pick] || 0)}">${won(D.days[pick] || 0)}</span></div></div>` +
+    (cs.length ? cs.map(c => `<div class="row"><div><b>${esc(coin(c.market))} · ${esc(c.how)}</b><small>${num(c.buy)} → ${num(c.sell)}</small></div><div class="r"><span class="${cls(c.pnl)}">${won(c.pnl)}</span></div></div>`).join("") : `<div class="empty">이날 판 매매가 없어요.</div>`);
+}
+
+$("#prev").onclick = () => { const [Y, M] = calM.split("-").map(Number); const d = new Date(Date.UTC(Y, M - 2, 1)); calM = d.toISOString().slice(0, 7); cal(); };
+$("#next").onclick = () => { const [Y, M] = calM.split("-").map(Number); const d = new Date(Date.UTC(Y, M, 1)); calM = d.toISOString().slice(0, 7); cal(); };
+
+function fail(why, pin) {
+  $("#err").innerHTML = `<div class="err">${esc(why)}</div>`;
+  if (pin) { $("#pinBox").hidden = false; localStorage.removeItem("real_pin"); }
+}
+
+async function load(force) {
+  if (!LIVE) { $("#demo").hidden = false; draw(demo()); return; }
+  const pin = localStorage.getItem("real_pin");
+  if (!pin) { $("#pinBox").hidden = false; return; }
+  const last = (() => { try { return JSON.parse(localStorage.getItem("real_last") || "null"); } catch (e) { return null; } })();
+  if (last && !force) draw(last);
+  if (!force && last && Date.now() - (last._t || 0) < 3600e3) return;          // 1시간 안에 본 건 그대로
+  if (used() >= CAP && !confirm(`오늘 새로 불러오기 ${CAP}번을 다 썼어요.\nFixie 무료 한도(한 달 500번)는 자동매매 주문과 같이 써요.\n그래도 불러올까요?`)) return;
+  $("#rf").disabled = true; $("#msg").textContent = "빗썸에서 불러오는 중…";
+  try {
+    const r = await fetch("/api/real", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({pin})});
+    const d = await r.json();
+    if (!d.ok) { fail(d.why || "불러오지 못했어요.", d.pin); if (last) $("#msg").textContent = `${last.at} 기준 (예전 숫자)`; return; }
+    if (!d.cached) bump();
+    d._t = Date.now(); localStorage.setItem("real_last", JSON.stringify(d));
+    draw(d);
+  } catch (e) { fail("서버에 연결하지 못했어요. 잠시 뒤 다시 눌러 주세요."); }
+  finally { $("#rf").disabled = false; }
+}
+
+$("#pinForm").onsubmit = e => { e.preventDefault(); const v = $("#pin").value.trim(); if (!v) return; localStorage.setItem("real_pin", v); $("#pin").value = ""; load(true); };
+$("#rf").onclick = () => load(true);
+load(false);
+}
+</script>
+</body></html>
