@@ -165,7 +165,12 @@ def main():
                and real._f(a.get("balance")) + real._f(a.get("locked")) > 0}
         data = real.build(accts, list(orders.values()), real._prices(mk), start, base, now)
         data["fetchedAt"] = datetime.fromtimestamp(fetched, real.KST).strftime("%Y-%m-%d %H:%M")
-        rec = dict(orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data)
+        try:   # 12/22: 자동매매 목록 백업 (기록 캐시가 없어지거나 예전 것이 불러와질 때 alerts.py가 되살림)
+            _s = json.load(open(STATE))
+            bot = dict(savedAt=_s.get("savedAt", ""), auto=_s.get("auto", []))
+        except Exception:
+            bot = prev.get("bot")
+        rec = dict(orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data, bot=bot)
         ok = push(lock(rec, pw), work)
         print("실전 기록: " + ("저장했어요" if ok else "저장 실패 (다음 시간에 다시)") + (" · 계좌 새로 읽음" if need else ""))
         if ok and not prev:

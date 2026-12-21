@@ -278,7 +278,9 @@ def run(st, now, pres, msgs):
                         sold += float(o.get("executed_volume") or 0)
                         if o.get("state") == "wait":
                             waiting = True
-                    if s.startswith("익절") and waiting:            # 1시간봉으론 닿았는데 아직 덜 팔렸으면 다음 시간에 다시 확인
+                    if s.startswith("익절") and waiting and not it.get("tpWait"):   # 1시간봉으론 닿았는데 아직 덜 팔렸으면 한 시간만 더 기다림
+                        it["tpWait"] = True
+                        msgs.append(f"{TAG} · {it['name']}\n⏳ 익절가에 닿았는데 아직 다 안 팔렸어요 → 한 시간 더 기다리고, 그래도 남으면 시장가로 정리해요")
                         keep.append(it)
                         continue
                 if s.startswith("익절") and (not LIVE or sold >= float(it.get("qty") or 0) * 0.999):

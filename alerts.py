@@ -71,7 +71,27 @@ def load():
         return {}
 
 
+def restore(st):
+    """12/22 빗썸 실전: 기록(캐시)이 없어지거나 예전 것이 불러와지면, 봇이 들고 있는 코인을 잊어서 손절을 못 함
+    → 매시간 잠가서 저장해 둔 live-data 백업이 더 새것이면 자동매매 목록만 그걸로 되돌림"""
+    if UPBIT or not coin_trade.LIVE:
+        return []
+    try:
+        import live_record
+        import tempfile
+        bk = (live_record.load_prev(live_record.password(), tempfile.mkdtemp()) or {}).get("bot") or {}
+    except Exception as e:
+        print("백업 확인 실패", type(e).__name__)
+        return []
+    if bk.get("savedAt", "") > st.get("savedAt", ""):
+        st["auto"] = bk.get("auto", [])
+        st["keyOk"] = True
+        return [f"🛟 빗썸 자동매매 기록을 백업({bk['savedAt']})으로 되돌렸어요 · 지켜보는 코인·주문 {len(st['auto'])}개\n(저장 기록이 예전 것으로 불러와져서 바로잡았어요)"]
+    return []
+
+
 def save(st):
+    st["savedAt"] = datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S")
     sent = st.get("sent", {})
     if len(sent) > 400:   # 오래된 기록 정리
         st["sent"] = dict(sorted(sent.items(), key=lambda kv: kv[1])[-300:])
@@ -292,7 +312,7 @@ def main():
     now = datetime.now(KST).replace(tzinfo=None)
     st = load()
     test = os.environ.get("ALERT_TEST") == "1"
-    msgs, errs = [], []
+    msgs, errs = restore(st), []
     for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
         try:
             msgs += fn(st, now)

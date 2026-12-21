@@ -1,0 +1,42 @@
+name: 코인 주문 흐름 시험 (직접 누를 때만 · 소액)
+
+# 12/22 실전 전 점검: 자동매매가 쓰는 주문을 전부 한 번씩 실제로 해 봄 (약 6천 원, 수수료·호가 차이로 몇십 원 정도 듦)
+# 1) 안 사질 가격(-30%)에 지정가 매수 → 조회 → 취소   2) 시장가 매수   3) 익절처럼 +50% 지정가 매도 → 취소   4) 시장가 매도
+on:
+  workflow_dispatch:
+    inputs:
+      exchange:
+        description: "거래소"
+        type: choice
+        options: [bithumb, upbit]
+        default: bithumb
+      market:
+        description: "코인"
+        default: KRW-XRP
+      amount:
+        description: "원화 금액 (최소 5,000원)"
+        default: "6000"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: 주문 흐름 시험
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BITHUMB_ACCESS_KEY: ${{ secrets.BITHUMB_ACCESS_KEY }}
+          BITHUMB_SECRET_KEY: ${{ secrets.BITHUMB_SECRET_KEY }}
+          BITHUMB_PROXY: ${{ secrets.BITHUMB_PROXY }}
+          UPBIT_ACCESS_KEY: ${{ secrets.UPBIT_ACCESS_KEY }}
+          UPBIT_SECRET_KEY: ${{ secrets.UPBIT_SECRET_KEY }}
+          EXCHANGE: ${{ inputs.exchange }}
+          MARKET: ${{ inputs.market }}
+          AMOUNT: ${{ inputs.amount }}
+        run: python tools/order_test.py
