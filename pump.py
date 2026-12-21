@@ -665,105 +665,116 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 misses += 1
                 free_at = i + delay + p["limitWait"]
                 continue
-            entry = min(cs[k]["o"], limit)
-            stop = entry * (1 - stop_p / 100)
-            tgt = entry * (1 + tgt_p / 100) if tgt_p else None
-            # 12/19 나눠 팔기: ladder=[(+%, 비율), ...] — 단계에 닿으면 그만큼 팔고, 다음 단계 전에 떨어지면 바로 전 단계 가격에서 나머지 매도
-            lad = opt.get("ladder")
-            if lad:
-                tgt = None
-            sold, li = [], 0           # sold: [(비율, 가격)]
-            peak, why, ex, j = entry, None, None, k
-            last = min(k + max_h, len(cs) - 1)
-            for j in range(k, last + 1):
-                b = cs[j]
-                tr = peak * (1 - trail_p / 100) if trail_p else 0
-                bel = entry * 1.001 if opt.get("be") and peak >= entry * (1 + opt["be"] / 100) else 0   # 본절 잠금
-                flo = 0
-                if lad and li >= 2:
-                    flo = entry * (1 + lad[li - 2][0] / 100)          # +20% 찍은 뒤엔 +15%, +25% 찍은 뒤엔 +20% ...
-                elif lad and li == 1 and opt.get("ladFloor") is not None:
-                    flo = entry * (1 + opt["ladFloor"] / 100)         # +15%만 찍은 뒤의 바닥 (None이면 원래 손절 그대로)
-                lk = entry * (1 + opt["lock"][1] / 100) if opt.get("lock") and peak >= entry * (1 + opt["lock"][0] / 100) else 0   # 12/19 수익 지키기
-                line = max(stop, tr, bel, flo, lk)
-                if b["l"] <= line and j > k:
-                    ex = min(b["o"], line)
-                    why = "손절" if line == stop else "본절" if line == bel else "단계바닥" if line == flo else "+3% 지키기" if line == lk else "추적매도"
-                    ex *= (1 - slip)
-                    break
-                if b["l"] <= line and j == k and not li:
-                    ex, why = line * (1 - slip), "손절"
-                    break
-                if tgt and b["h"] >= tgt:
-                    ex, why = tgt, "익절"
-                    break
+            rb = opt.get("rebuy")      # 12/21 시험: 손절을 짧게(-3%) 하고, 더 떨어지면(-5%) 다시 사기
+            leg = 0
+            while True:
+                entry = min(cs[k]["o"], limit)
+                sp = rb["stop"] if rb and leg == 0 else (rb.get("stop2", stop_p) if rb else stop_p)
+                stop = entry * (1 - sp / 100)
+                tgt = entry * (1 + tgt_p / 100) if tgt_p else None
+                # 12/19 나눠 팔기: ladder=[(+%, 비율), ...] — 단계에 닿으면 그만큼 팔고, 다음 단계 전에 떨어지면 바로 전 단계 가격에서 나머지 매도
+                lad = opt.get("ladder")
                 if lad:
-                    while li < len(lad) and b["h"] >= entry * (1 + lad[li][0] / 100):
-                        sold.append((lad[li][1], entry * (1 + lad[li][0] / 100)))
-                        li += 1
-                    if li >= len(lad):
-                        ex, why = entry * (1 + lad[-1][0] / 100), "단계익절 끝까지"
+                    tgt = None
+                sold, li = [], 0           # sold: [(비율, 가격)]
+                peak, why, ex, j = entry, None, None, k
+                last = min(k + max_h, len(cs) - 1)
+                for j in range(k, last + 1):
+                    b = cs[j]
+                    tr = peak * (1 - trail_p / 100) if trail_p else 0
+                    bel = entry * 1.001 if opt.get("be") and peak >= entry * (1 + opt["be"] / 100) else 0   # 본절 잠금
+                    flo = 0
+                    if lad and li >= 2:
+                        flo = entry * (1 + lad[li - 2][0] / 100)          # +20% 찍은 뒤엔 +15%, +25% 찍은 뒤엔 +20% ...
+                    elif lad and li == 1 and opt.get("ladFloor") is not None:
+                        flo = entry * (1 + opt["ladFloor"] / 100)         # +15%만 찍은 뒤의 바닥 (None이면 원래 손절 그대로)
+                    lk = entry * (1 + opt["lock"][1] / 100) if opt.get("lock") and peak >= entry * (1 + opt["lock"][0] / 100) else 0   # 12/19 수익 지키기
+                    line = max(stop, tr, bel, flo, lk)
+                    if b["l"] <= line and j > k:
+                        ex = min(b["o"], line)
+                        why = "손절" if line == stop else "본절" if line == bel else "단계바닥" if line == flo else "+3% 지키기" if line == lk else "추적매도"
+                        ex *= (1 - slip)
                         break
-                peak = max(peak, b["h"])
-                awake = (not morning) or (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"])
-                if chk_h and j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
-                    ex, why = b["c"] * (1 - slip), "힘없어정리"
-                    break
-                # '지금 손절 필요' 후보 (산 다음 봉부터, 깨어 있는 시간에만 확인)
-                ex_k = opt.get("exit")
-                if ex_k and j > k and (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"]):
-                    hit = False
-                    if ex_k == "A":
-                        hit = e20[j] and b["c"] < e20[j] and b["c"] < entry
-                    elif ex_k == "B":
-                        hit = b["c"] <= entry * 0.97 and va[j] and vo[j] < va[j]
-                    elif ex_k == "C":
-                        bb = btc_at(b["ts"] + timedelta(hours=1))
-                        hit = bb is not None and bb[1] <= -2
-                    elif ex_k == "D":
-                        hit = j - k + 1 >= 6 and peak < entry * 1.005
-                    if hit:
-                        ex, why = b["c"] * (1 - slip), "손절필요(" + ex_k + ")"
+                    if b["l"] <= line and j == k and not li:
+                        ex, why = line * (1 - slip), "손절"
                         break
-                # 지표 발표 1시간 전에 들고 있으면 정리
-                if mo and mo.get("close"):
-                    te = b["ts"] + timedelta(hours=1)
-                    if any(k in mo["kinds"] and e - timedelta(hours=1, minutes=30) < te <= e - timedelta(minutes=30) for k, e in MACRO):
-                        ex, why = b["c"] * (1 - slip), "지표전정리"
+                    if tgt and b["h"] >= tgt:
+                        ex, why = tgt, "익절"
                         break
-                # 밤 12시 정리: 23시봉이 마감되는 0시에 들고 있으면 정리 (all=무조건, loss=손실 중일 때만, lt3=+3% 미만일 때만)
-                nm = opt.get("night")
-                if nm and (b["ts"] + timedelta(hours=1)).hour == 0 and \
-                   (nm == "all" or (nm == "loss" and b["c"] < entry) or (nm == "lt3" and b["c"] < entry * 1.03)):
-                    ex, why = b["c"] * (1 - slip), "밤12시정리"
-                    break
-            if why is None:
-                j = last
-                ex, why = cs[j]["c"] * (1 - slip), "시간청산"
-            if lad and sold:
-                rest = 1 - sum(fr for fr, _ in sold)
-                parts = sold + ([(rest, ex)] if rest > 1e-9 and why != "단계익절 끝까지" else [])
-                pct = sum(fr * (px * (1 - fee) / (entry * (1 + fee)) - 1) for fr, px in parts) * 100
-                ex = sum(fr * px for fr, px in parts) / sum(fr for fr, _ in parts)
-                why = f"단계익절 {len(sold)}단계" + ("" if why == "단계익절 끝까지" else f"→{why}")
-            else:
-                pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
-            amt = p["invest"]
-            if (opt.get("bigRsi") and rs[i] is not None and rs[i] >= opt["bigRsi"]) or \
-               (opt.get("bigVr") and f["vr"] >= opt["bigVr"]):
-                amt *= 2      # 강한 신호면 금액 2배
-            won = amt * pct / 100
-            # 12/19: 판 뒤에 더 올라갔는지 (24시간·3일 안의 최고가, 산 값 기준 %)
-            # 12/20: 익절뿐 아니라 손절·+3% 지키기·힘없어 정리 등 모든 매도에 기록 (익절은 판 봉부터, 나머지는 다음 봉부터)
-            j0 = j if why == "익절" else j + 1
-            aft24 = (max(c2["h"] for c2 in cs[j0:j0 + 24]) / entry - 1) * 100 if j0 < len(cs) else None
-            aft72 = (max(c2["h"] for c2 in cs[j0:j0 + 72]) / entry - 1) * 100 if j0 < len(cs) else None
-            trades.append(dict(market=m, name=name, signalTime=cs[i]["t"], entryTime=cs[k]["t"], aft24=aft24, aft72=aft72,
-                               exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
-                               why=why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,
-                               amount=amt, slots=round(amt / p["invest"]), volRatio=f["vr"], rsi=rs[i],
-                               late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100,
-                               feat=f.get("feat")))
+                    if lad:
+                        while li < len(lad) and b["h"] >= entry * (1 + lad[li][0] / 100):
+                            sold.append((lad[li][1], entry * (1 + lad[li][0] / 100)))
+                            li += 1
+                        if li >= len(lad):
+                            ex, why = entry * (1 + lad[-1][0] / 100), "단계익절 끝까지"
+                            break
+                    peak = max(peak, b["h"])
+                    awake = (not morning) or (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"])
+                    if chk_h and j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
+                        ex, why = b["c"] * (1 - slip), "힘없어정리"
+                        break
+                    # '지금 손절 필요' 후보 (산 다음 봉부터, 깨어 있는 시간에만 확인)
+                    ex_k = opt.get("exit")
+                    if ex_k and j > k and (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"]):
+                        hit = False
+                        if ex_k == "A":
+                            hit = e20[j] and b["c"] < e20[j] and b["c"] < entry
+                        elif ex_k == "B":
+                            hit = b["c"] <= entry * 0.97 and va[j] and vo[j] < va[j]
+                        elif ex_k == "C":
+                            bb = btc_at(b["ts"] + timedelta(hours=1))
+                            hit = bb is not None and bb[1] <= -2
+                        elif ex_k == "D":
+                            hit = j - k + 1 >= 6 and peak < entry * 1.005
+                        if hit:
+                            ex, why = b["c"] * (1 - slip), "손절필요(" + ex_k + ")"
+                            break
+                    # 지표 발표 1시간 전에 들고 있으면 정리
+                    if mo and mo.get("close"):
+                        te = b["ts"] + timedelta(hours=1)
+                        if any(k in mo["kinds"] and e - timedelta(hours=1, minutes=30) < te <= e - timedelta(minutes=30) for k, e in MACRO):
+                            ex, why = b["c"] * (1 - slip), "지표전정리"
+                            break
+                    # 밤 12시 정리: 23시봉이 마감되는 0시에 들고 있으면 정리 (all=무조건, loss=손실 중일 때만, lt3=+3% 미만일 때만)
+                    nm = opt.get("night")
+                    if nm and (b["ts"] + timedelta(hours=1)).hour == 0 and \
+                       (nm == "all" or (nm == "loss" and b["c"] < entry) or (nm == "lt3" and b["c"] < entry * 1.03)):
+                        ex, why = b["c"] * (1 - slip), "밤12시정리"
+                        break
+                if why is None:
+                    j = last
+                    ex, why = cs[j]["c"] * (1 - slip), "시간청산"
+                if lad and sold:
+                    rest = 1 - sum(fr for fr, _ in sold)
+                    parts = sold + ([(rest, ex)] if rest > 1e-9 and why != "단계익절 끝까지" else [])
+                    pct = sum(fr * (px * (1 - fee) / (entry * (1 + fee)) - 1) for fr, px in parts) * 100
+                    ex = sum(fr * px for fr, px in parts) / sum(fr for fr, _ in parts)
+                    why = f"단계익절 {len(sold)}단계" + ("" if why == "단계익절 끝까지" else f"→{why}")
+                else:
+                    pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
+                amt = p["invest"]
+                if (opt.get("bigRsi") and rs[i] is not None and rs[i] >= opt["bigRsi"]) or \
+                   (opt.get("bigVr") and f["vr"] >= opt["bigVr"]):
+                    amt *= 2      # 강한 신호면 금액 2배
+                won = amt * pct / 100
+                # 12/19: 판 뒤에 더 올라갔는지 (24시간·3일 안의 최고가, 산 값 기준 %)
+                # 12/20: 익절뿐 아니라 손절·+3% 지키기·힘없어 정리 등 모든 매도에 기록 (익절은 판 봉부터, 나머지는 다음 봉부터)
+                j0 = j if why == "익절" else j + 1
+                aft24 = (max(c2["h"] for c2 in cs[j0:j0 + 24]) / entry - 1) * 100 if j0 < len(cs) else None
+                aft72 = (max(c2["h"] for c2 in cs[j0:j0 + 72]) / entry - 1) * 100 if j0 < len(cs) else None
+                trades.append(dict(market=m, name=name, signalTime=cs[i]["t"], entryTime=cs[k]["t"], aft24=aft24, aft72=aft72,
+                                   exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
+                                   why=("재매수→" if leg else "") + why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,
+                                   amount=amt, slots=round(amt / p["invest"]), volRatio=f["vr"], rsi=rs[i],
+                                   late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100,
+                                   feat=f.get("feat")))
+                if rb and leg == 0 and why == "손절" and rb.get("at"):
+                    px = entry * (1 - rb["at"] / 100)
+                    k2 = next((jj for jj in range(j, min(j + 1 + rb.get("wait", 24), len(cs))) if cs[jj]["l"] <= px), None)
+                    if k2 is not None:
+                        k, limit, leg = k2, px, 1
+                        continue
+                break
             free_at = j + opt.get("cd", p["cooldown"])
         out[vi] = (trades, misses)
     return out
