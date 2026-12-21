@@ -240,6 +240,9 @@ def run(st, now, pres, msgs):
                         msgs.append(f"{TAG} · {it['name']}\n✋ 3시간 안에 안 사져서 매수 취소 (연습)")
                         continue
                     filled = it["vol"]
+                if LIVE and filled * it["limit"] < 5500:       # 5천 원 밑으로 조금만 사지면 거래소 최소 주문이 안 돼서 팔 수가 없음
+                    msgs.append(f"{TAG} · {it['name']}\n⚠️ 아주 조금만 사졌어요 ({_num(filled)}개 · 약 {_w(filled * it['limit'])}원) → 최소 주문(5천 원)보다 작아서 자동매매에서 뺐어요. 앱에서 직접 정리해 주세요")
+                    continue
                 it.update(state="hold", qty=filled, entry=it["limit"], tps=[])
                 left, lines = filled, []
                 for n, (pct, frac) in enumerate(TPS):
