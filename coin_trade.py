@@ -291,20 +291,18 @@ def run(st, now, pres, msgs):
                 if s.startswith("익절") and (not LIVE or sold >= float(it.get("qty") or 0) * 0.999):
                     msgs.append(f"{TAG} · {it['name']}\n🎉 +15% 익절 매도 완료 · 모의 기준 {u.get('pct', 0):+.2f}%")
                     continue
-                if LIVE:                                                  # 그 밖의 정리: 남은 익절 주문 취소 → 봇 수량 중 남은 것 시장가 매도
-                    for t in it.get("tps", []):
-                        if t.get("id"):
-                            try:
-                                cancel(t["id"])
-                            except Exception:
-                                pass
-                    coin = it["market"].split("-")[1]
-                    bal = float((accounts().get(coin) or {}).get("balance") or 0)
-                    q = min(bal, float(it.get("qty") or 0) - sold)        # 봇이 산 수량만 (엉아가 따로 가진 건 안 팜)
-                    if q > 0:
-                        order(it["market"], "ask", "market", volume=math.floor(q * 1e8) / 1e8)
+                info = ""
+                if LIVE:                                                  # 그 밖의 정리: 익절 주문 취소 → 봇 수량만 시장가 매도 → 팔렸는지 확인
+                    try:
+                        done, q, info = close_pos(it, u.get("last"))
+                    except Exception as ex:
+                        done, q, info = False, 0, str(ex)[:120]
+                    if not done:
+                        _fail(it, msgs, info)
+                        keep.append(it)
+                        continue
                 msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({s}) · 모의 기준 {u.get('pct', 0):+.2f}%"
-                            + ("" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
+                            + (f" · {info}" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
                 continue
             keep.append(it)
         except Exception as e:
@@ -320,25 +318,66 @@ def _prices(markets):
     return {x["market"]: float(x["trade_price"]) for x in r}
 
 
-def _sell_rest(it):
-    """남은 익절 주문 취소 → 봇이 산 수량 중 안 팔린 것 시장가 매도. 판 수량 돌려줌"""
+def close_pos(it, price=None):
+    """12/22 손절 안전장치: 남은 익절 주문 취소 → 묶였던 코인이 풀릴 때까지 기다림 → 봇 수량만 시장가 매도 → 실제로 팔렸는지 확인.
+    돌려줌: (끝났는지, 이번에 판 수량, 설명). 끝나지 않았으면 다음 확인 때 다시 시도."""
     sold = 0.0
     for t in it.get("tps", []):
-        if t.get("id"):
-            try:
+        if not t.get("id"):
+            continue
+        o = get_order(t["id"])
+        if o.get("state") == "wait":
+            cancel(t["id"])
+            for _ in range(5):
+                time.sleep(1)
                 o = get_order(t["id"])
-                if o.get("state") == "wait":
-                    cancel(t["id"])
-                    o = get_order(t["id"])
-                sold += float(o.get("executed_volume") or 0)
-            except Exception:
-                pass
+                if o.get("state") != "wait":
+                    break
+        sold += float(o.get("executed_volume") or 0)
+        t["done"] = o.get("state") != "wait"
+    if any(t.get("id") and not t.get("done") for t in it.get("tps", [])):
+        return False, 0.0, "익절 주문이 아직 안 취소됐어요"
+    need = float(it.get("qty") or 0) - sold - float(it.get("soldMkt") or 0)
+    px = price or float(it.get("entry") or 0)
+    if need <= 0 or need * px < 5000:                       # 남은 게 없거나 최소 주문(5천 원)보다 작음
+        return True, 0.0, "남은 수량 없음" if need <= 1e-8 else f"남은 {_num(need)}개는 5천 원 미만이라 그대로 둠"
     coin = it["market"].split("-")[1]
-    bal = float((accounts().get(coin) or {}).get("balance") or 0)
-    q = math.floor(min(bal, float(it.get("qty") or 0) - sold) * 1e8) / 1e8
-    if q > 0:
-        order(it["market"], "ask", "market", volume=q)
-    return q
+    bal = 0.0
+    for _ in range(6):                                      # 취소한 주문에 묶였던 코인이 풀릴 때까지 (최대 6초)
+        bal = float((accounts().get(coin) or {}).get("balance") or 0)
+        if bal >= need * 0.999:
+            break
+        time.sleep(1)
+    q = math.floor(min(bal, need) * 1e8) / 1e8
+    if q <= 0 or q * px < 5000:
+        if it.get("sellFail"):                             # 한 번 실패한 뒤 잔고가 없어졌으면 = 앱에서 직접 판 것
+            return True, 0.0, "거래소에 남은 코인이 없어서 (직접 정리하신 걸로 보고) 끝냈어요"
+        return False, 0.0, f"팔 수 있는 잔고가 없어요 (거래소 잔고 {_num(bal)}개)"
+    o = order(it["market"], "ask", "market", volume=q, cid=f"cut-{int(time.time())}")
+    ex = 0.0
+    for _ in range(5):
+        time.sleep(1)
+        d = get_order(_oid(o))
+        ex = float(d.get("executed_volume") or 0)
+        if d.get("state") in ("done", "cancel") or ex >= q * 0.999:
+            break
+    it["soldMkt"] = float(it.get("soldMkt") or 0) + ex
+    left = need - ex
+    if left * px >= 5000:
+        return False, ex, f"{_num(ex)}개만 팔리고 {_num(left)}개 남음"
+    return True, ex, f"{_num(ex)}개 시장가 매도 완료"
+
+
+def _fail(it, msgs, why):
+    """정리 매도 실패: 처음·3번째·이후 30번마다 알림 (1분마다 같은 알림이 쏟아지지 않게)"""
+    it["sellFail"] = int(it.get("sellFail") or 0) + 1
+    it["closing"] = True        # 이제부터는 가격과 상관없이 1분마다 다시 팔기 시도
+    n = it["sellFail"]
+    if n == 1:
+        msgs.append(f"{TAG} · {it['name']}\n⚠️ 정리 매도가 안 됐어요: {why}\n→ 1분마다 다시 시도해요")
+    elif n == 3 or n % 30 == 0:
+        msgs.append(f"🚨 {TAG} · {it['name']}\n정리 매도가 {n}번째 안 되고 있어요: {why}\n"
+                    f"👉 빗썸 앱에서 이 코인 미체결 주문을 취소하고 <b>직접 시장가로 팔아 주세요</b> (팔면 봇은 남은 게 없는 걸 보고 알아서 끝내요)")
 
 
 def guard(st, msgs, price_fn=None):
@@ -362,14 +401,19 @@ def guard(st, msgs, price_fn=None):
             line, why = e * 1.03, "+3% 지키기"
         if UP and (it.get("halfSent") or it["peakPx"] >= e * 1.10):
             line, why = e, "본전 지키기"
-        if p > line:
+        if p > line and not it.get("closing"):
             keep.append(it)
             continue
+        if it.get("closing"):
+            why = "다시 시도"
         try:
-            q = _sell_rest(it) if LIVE else it.get("qty")
-            msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 1분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
-                        + (f" · {_num(q)}개 시장가" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
+            done, q, info = close_pos(it, p) if LIVE else (True, it.get("qty"), "")
         except Exception as ex:
-            msgs.append(f"{TAG} · {it['name']}\n⚠️ 1분 확인 정리 매도 실패: {ex} (다음 확인 때 다시)")
+            done, q, info = False, 0, str(ex)[:120]
+        if done:
+            msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 1분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
+                        + (f" · {info}" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
+        else:
+            _fail(it, msgs, info)
             keep.append(it)
     st["auto"] = keep

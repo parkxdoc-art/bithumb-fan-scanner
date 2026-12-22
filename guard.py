@@ -10,9 +10,13 @@ def main():
     msgs = []
     try:
         coin_trade.guard(st, msgs)
+        st["guardErr"] = 0
     except Exception as e:
         print("1분 확인 실패", type(e).__name__)
-        return 0
+        st["guardErr"] = int(st.get("guardErr") or 0) + 1
+        if st["guardErr"] == 10:      # 10분 넘게 현재가 확인이 안 되면 한 번 알림 (매시 3분 확인은 따로 계속 돎)
+            msgs.append(f"⚠️ {coin_trade.TAG}\n10분째 현재가 확인이 안 돼요 ({type(e).__name__}) · 매시 3분 확인은 계속 돌아요\n"
+                        "들고 있는 코인이 많이 빠지고 있으면 앱에서 직접 확인해 주세요")
     alerts.save(st)
     for m in msgs:
         alerts.send(m + f"\n\n<a href=\"{alerts.APP}\">스캐너 열기</a>")
