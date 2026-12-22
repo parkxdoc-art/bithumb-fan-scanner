@@ -40,6 +40,19 @@ if UP and PROXY:   # 업비트는 IP 1개만 등록 가능 → Fixie 주소의 �
     _u = urlsplit(PROXY)
     PROXY = urlunsplit(_u._replace(netloc=_u.netloc.rsplit("@", 1)[0] + "@" + os.environ.get("UPBIT_IP", "52.87.82.133") + ":" + str(_u.port or 80)))
 PX = {"http": PROXY, "https": PROXY} if PROXY else None
+
+
+def _alt_px():
+    """12/22: Fixie 서버 하나가 안 될 때 다른 고정 IP 서버로 (빗썸은 두 IP 다 등록돼 있음 · 업비트는 1개라 없음)"""
+    if UP or not PROXY:
+        return []
+    from urllib.parse import urlsplit, urlunsplit
+    u = urlsplit(PROXY)
+    out = []
+    for ip in ("52.87.82.133", "52.5.155.132"):
+        p = urlunsplit(u._replace(netloc=u.netloc.rsplit("@", 1)[0] + "@" + ip + ":" + str(u.port or 80)))
+        out.append({"http": p, "https": p})
+    return out
 TAG = f"🤖 {NAME} 자동" + ("" if LIVE else "(연습)")
 # 사지면 거래소에 미리 걸어둘 익절 지정가: (몇 %, 수량 비율) — 업비트 +10% 절반 · +15% 나머지 / 빗썸 +15% 전부
 TPS = [(10, 0.5), (15, 0.5)] if UP else [(15, 1.0)]
@@ -81,11 +94,21 @@ def fx_count(add=0):
 
 def api(method, path, params=None):
     fx_count(1)
-    hd = {"Authorization": f"Bearer {_token(params)}"}
-    if method == "POST":
-        r = requests.post(API + path, json=params, headers=hd, timeout=15, proxies=PX)
-    else:
-        r = requests.request(method, API + path, params=params, headers=hd, timeout=15, proxies=PX)
+    r = None
+    for px in [PX] + _alt_px():
+        hd = {"Authorization": f"Bearer {_token(params)}"}
+        try:
+            if method == "POST":
+                r = requests.post(API + path, json=params, headers=hd, timeout=15, proxies=px)
+            else:
+                r = requests.request(method, API + path, params=params, headers=hd, timeout=15, proxies=px)
+            break
+        except (requests.exceptions.ProxyError, requests.exceptions.ConnectTimeout, requests.exceptions.SSLError) as e:
+            # 연결 자체가 안 된 경우만 다른 서버로 (주문이 거래소에 갔는지 모르는 응답 지연은 다시 안 보냄 → 두 번 주문 방지)
+            last = e
+            print("거래소 연결 실패 → 다른 고정 IP로", type(e).__name__)
+    if r is None:
+        raise last
     try:
         j = r.json()
     except Exception:
@@ -429,7 +452,19 @@ def close_pos(it, price=None):
         if it.get("sellFail"):                             # 한 번 실패한 뒤 잔고가 없어졌으면 = 앱에서 직접 판 것
             return True, 0.0, "거래소에 남은 코인이 없어서 (직접 정리하신 걸로 보고) 끝냈어요"
         return False, 0.0, f"팔 수 있는 잔고가 없어요 (거래소 잔고 {_num(bal)}개)"
-    o = order(it["market"], "ask", "market", volume=q, cid=f"cut-{int(time.time())}")
+    try:
+        o = order(it["market"], "ask", "market", volume=q, cid=f"cut-{int(time.time())}")
+    except RuntimeError as e:
+        # 12/22: 시장가가 거절되면(자는 새벽에도) 사람 없이 바로 '지금가 -3%' → '-10%' 지정가로 (낮게 걸면 그 자리에서 사는 호가에 팔림)
+        o = None
+        for k in (0.97, 0.90):
+            try:
+                o, _p = limit_order(it["market"], "ask", down(px * k), q, f"cut{int(k * 100)}-{int(time.time())}")
+                break
+            except Exception:
+                pass
+        if o is None:
+            raise e
     ex = 0.0
     for _ in range(5):
         time.sleep(1)
@@ -441,7 +476,7 @@ def close_pos(it, price=None):
     left = need - ex
     if left * px >= 5000:
         return False, ex, f"{_num(ex)}개만 팔리고 {_num(left)}개 남음"
-    return True, ex, f"{_num(ex)}개 시장가 매도 완료"
+    return True, ex, f"{_num(ex)}개 매도 완료"
 
 
 def _fail(it, msgs, why):
