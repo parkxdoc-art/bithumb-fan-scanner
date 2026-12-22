@@ -184,6 +184,22 @@ def pump_alerts(st, now):
     if not bad and st.get("btcBad"):
         msgs.append(f"✅ 비트코인 24시간 {b24:+.1f}% — −2% 위로 회복했어요. 급등주 매수 다시 가능해요.")
     st["btcBad"] = bad
+    # 12/23: 하루 기록 (검사 횟수·쉰 이유·아깝게 빠진 코인) → 밤 23시에 하루 요약 알림 (봇이 살아서 찾고 있는지 보이게)
+    day = now.strftime("%Y-%m-%d")
+    D = st.get("pday") or {}
+    if D.get("date") != day:
+        D = dict(date=day, scans=0, btcOff=0, sig=0, near={})
+    rows = res.get("rows", [])
+    print(f"급등주 검사: 코인 {len(rows)}개 · 조건 맞음 {sum(1 for r in rows if r.get('core'))}개"
+          f" (경고로 빠짐 {sum(1 for r in rows if r.get('core') and r.get('warn'))}) · 비트 24시간 {b24}")
+    in_hours = now.isoweekday() < 6 and 6 <= now.hour < 23 and not (UPBIT and 12 <= now.hour < 15)
+    if in_hours:
+        D["scans"] += 1
+        D["btcOff"] += 1 if bad else 0
+        for r in rows:
+            if r.get("core") and r.get("warn"):
+                D["near"][r.get("symbol") or r["market"]] = str(r.get("warn"))[:40]
+    st["pday"] = D
     # 12/21 빗썸은 낮 12~15시도 삼 (편향 뺀 백테에서 그 시간 신호가 좋았음) · 업비트는 그대로 12~15시 쉼
     rest = UPBIT and 12 <= now.hour < 15
     if bad or now.isoweekday() >= 6 or not (6 <= now.hour < 23) or rest:
@@ -205,6 +221,7 @@ def pump_alerts(st, now):
             chkH=12, chkPct=3, maxH=72)
         st.setdefault("ppaper", []).append(pp)
         AUTO_NEW.append((r, buy, bool(big), pp))
+        st["pday"]["sig"] = st["pday"].get("sig", 0) + 1
         msgs.append(
             f"🚀 <b>급등주 후보 · {coin(r)}</b> ({r['symbol']})"
             + (f" · {r['recent']['hours']}시간 전 신호" if r.get("recent") else "") + "\n"
@@ -341,6 +358,18 @@ def main():
             traceback.print_exc()
             errs.append(f"{name}: {str(e)[:80]}")
         save(st)      # 12/22: 단계마다 저장 (뒤 단계에서 멈춰도 방금 낸 주문 기록은 남게)
+    D = st.get("pday") or {}
+    if now.isoweekday() < 6 and now.hour == 23 and D.get("date") == now.strftime("%Y-%m-%d") and st.get("daySum") != D["date"]:
+        st["daySum"] = D["date"]
+        held = [it for it in st.get("auto", []) if it.get("state") in ("buy", "hold")]
+        near = list(D.get("near", {}).items())[:3]
+        msgs.append(f"🌙 <b>{'업비트' if UPBIT else '빗썸'} 급등주 오늘 요약</b> ({D['date'][5:]})\n"
+                    f"· 검사 {D['scans']}번 (매시 3분) · 신호 <b>{D.get('sig', 0)}개</b>"
+                    + (f" · 비트코인 -2%↓라 쉰 시간 {D['btcOff']}번" if D.get("btcOff") else "") + "\n"
+                    + (f"· 조건은 맞았는데 경고로 뺀 코인: " + ", ".join(f"{k}({v})" for k, v in near) + "\n" if near else "")
+                    + f"· 자동매매 {'실전' if coin_trade.LIVE else '연습'} · 지금 들고 있거나 주문 중 {len(held)}개"
+                    + (f" · 고정 IP 이번 달 {coin_trade.fx_count()}번 (500번까지)" if coin_trade.PX else "")
+                    + "\n봇은 계속 찾고 있어요 · 내일 6시부터 다시 사요")
     n = coin_trade.fx_count()
     mon = now.strftime("%Y-%m")
     for lim, ic in ((350, "⚠️"), (450, "🚨")):
