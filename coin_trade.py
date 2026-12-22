@@ -279,7 +279,9 @@ def run(st, now, pres, msgs, quick=False):
                 if LIVE and filled * it["limit"] < 5500:       # 5천 원 밑으로 조금만 사지면 거래소 최소 주문이 안 돼서 팔 수가 없음
                     msgs.append(f"{TAG} · {it['name']}\n⚠️ 아주 조금만 사졌어요 ({_num(filled)}개 · 약 {_w(filled * it['limit'])}원) → 최소 주문(5천 원)보다 작아서 자동매매에서 뺐어요. 앱에서 직접 정리해 주세요")
                     continue
-                it.update(state="hold", qty=filled, entry=it.get("avg") or it["limit"], tps=[])
+                it.update(state="hold", qty=filled, entry=it.get("avg") or it["limit"], tps=[], filledAt=f"{now:%Y-%m-%d %H:%M}")
+                if s == "미체결 취소" or not it.get("pp"):
+                    it["nopaper"] = True      # 모의 계산은 안 샀다고 봄 → 정리는 1분 확인이 직접 (손절·지키기·12시간·3일)
                 left, lines = filled, []
                 for n, (pct, frac) in enumerate(TPS):
                     q = left if n == len(TPS) - 1 else math.floor(filled * frac * 1e8) / 1e8
@@ -298,6 +300,9 @@ def run(st, now, pres, msgs, quick=False):
                             f"🎯 익절 지정가 매도 걸어둠: " + " · ".join(lines) + "\n"
                             + ("손절 -5% · +10% 절반 팔린 뒤엔 산 가격 아래로 오면 정리" if UP else "손절 -5% · +7% 넘으면 +3% 지키기"))
             if it["state"] == "hold":
+                if it.get("nopaper"):          # 12/22: 실제로는 사졌는데 모의는 '안 사짐' → 바로 팔지 말고 1분 확인이 규칙대로 관리
+                    keep.append(it)
+                    continue
                 if u.get("peakPct") is not None:
                     it["pk"] = max(float(it.get("pk") or 0), float(u["peakPct"]))
                 it["perr"] = int(it.get("perr") or 0) + 1 if s in ("오류", "", "신호봉을 못 찾음") else 0
@@ -475,6 +480,12 @@ def guard(st, msgs, price_fn=None):
             line, why = e * 1.03, "+3% 지키기"
         if UP and (it.get("halfSent") or it["peakPx"] >= e * 1.10):
             line, why = e, "본전 지키기"
+        if it.get("nopaper") and p > line and it.get("filledAt"):   # 모의 계산이 없는 자리: 12시간 +3% 못 감 · 3일 정리도 직접
+            hrs = (now - _dt.strptime(it["filledAt"], "%Y-%m-%d %H:%M")).total_seconds() / 3600
+            if hrs >= 72:
+                line, why = p * 2, "3일 정리"
+            elif hrs >= 12 and it["peakPx"] < e * 1.03 and 6 <= now.hour < 23:
+                line, why = p * 2, "12시간 +3% 못 감"
         if p > line and not it.get("closing"):
             keep.append(it)
             continue
