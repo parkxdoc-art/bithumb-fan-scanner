@@ -189,7 +189,14 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
         it["pp"] = dict(pp)       # 모의 계산 기록이 지워져도 이걸로 다시 계산 (손절 놓치지 않게)
     try:
         if LIVE:
-            if krw() < px * vol * 1.003:
+            acc = accounts()
+            mine = acc.get(r["market"].split("-")[1]) or {}
+            have = (float(mine.get("balance") or 0) + float(mine.get("locked") or 0)) * px
+            if have >= 5000 and not any(x["market"] == r["market"] and x["state"] in ("buy", "hold") for x in a):
+                # 12/22: 엉아가 이미 가진 코인은 봇이 안 삼 (봇 코인과 섞이지 않게)
+                msgs.append(f"{TAG} · {nm}\n⏭️ 엉아가 이미 가진 코인(약 {_w(have)}원어치)이라 자동매매는 안 사요")
+                return
+            if float((acc.get("KRW") or {}).get("balance") or 0) < px * vol * 1.003:
                 msgs.append(f"{TAG} · {nm}\n⚠️ 원화가 모자라서 못 사요 (필요 {_w(px * vol)}원)")
                 return
             o, p2 = limit_order(r["market"], "bid", px, vol, f"pump-{int(time.time())}")
