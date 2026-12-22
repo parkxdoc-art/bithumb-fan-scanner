@@ -78,7 +78,9 @@ def balance():
         raise RuntimeError(f"잔고 조회 실패 ({j.get('msg_cd')}): {j.get('msg1')}")
     out2 = (j.get("output2") or [{}])[0]
     held = [dict(code=x["pdno"], name=x["prdt_name"], qty=int(x["hldg_qty"]), avg=float(x["pchs_avg_pric"]),
-                 now=float(x["prpr"]), pct=float(x["evlu_pfls_rt"])) for x in j.get("output1", []) if int(x.get("hldg_qty", 0)) > 0]
+                 now=float(x["prpr"]), pct=float(x["evlu_pfls_rt"]),
+                 sell=int(float(x.get("ord_psbl_qty", x["hldg_qty"]) or 0)))       # 12/22: 지금 팔 수 있는 수량 (익절 주문에 묶인 건 빠짐)
+            for x in j.get("output1", []) if int(x.get("hldg_qty", 0)) > 0]
     summ = dict(cash=int(float(out2.get("dnca_tot_amt", 0))), total=int(float(out2.get("tot_evlu_amt", 0))),
                 stock=int(float(out2.get("scts_evlu_amt", 0))))
     return held, summ

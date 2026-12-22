@@ -162,28 +162,66 @@ def _tp(code, p, today, out):
 
 
 def _sell(code, p, today, why, out, close=False):
-    if (p.get("tpOrd") or {}).get("date") == today:
-        kis.cancel(p["tpOrd"])
-        time.sleep(1)                   # 12/22: 익절 주문에 묶인 주식이 풀릴 때까지 잠깐
+    """12/22 정리 매도 안전장치 (코인 손절에서 타이밍 놓친 일 막기):
+    ① 걸려 있는 익절 주문 취소 → ② 잔고에서 '지금 팔 수 있는 수량'이 풀릴 때까지 확인(최대 6초, 그 사이 익절로 다 팔렸으면 끝)
+    → ③ 풀린 수량만 매도(나머지는 1분 뒤 다시) → 실패하면 가격과 상관없이 1분마다 다시 시도 + 알림(처음·3번째·30번마다)"""
+    o0 = p.get("tpOrd") or {}
+    if o0.get("date") == today and not o0.get("cancelled"):
+        try:
+            kis.cancel(o0)              # 이미 체결됐거나 만료면 False — 어느 쪽이든 아래에서 잔고로 확인
+        except Exception:
+            pass
+        o0["cancelled"] = True
+    h = None
+    try:
+        for i in range(7):
+            held, _ = kis.balance()
+            h = next((x for x in held if x["code"] == code), None)
+            if not h or h.get("sell", h["qty"]) >= h["qty"]:
+                break
+            time.sleep(1)
+    except Exception as e:
+        return _sell_fail(code, p, today, why, out, f"잔고 확인 실패: {e}")
+    if not h:                           # 취소하는 사이 익절 지정가로 다 팔림
+        p["selling"] = "익절"
+        p.pop("closing", None)
+        out.append(f"🎯 {_ic(p['kind'])} {p['name']} 정리하려는 사이 익절 지정가로 다 팔렸어요")
+        return
+    q = int(h.get("sell", h["qty"]))
+    if q < 1:
+        return _sell_fail(code, p, today, why, out, f"팔 수 있는 수량이 0주예요 (보유 {h['qty']}주, 주문에 묶여 있음)")
     try:
         if close:
             try:
-                lim = krx.floor_tick(p.get("now", p["entry"]) * 1.1)
-                kis.order("sell", code, p["qty"], lim, "02")      # 장중엔 안 팔리고 종가 동시호가에 시장가로
+                lim = krx.floor_tick((h.get("now") or p.get("now") or p["entry"]) * 1.1)
+                kis.order("sell", code, q, lim, "02")      # 장중엔 안 팔리고 종가 동시호가에 시장가로
                 how = "종가에 팔림(조건부지정가)"
             except Exception:
-                kis.order("sell", code, p["qty"], 0, "01")
+                kis.order("sell", code, q, 0, "01")
                 how = "시장가"
         else:
-            kis.order("sell", code, p["qty"], 0, "01")
+            kis.order("sell", code, q, 0, "01")
             how = "시장가"
-        p["selling"] = why
-        p.pop("sellErr", None)
-        out.append(f"🔴 {_ic(p['kind'])} {p['name']} 매도 주문 ({why} · {how})")
     except Exception as e:
-        if p.get("sellErr") != today:   # 1분마다 다시 시도하되 알림은 하루 한 번
-            out.append(f"⚠️ {p['name']} {why} 매도 주문 실패 (1분마다 다시 시도): {e}")
-        p["sellErr"] = today
+        return _sell_fail(code, p, today, why, out, str(e)[:120])
+    p["selling"] = why
+    p["sellMkt"] = time.time() if how == "시장가" else None
+    p.pop("closing", None)
+    p.pop("sellFail", None)
+    out.append(f"🔴 {_ic(p['kind'])} {p['name']} {q}주 매도 주문 ({why} · {how})"
+               + (f" · 나머지 {h['qty'] - q}주는 풀리면 1분 뒤 다시" if q < h["qty"] else ""))
+
+
+def _sell_fail(code, p, today, why, out, info):
+    """정리 매도 실패: 가격과 상관없이 1분마다 다시 시도 · 알림은 처음·3번째·이후 30번마다"""
+    p["closing"] = why
+    p["sellFail"] = int(p.get("sellFail") or 0) + 1
+    n = p["sellFail"]
+    if n == 1:
+        out.append(f"⚠️ {p['name']} {why} 매도가 안 됐어요: {info} → 1분마다 다시 시도해요")
+    elif n == 3 or n % 30 == 0:
+        out.append(f"🚨 {p['name']} {why} 매도가 {n}번째 안 되고 있어요: {info}\n"
+                   "👉 한투 앱에서 이 종목 미체결 주문을 취소하고 직접 시장가로 팔아 주세요 (팔면 봇이 알아서 정리해요)")
 
 
 def _sync(S, now, today, out, held, summ):
@@ -236,9 +274,14 @@ def _sync(S, now, today, out, held, summ):
             continue
         p["now"], p["qty"] = h["now"], h["qty"]
         if p.get("selling"):
+            # 12/22: 시장가로 팔았는데 2분 지나도 남아 있으면(묶여 있던 나머지 등) 다시 정리
+            if p.get("sellMkt") and time.time() - p["sellMkt"] > 120:
+                why = p.pop("selling")
+                p["sellMkt"] = None
+                _sell(code, p, today, f"{why} 남은 수량", out)
             continue
-        if h["now"] <= p["stop"]:
-            _sell(code, p, today, "손절", out)
+        if p.get("closing") or h["now"] <= p["stop"]:     # 손절선에 닿으면 바로 (실패했던 정리는 가격과 상관없이 다시)
+            _sell(code, p, today, p.get("closing") or "손절", out)
             continue
         _tp(code, p, today, out)
 
@@ -335,6 +378,15 @@ def guard(st, now):
     try:
         held, summ = kis.balance()
         _sync(S, now, today, out, held, summ)
+        # 12/22: 손절선 1% 안쪽까지 내려온 종목이 있으면 이번 1분 안에서 15초마다 3번 더 확인 (손절 타이밍 덜 놓치게)
+        for _ in range(3):
+            near = [p for p in S.get("pos", {}).values()
+                    if not p.get("selling") and p.get("now") and p.get("stop") and p["now"] <= p["stop"] * 1.01]
+            if not near:
+                break
+            time.sleep(15)
+            held, summ = kis.balance()
+            _sync(S, now, today, out, held, summ)
         S["guardErr"] = 0
     except Exception as e:
         print("한투 1분 확인 실패", type(e).__name__, str(e)[:100], flush=True)
