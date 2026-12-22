@@ -167,7 +167,7 @@ def main():
         data["fetchedAt"] = datetime.fromtimestamp(fetched, real.KST).strftime("%Y-%m-%d %H:%M")
         try:   # 12/22: 자동매매 목록 백업 (기록 캐시가 없어지거나 예전 것이 불러와질 때 alerts.py가 되살림)
             _s = json.load(open(STATE))
-            bot = dict(savedAt=_s.get("savedAt", ""), auto=_s.get("auto", []))
+            bot = dict(savedAt=_s.get("savedAt", ""), auto=_s.get("auto", []), seenBuy=_s.get("seenBuy", []))
         except Exception:
             bot = prev.get("bot")
         rec = dict(orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data, bot=bot)

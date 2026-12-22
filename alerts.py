@@ -85,6 +85,7 @@ def restore(st):
         return []
     if bk.get("savedAt", "") > st.get("savedAt", ""):
         st["auto"] = bk.get("auto", [])
+        st["seenBuy"] = sorted(set(st.get("seenBuy") or []) | set(bk.get("seenBuy") or []))
         st["keyOk"] = True
         return [f"🛟 빗썸 자동매매 기록을 백업({bk['savedAt']})으로 되돌렸어요 · 지켜보는 코인·주문 {len(st['auto'])}개\n(저장 기록이 예전 것으로 불러와져서 바로잡았어요)"]
     return []
@@ -313,12 +314,26 @@ def main():
     st = load()
     test = os.environ.get("ALERT_TEST") == "1"
     msgs, errs = restore(st), []
+    if not UPBIT and coin_trade.LIVE and st.get("recRun") != os.environ.get("GITHUB_RUN_ID", ""):
+        try:              # 12/22: 실행이 새로 시작될 때 한 번 — 기록에 없는 봇 매수 주문 찾아서 정리
+            coin_trade.reconcile(st, msgs)
+            st["recRun"] = os.environ.get("GITHUB_RUN_ID", "")
+        except Exception as e:
+            print("주문 맞추기 실패", type(e).__name__)
     for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
         try:
             msgs += fn(st, now)
         except Exception as e:
             traceback.print_exc()
             errs.append(f"{name}: {str(e)[:80]}")
+        save(st)      # 12/22: 단계마다 저장 (뒤 단계에서 멈춰도 방금 낸 주문 기록은 남게)
+    n = coin_trade.fx_count()
+    mon = now.strftime("%Y-%m")
+    for lim, ic in ((350, "⚠️"), (450, "🚨")):
+        if n >= lim and st.get(f"fx{lim}") != mon:
+            st[f"fx{lim}"] = mon
+            msgs.append(f"{ic} 고정 IP(Fixie) 이번 달 {n}번 사용 (무료 500번) — 다 쓰면 {('업비트' if UPBIT else '빗썸')} 주문이 막혀요. "
+                        "Fixie 사이트에서 사용량을 확인하거나 유료로 올리는 걸 생각해 주세요")
     save(st)
     for m in msgs:
         send(m + f"\n\n<a href=\"{APP}\">스캐너 열기</a>")

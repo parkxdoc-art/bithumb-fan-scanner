@@ -60,7 +60,27 @@ def _token(params=None):
     return f"{h}.{p}.{sig}"
 
 
+FX_FILE = "alerts_state_fixie.json"     # 12/22: Fixie(고정 IP) 무료 한 달 500번 — 몇 번 썼는지 세기 (캐시에 같이 저장됨)
+
+
+def fx_count(add=0):
+    from datetime import datetime as _dt
+    mon = _dt.now(KST).strftime("%Y-%m")
+    try:
+        d = json.load(open(FX_FILE))
+    except Exception:
+        d = {}
+    if add and PX:
+        d[mon] = int(d.get(mon) or 0) + add
+        try:
+            json.dump(d, open(FX_FILE, "w"))
+        except Exception:
+            pass
+    return int(d.get(mon) or 0)
+
+
 def api(method, path, params=None):
+    fx_count(1)
     hd = {"Authorization": f"Bearer {_token(params)}"}
     if method == "POST":
         r = requests.post(API + path, json=params, headers=hd, timeout=15, proxies=PX)
@@ -174,6 +194,7 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
                 return
             o, p2 = limit_order(r["market"], "bid", px, vol, f"pump-{int(time.time())}")
             it["buyId"] = _oid(o)
+            st["seenBuy"] = (st.get("seenBuy") or [])[-200:] + [it["buyId"]]
             it["limit"] = p2
         a.append(it)
         msgs.append(f"{TAG} · {nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · 3시간 안에 안 사지면 취소" + (" · 💪 강해서 크게" if big and BIG != AMT else "")
@@ -333,8 +354,19 @@ def run(st, now, pres, msgs, quick=False):
 # ───────────── 들고 있으면 1분마다 손절·지키는 선 확인 (12/22) ─────────────
 def _prices(markets):
     u = "https://api.upbit.com/v1/ticker" if UP else "https://api.bithumb.com/v1/ticker"
-    r = requests.get(u, params=dict(markets=",".join(markets)), timeout=10).json()
-    return {x["market"]: float(x["trade_price"]) for x in r}
+    try:
+        r = requests.get(u, params=dict(markets=",".join(markets)), timeout=10).json()
+        return {x["market"]: float(x["trade_price"]) for x in r}
+    except Exception:
+        out = {}                # 한 코인이 거래 정지 등으로 오류면 나머지라도 따로따로
+        for m in markets:
+            try:
+                out[m] = float(requests.get(u, params=dict(markets=m), timeout=10).json()[0]["trade_price"])
+            except Exception:
+                pass
+        if not out:
+            raise
+        return out
 
 
 def close_pos(it, price=None):
@@ -342,9 +374,16 @@ def close_pos(it, price=None):
     돌려줌: (끝났는지, 이번에 판 수량, 설명). 끝나지 않았으면 다음 확인 때 다시 시도."""
     sold = 0.0
     for t in it.get("tps", []):
-        if not t.get("id"):
+        if not t.get("id") or t.get("gone"):
             continue
-        o = get_order(t["id"])
+        try:
+            o = get_order(t["id"])
+        except RuntimeError as e:
+            if "404" in str(e) or "not_found" in str(e).lower():   # 거래소에 없는 주문 = 이미 끝난 것
+                t["gone"] = True
+                t["done"] = True
+                continue
+            raise
         if o.get("state") == "wait":
             cancel(t["id"])
             for _ in range(5):
@@ -354,7 +393,7 @@ def close_pos(it, price=None):
                     break
         sold += float(o.get("executed_volume") or 0)
         t["done"] = o.get("state") != "wait"
-    if any(t.get("id") and not t.get("done") for t in it.get("tps", [])):
+    if any(t.get("id") and not t.get("done") and not t.get("gone") for t in it.get("tps", [])):
         return False, 0.0, "익절 주문이 아직 안 취소됐어요"
     need = float(it.get("qty") or 0) - sold - float(it.get("soldMkt") or 0)
     px = price or float(it.get("entry") or 0)
@@ -445,10 +484,54 @@ def guard(st, msgs, price_fn=None):
             done, q, info = close_pos(it, p) if LIVE else (True, it.get("qty"), "")
         except Exception as ex:
             done, q, info = False, 0, str(ex)[:120]
-        if done:
+        if done and LIVE and info == "남은 수량 없음":
+            msgs.append(f"{TAG} · {it['name']}\n🎉 익절 지정가가 이미 다 팔려 있었어요 (+{TPS[-1][0]}%)")
+        elif done:
             msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 1분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
                         + (f" · {info}" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
         else:
             _fail(it, msgs, info)
             keep.append(it)
     st["auto"] = keep
+
+
+def reconcile(st, msgs):
+    """12/22 빗썸 실전: 실행이 새로 시작될 때 한 번 — 봇이 낸 매수 주문(pump-) 중 기록에 없는 게 있으면
+    (주문 넣고 기록 저장 전에 멈춘 경우) 안 사졌으면 취소, 사졌으면 봇 목록에 넣어서 익절 주문·손절을 이어서 함"""
+    if UP or not LIVE:
+        return
+    import real
+    from datetime import datetime as _dt
+    known = set(st.get("seenBuy") or []) | {it.get("buyId") for it in st.get("auto", [])}
+    fx_count(1)
+    lst = real._get("/v1/orders", "states[]=wait&states[]=done&states[]=cancel&limit=100&order_by=desc")
+    now = _dt.now(KST).replace(tzinfo=None)
+    for o in lst:
+        oid = _oid(o)
+        cid = str(o.get("client_order_id") or "")
+        if o.get("side") != "bid" or not cid.startswith("pump-") or oid in known:
+            continue
+        try:
+            made = _dt.fromisoformat(str(o.get("created_at"))[:19])
+        except Exception:
+            continue
+        if now - made > timedelta(days=3):
+            continue
+        st.setdefault("seenBuy", []).append(oid)
+        nm = o.get("market")
+        if o.get("state") == "wait" and float(o.get("executed_volume") or 0) <= 0:
+            cancel(oid)
+            msgs.append(f"🛟 {TAG} · {nm}\n기록에 없는 매수 주문이 거래소에 남아 있어서 취소했어요")
+            continue
+        q = float(o.get("executed_volume") or 0)
+        if q <= 0:
+            continue
+        if o.get("state") == "wait":
+            cancel(oid)
+        bal = float((accounts().get(nm.split("-")[1]) or {}).get("balance") or 0)
+        if bal < q * 0.99:            # 이미 판 것 (기록만 없어진 경우) → 건드리지 않음
+            continue
+        px = float(o.get("price") or 0)
+        st.setdefault("auto", []).append(dict(id=f"{nm}|rec-{oid[:8]}", market=nm, name=nm, limit=px, vol=q, amt=round(px * q),
+                                              placed=f"{made:%Y-%m-%d %H:%M}", state="buy", buyId=oid))
+        msgs.append(f"🛟 {TAG} · {nm}\n기록에 없던 매수 체결({_num(q)}개)을 찾아서 봇 목록에 다시 넣었어요 → 익절 주문 걸고 손절 지켜봐요")

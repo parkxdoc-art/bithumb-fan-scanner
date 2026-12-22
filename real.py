@@ -40,6 +40,19 @@ def _token(qs):
 def _get(path, qs=""):
     """개인 API 조회 (GET만). 키·주소는 오류 문구에도 안 넣어요"""
     px = _env("BITHUMB_PROXY")
+    try:                       # Fixie 사용 횟수 세기 (coin_trade.fx_count와 같은 파일)
+        import json as _j
+        from datetime import datetime as _d, timedelta as _t, timezone as _z
+        mon = _d.now(_z(_t(hours=9))).strftime("%Y-%m")
+        try:
+            d = _j.load(open("alerts_state_fixie.json"))
+        except Exception:
+            d = {}
+        if px:
+            d[mon] = int(d.get(mon) or 0) + 1
+            _j.dump(d, open("alerts_state_fixie.json", "w"))
+    except Exception:
+        pass
     r = requests.get(API + path + ("?" + qs if qs else ""), headers={"Authorization": "Bearer " + _token(qs)},
                      timeout=15, proxies={"http": px, "https": px} if px else None)
     try:
