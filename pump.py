@@ -954,7 +954,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 tradesName=variants[real]["name"],
                 quarterNames=[f"{a[:10]}~" for a, _ in quarter_edges],
                 variants=variants, best=best, bestName=variants[best]["name"],
-                trades=all_trades[real])
+                trades=all_trades[real], **({"allTrades": all_trades} if (body or {}).get("allTrades") else {}))
 
 
 # ───────── 급등한 코인 비교 (하니엉아가 고른 코인들의 공통점 찾기) ─────────

@@ -14,10 +14,15 @@ import app  # noqa: E402
 import scanner  # noqa: E402
 import pump  # noqa: E402
 
-pump.BT_VARIANTS = pump.BT_VARIANTS[:1]
+B0 = pump.BT_VARIANTS[0]
+LOCKS = [("지금: +7% 찍으면 +3% 지키기", (7, 3)), ("+8% → +4%", (8, 4)), ("+10% → +3%", (10, 3)), ("+10% → +5%", (10, 5)),
+         ("+12% → +6%", (12, 6)), ("+15% 전 지키기 없음 (손절 -5% · 익절 +15%만)", None)]
+pump.BT_VARIANTS = [B0] + [(nm,) + tuple(B0[1:-1]) + (dict(B0[-1], lock=lk),) for nm, lk in LOCKS[1:]]
 fn, mk, _ = app.KINDS["pumpbt"]
 t0 = time.time()
-res = fn(mk({}), progress=lambda d, t, m: None)
+body = mk({})
+body["allTrades"] = True
+res = fn(body, progress=lambda d, t, m: None)
 p = res["params"]
 fee, slip = p["feePct"] / 100, p["slipPct"] / 100
 trades = res["trades"]
@@ -51,7 +56,7 @@ def sim(step, lock_hourly=False, la=7, lp=3, conf=1):
         k = datetime.fromisoformat(str(t["entryTime"])[:19])
         j = datetime.fromisoformat(str(t["exitTime"])[:19])
         why0 = t["why"]
-        key = (t["market"], str(t["entryTime"]))
+        key = (t["market"], str(t["entryTime"]), str(t["exitTime"]))
         if key not in CACHE:
             try:
                 CACHE[key] = minutes(t["market"], k, j + timedelta(hours=1, minutes=5))
@@ -107,19 +112,17 @@ A = [trades[i]["won"] for i in order]
 line = lambda nm, ws: (f"{nm}: {sum(ws):+,.0f}원 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · "
                        f"최대 손실 구간 {dd(ws):,.0f} · 번돈/잃은돈 {pf(ws):.2f} · 가장 크게 잃은 1번 {min(ws):,.0f}")
 out = [line("1시간봉 백테스트 (손절선 그 가격)", A)]
-V = [("지금: +7% 찍으면 +3% 지키기", dict()),
-     ("+7% → +2%", dict(la=7, lp=2)), ("+7% → +1%", dict(la=7, lp=1)), ("+6% → +2%", dict(la=6, lp=2)),
-     ("+8% → +3%", dict(la=8, lp=3)), ("+8% → +4%", dict(la=8, lp=4)), ("+10% → +3%", dict(la=10, lp=3)),
-     ("+10% → +5%", dict(la=10, lp=5)), ("+12% → +6%", dict(la=12, lp=6)),
-     ("+7% → +3% · 1분 종가 2번 연속 깨지면", dict(conf=2)), ("+7% → +3% · 3번 연속", dict(conf=3)),
-     ("+7% → +2% · 2번 연속", dict(lp=2, conf=2)), ("지키기 없음 (손절 -5% · 익절 +15%만)", dict(la=999))]
-res2 = []
-for nm, kw in V:
-    rows, miss = sim(1, **kw)
+ALL = res["allTrades"]
+for vi, (nm, lk) in enumerate(LOCKS):
+    trades = ALL[vi]
+    order = sorted(range(len(trades)), key=lambda i: str(trades[i]["exitTime"]))
+    la, lp = lk if lk else (999, 0)
+    rows, miss = sim(1, la=la, lp=lp)
     ws = [rows[i][1] for i in order]
+    hw = [trades[i]["won"] for i in order]
     half = len(ws) // 2
-    res2.append((nm, ws, sum(ws[:half]), sum(ws[half:]), sum(r[2] == "익절" for r in rows)))
-    out.append(line(nm, ws) + f" · 앞 {sum(ws[:half]):+,.0f} / 뒤 {sum(ws[half:]):+,.0f} · 익절 {res2[-1][4]}번")
+    out.append(line(nm, ws) + f" · 앞 {sum(ws[:half]):+,.0f} / 뒤 {sum(ws[half:]):+,.0f} · 익절 {sum(r[2] == '익절' for r in rows)}번 · 매매 {len(ws)}"
+               + f" (1시간봉으로는 {sum(hw):+,.0f})" + (f" · 1분봉 없음 {miss}" if miss else ""))
     print(out[-1], flush=True)
 txt = f"[빗썸] 🧪 1분 확인 +3% 지키기 선 비교 (급등주 최종본 1년 · 매매 {len(trades)}개 · 한 번 {p['invest']:,.0f}원)\n\n" + "\n\n".join(out)
 print("===== 결과 =====\n" + txt)
