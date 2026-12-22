@@ -78,6 +78,12 @@ jobs:
             now=$(date +%s)
             next=$(( (now / 3600 + 1) * 3600 + 180 ))   # 다음 정각 + 3분
             [ $next -ge $end ] && break
+            # 12/22: 국장은 9:33(KST)에 한 번 더 — 9:03에 한투 아침 매수를 못 걸었을 때만 다시 시도 (이미 걸었으면 아무것도 안 함)
+            t933=$(( now / 86400 * 86400 + 1980 ))     # 오늘 00:33 UTC = 09:33 KST
+            if [ "$EXCHANGE" = "krx" ] && [ $t933 -gt $now ] && [ $t933 -lt $next ]; then
+              sleep $(( t933 - now ))
+              python krx_alerts.py || echo "9:33 확인 실패"
+            fi
             # 12/22: 정각 사이엔 들고 있는 코인 손절·지키는 선만 현재가로 확인 (코인만) — 들고 있으면 1분마다, 없으면 10분마다
             gap=60
             while [ "$EXCHANGE" != "krx" ] && [ $(( $(date +%s) + gap + 30 )) -lt $next ]; do

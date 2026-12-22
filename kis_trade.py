@@ -172,16 +172,18 @@ def run(st, now, r=None):
         return
     S = st.setdefault("kis", {})
     hourkey = f"{now:%Y-%m-%d %H}"
-    if S.get("last") == hourkey:
-        return
-    S["last"] = hourkey
     today = f"{now:%Y-%m-%d}"
+    # 12/22: 아침 매수는 9:03 · 9:33 · 10:03 세 번 시도 (앞에서 못 걸었을 때만 · 한 번 걸면 S["bought"]로 다시 안 삼)
+    buy_try = (now.hour == 9 or (now.hour == 10 and now.minute < 30)) and S.get("bought") != today
+    if S.get("last") == hourkey and not buy_try:
+        return
     out = []
     try:
         idx = krx.fetch_days("KOSPI", 3)
         if not idx or f"{idx[-1]['t']:%Y-%m-%d}" != today:
-            print("한투: 오늘은 장이 안 열렸어요")
-            return
+            print(f"한투 {now:%H:%M}: 오늘은 장이 안 열렸어요 ({'코스피 일봉 못 받음' if not idx else '마지막 일봉 ' + format(idx[-1]['t'], '%Y-%m-%d')})", flush=True)
+            return                      # 12/22: '이번 시간 끝'으로 표시하지 않음 → 다음 시도(9:33·10:03·다음 정각)에 다시 확인
+        S["last"] = hourkey
         pos = S.setdefault("pos", {})
         # 12/17 최종본(익절 +3%)으로 바뀌기 전에 산 종목도 익절가를 +3%로 맞춤 (걸린 익절 주문은 취소 후 다시)
         for code, p in pos.items():
@@ -195,7 +197,7 @@ def run(st, now, r=None):
                             pass
                     p["tp"], p["tpOrd"] = want, None
                     out.append(f"🔁 {p['name']} 익절가를 +3%({_w(want)}원)로 바꿈")
-        if now.hour == 9:
+        if buy_try:
             _buy(S, today, out)
         held, summ = kis.balance()
         hmap = {h["code"]: h for h in held}
