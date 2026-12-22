@@ -107,7 +107,16 @@ def _buy(S, today, out):
     S["pending"] = {}
     free = None if AUTO else max(SLOTS - _held_n(S.get("pos", {})), 0)   # 12/19: 예전 계획(10자리)이 남아 있어도 지금 자리 수만큼만
     picks = []
+    mine = set()
+    if not kis.PAPER:                   # 12/22 실전: 엉아가 이미 가진 종목은 봇이 안 삼 (봇 주식과 섞여서 손절 때 엉아 주식까지 팔지 않게)
+        try:
+            mine = {h["code"] for h in kis.balance()[0]} - set(S.get("pos", {}))
+        except Exception:
+            pass
     for x in p.get("list", []):
+        if x["code"] in mine:
+            out.append(f"⏭️ {x['name']} 엉아가 이미 가진 종목이라 자동매매는 안 사요")
+            continue
         if free is not None:
             if free <= 0:
                 out.append(f"⏸️ {x['name']} 자리({SLOTS}칸)가 다 차서 안 사요")
