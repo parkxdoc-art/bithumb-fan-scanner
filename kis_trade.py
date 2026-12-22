@@ -17,6 +17,7 @@ AMT = float(os.environ.get("KIS_AMOUNT") or 200000)      # 종목당 금액 (12/
 SLOTS = int(os.environ.get("KIS_SLOTS") or 5)       # 12/19: 실전 계획(100만 원 ÷ 5칸)과 똑같이 5자리
 SL = {"E": 12, "P": 10}
 TP = {"E": 3, "P": 3}      # 12/17 최종본: 둘 다 익절 +3%
+NEAR, RESUME = 1.0, 2.0    # 12/22: 손절선 +1% 안으로 오면 익절 주문을 미리 취소(주식을 풀어둠) · 손절선 +2% 위로 다시 올라가면 익절 주문 다시 걸기
 
 
 def _w(v):
@@ -145,7 +146,7 @@ def _tp(code, p, today, out):
     if p["kind"] not in TP or p.get("selling"):
         return
     o0 = p.get("tpOrd") or {}
-    if o0.get("date") == today:
+    if o0.get("date") == today and not o0.get("cancelled"):
         if p["qty"] <= o0.get("qty", p["qty"]):
             return
         kis.cancel(o0)                  # 12/22: 매수가 나눠 체결돼 수량이 늘었음 → 익절 주문을 전체 수량으로 다시
@@ -210,6 +211,38 @@ def _sell(code, p, today, why, out, close=False):
     p.pop("sellFail", None)
     out.append(f"🔴 {_ic(p['kind'])} {p['name']} {q}주 매도 주문 ({why} · {how})"
                + (f" · 나머지 {h['qty'] - q}주는 풀리면 1분 뒤 다시" if q < h["qty"] else ""))
+
+
+def _tp_hold(code, p, today, out):
+    """12/22: 손절선 가까이 오면 익절 주문을 미리 취소하고 주식이 다 풀렸는지 확인 → 손절선에 닿는 순간 바로 시장가로 팔 수 있게"""
+    o0 = p.get("tpOrd") or {}
+    if o0.get("date") == today and not o0.get("cancelled"):
+        try:
+            kis.cancel(o0)
+        except Exception:
+            pass
+        o0["cancelled"] = True
+    p["tpHold"] = True
+    h = None
+    try:
+        for i in range(7):
+            held, _ = kis.balance()
+            h = next((x for x in held if x["code"] == code), None)
+            if not h or h.get("sell", h["qty"]) >= h["qty"]:
+                break
+            time.sleep(1)
+    except Exception as e:
+        out.append(f"🛡️ {p['name']} 손절선 가까이 와서 익절 주문을 취소했어요 (잔고 확인은 다음에: {str(e)[:60]})")
+        return
+    if not h:
+        p["selling"] = "익절"
+        out.append(f"🎯 {_ic(p['kind'])} {p['name']} 익절 주문을 취소하려는 사이 다 팔렸어요")
+        return
+    p["qty"] = h["qty"]
+    free = h.get("sell", h["qty"])
+    out.append(f"🛡️ {_ic(p['kind'])} {p['name']} 손절선({_w(p['stop'])}원) 가까이 와서 익절 주문을 미리 취소했어요"
+               + (f" · {h['qty']}주 바로 팔 수 있음" if free >= h["qty"] else f" · {free}/{h['qty']}주만 풀림 (나머지 확인 중)")
+               + f" → 손절선 닿으면 바로 시장가 · {_w(p['stop'] * (1 + RESUME / 100))}원 위로 올라가면 익절 다시 걸어요")
 
 
 def _sell_fail(code, p, today, why, out, info):
@@ -283,6 +316,15 @@ def _sync(S, now, today, out, held, summ):
         if p.get("closing") or h["now"] <= p["stop"]:     # 손절선에 닿으면 바로 (실패했던 정리는 가격과 상관없이 다시)
             _sell(code, p, today, p.get("closing") or "손절", out)
             continue
+        if h["now"] <= p["stop"] * (1 + NEAR / 100):      # 12/22: 손절선 가까이 → 익절 주문 미리 취소
+            if not p.get("tpHold"):
+                _tp_hold(code, p, today, out)
+            continue
+        if p.get("tpHold"):
+            if h["now"] < p["stop"] * (1 + RESUME / 100):  # 사이 구간: 그대로 (왔다 갔다 하며 주문 넣고 빼지 않게)
+                continue
+            p.pop("tpHold", None)
+            out.append(f"↩️ {p['name']} 손절선에서 다시 멀어져서 익절 주문을 다시 걸어요")
         _tp(code, p, today, out)
 
 
@@ -381,7 +423,7 @@ def guard(st, now):
         # 12/22: 손절선 1% 안쪽까지 내려온 종목이 있으면 이번 1분 안에서 15초마다 3번 더 확인 (손절 타이밍 덜 놓치게)
         for _ in range(3):
             near = [p for p in S.get("pos", {}).values()
-                    if not p.get("selling") and p.get("now") and p.get("stop") and p["now"] <= p["stop"] * 1.01]
+                    if not p.get("selling") and p.get("now") and p.get("stop") and p["now"] <= p["stop"] * (1 + NEAR / 100)]
             if not near:
                 break
             time.sleep(15)
