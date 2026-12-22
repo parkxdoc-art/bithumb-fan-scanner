@@ -15,6 +15,12 @@ def main():
     rc = kis_trade.guard(st, now)
     if rc != 3:
         krx_alerts.save(st)
+        try:                  # 12/22: 체결·매도로 기록이 바뀌었으면 잠금 백업도 새로
+            import kis_backup
+            kis_backup.push(st)
+            krx_alerts.save(st)
+        except Exception as e:
+            print("한투 백업 건너뜀", type(e).__name__)
     print(f"{now:%H:%M} 한투 1분 확인 {'쉼' if rc == 3 else '함'}")
     return rc
 

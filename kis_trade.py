@@ -292,7 +292,14 @@ def _sync(S, now, today, out, held, summ):
                        + (f" · 익절 {_w(pos[code]['tp'])}" if k in TP else ""))
     # 팔린 종목 정리 (잔고 조회가 비어서 왔는데 주식 평가금은 있으면 잘못 온 걸로 보고 이번엔 건너뜀)
     for code in list(pos) if (held or not summ.get("stock")) else []:
+        if code in hmap:
+            pos[code].pop("miss", None)
         if code not in hmap:
+            # 12/22: 잔고 조회가 한 번 잘못 와서 종목이 빠져 보이면 손절 감시를 놓침 → 팔려고 한 종목이 아니면 2번 연속 안 보일 때만 정리
+            if not pos[code].get("selling") and not pos[code].get("closing"):
+                pos[code]["miss"] = int(pos[code].get("miss") or 0) + 1
+                if pos[code]["miss"] < 2:
+                    continue
             p = pos.pop(code)
             why = p.get("selling") or ("익절" if (p.get("tpOrd") or {}).get("date") else "정리")
             ref = p["tp"] if why == "익절" and p.get("tp") else p.get("now", p["entry"])

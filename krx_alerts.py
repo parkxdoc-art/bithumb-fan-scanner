@@ -37,6 +37,7 @@ def load():
 
 
 def save(st):
+    st["savedAt"] = datetime.now(krx.KST).strftime("%Y-%m-%d %H:%M:%S")
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(st, f, ensure_ascii=False)
 
@@ -137,6 +138,13 @@ def main():
         sys.exit(1)
     now = datetime.now(krx.KST).replace(tzinfo=None)
     st = load()
+    try:                      # 12/22: 기록이 예전 것으로 불러와졌으면 잠금 백업으로 되살림 (들고 있는 종목·손절선 잊지 않게)
+        import kis_backup
+        m = kis_backup.restore(st)
+        if m:
+            send(m)
+    except Exception as e:
+        print("한투 백업 확인 실패", type(e).__name__)
     test = os.environ.get("ALERT_TEST") == "1"
     key = None
     r = None
@@ -159,6 +167,7 @@ def main():
         except Exception as e:
             traceback.print_exc()
             send(f"⚠️ 한투 자동매매 오류: {str(e)[:120]}")
+        save(st)              # 12/22: 주문 낸 기록은 바로 저장 (뒤에서 멈춰도 남게)
     # 12/22: 16시대 — 장 마감 종가로 한투 내일 계획 다시 정하기 (백테스트·📊 모의처럼 종가 기준 지정가) · 하루 한 번
     if now.isoweekday() <= 5 and now.hour == 16 and st.get("replan") != f"{now:%Y-%m-%d}":
         st["replan"] = f"{now:%Y-%m-%d}"
@@ -172,6 +181,12 @@ def main():
             traceback.print_exc()
             send(f"⚠️ 한투 종가 계획 다시 정하기 실패 (15시 계획 그대로 씀): {str(e)[:120]}")
     save(st)
+    try:
+        import kis_backup
+        kis_backup.push(st)
+        save(st)
+    except Exception as e:
+        print("한투 백업 건너뜀", type(e).__name__)
     print(f"{now:%Y-%m-%d %H:%M} 국장 알림 {'보냄 ' + key if key else '없음'}")
 
 
