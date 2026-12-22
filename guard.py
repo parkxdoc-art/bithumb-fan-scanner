@@ -5,7 +5,7 @@ import coin_trade
 
 def main():
     st = alerts.load()
-    if not any(it.get("state") == "hold" for it in st.get("auto", [])):
+    if not any(it.get("state") in ("hold", "buy") for it in st.get("auto", [])):
         return 3          # 들고 있는 코인 없음 → 워크플로가 10분 쉬었다 다시 봄
     msgs = []
     try:

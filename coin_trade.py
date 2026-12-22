@@ -18,7 +18,8 @@ import math
 import os
 import time
 import uuid
-from datetime import timedelta
+from datetime import timedelta, timezone
+KST = timezone(timedelta(hours=9))
 from urllib.parse import urlencode
 
 import requests
@@ -181,9 +182,10 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
         msgs.append(f"{TAG} · {nm}\n⚠️ 매수 주문 실패: {e}")
 
 
-def run(st, now, pres, msgs):
-    """매시간: 체결 확인 → 익절 주문 걸기 → 모의 계산이 '정리'라고 하면 팔기"""
-    if KEY and SECRET and not st.get("keyOk"):                            # 키 넣고 처음 한 번: 잔고만 읽어서 연결 확인 (주문 X)
+def run(st, now, pres, msgs, quick=False):
+    """매시간: 체결 확인 → 익절 주문 걸기 → 모의 계산이 '정리'라고 하면 팔기
+    quick=True (정각 사이 1분 확인에서): 살 주문의 체결만 확인 → 사졌으면 바로 익절 주문 걸고 손절 지켜보기 시작"""
+    if not quick and KEY and SECRET and not st.get("keyOk"):                            # 키 넣고 처음 한 번: 잔고만 읽어서 연결 확인 (주문 X)
         try:
             ip = "?"
             try:
@@ -197,7 +199,7 @@ def run(st, now, pres, msgs):
                 msgs.append(f"🔑 {NAME} API 키 연결 실패: {e}\n(권한·IP 등록·BITHUMB_PROXY를 확인해 주세요)")
                 st["keyErr"] = True
     a = st.get("auto", [])
-    miss = [it["pp"] for it in a if it.get("pp") and it["id"] not in pres]
+    miss = [it["pp"] for it in a if it.get("pp") and it["id"] not in pres] if not quick else []
     if miss:                       # 12/22: 모의 기록이 없어진 자리도 직접 계산 (손절·정리 놓치지 않게)
         try:
             import paper
@@ -207,6 +209,9 @@ def run(st, now, pres, msgs):
             print("자동매매 모의 계산 실패", e)
     keep = []
     for it in a:
+        if quick and (it["state"] != "buy" or it["id"] not in pres):
+            keep.append(it)
+            continue
         try:
             u = pres.get(it["id"]) or {}
             s = u.get("status", "")
@@ -398,10 +403,26 @@ def guard(st, msgs, price_fn=None):
     """정각 사이 (들고 있으면 1분마다): 들고 있는 코인 지금 가격이 손절선(-5%)·지키는 선 아래면 바로 정리.
     매수·익절 주문·그 밖의 정리(힘없음·비트 급락·지표·3일)는 그대로 매시간 1시간봉으로 판단.
     시세는 공개 시세라 Fixie를 안 씀 (팔 때만 씀)"""
-    hold = [it for it in st.get("auto", []) if it.get("state") == "hold"]
-    if not hold:
+    from datetime import datetime as _dt
+    now = _dt.now(KST).replace(tzinfo=None)
+    act = [it for it in st.get("auto", []) if it.get("state") in ("hold", "buy")]
+    if not act:
         return
-    px = (price_fn or _prices)(sorted({it["market"] for it in hold}))
+    px = (price_fn or _prices)(sorted({it["market"] for it in act}))
+    # 12/22: 살 주문이 정각 사이에 사지면 다음 정각까지 손절·익절이 비어 있었음
+    # → 지금 가격이 지정가 근처(이하)면 5분마다 체결 확인, 사졌으면 바로 익절 주문 걸고 손절 지켜보기 시작
+    chk = {}
+    for it in st.get("auto", []):
+        p = px.get(it["market"])
+        if it.get("state") == "buy" and LIVE and it.get("buyId") and p and p <= float(it["limit"]) * 1.003:
+            last = it.get("bchk") or ""
+            if not last or now - _dt.strptime(last, "%Y-%m-%d %H:%M") >= timedelta(minutes=5):
+                it["bchk"] = f"{now:%Y-%m-%d %H:%M}"
+                chk[it["id"]] = {"status": "주문 대기"}
+    if chk:
+        run(st, now, chk, msgs, quick=True)
+    if any(it.get("state") == "hold" and it["market"] not in px for it in st.get("auto", [])):
+        px.update((price_fn or _prices)(sorted({it["market"] for it in st.get("auto", []) if it.get("state") == "hold"})))
     keep = []
     for it in st.get("auto", []):
         p = px.get(it["market"]) if it.get("state") == "hold" else None
