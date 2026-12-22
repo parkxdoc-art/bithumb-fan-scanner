@@ -84,10 +84,24 @@ def restore(st):
         print("백업 확인 실패", type(e).__name__)
         return []
     if bk.get("savedAt", "") > st.get("savedAt", ""):
-        st["auto"] = bk.get("auto", [])
+        auto, gone = [], 0
+        for it in bk.get("auto", []):
+            # 12/22: 백업 뒤에 이미 정리한 자리일 수 있음 → 익절 주문이 이미 끝났거나(팔림) 취소돼 있으면(봇이 정리하며 취소) 되살리지 않음
+            # (안 그러면 엉아가 따로 가진 같은 코인을 봇 것으로 알고 팔 수 있음)
+            ids = [t["id"] for t in it.get("tps", []) if t.get("id")]
+            if it.get("state") == "hold" and ids:
+                try:
+                    if all(coin_trade.get_order(i).get("state") != "wait" for i in ids):
+                        gone += 1
+                        continue
+                except Exception:
+                    pass
+            auto.append(it)
+        st["auto"] = auto
         st["seenBuy"] = sorted(set(st.get("seenBuy") or []) | set(bk.get("seenBuy") or []))
         st["keyOk"] = True
-        return [f"🛟 빗썸 자동매매 기록을 백업({bk['savedAt']})으로 되돌렸어요 · 지켜보는 코인·주문 {len(st['auto'])}개\n(저장 기록이 예전 것으로 불러와져서 바로잡았어요)"]
+        return [f"🛟 빗썸 자동매매 기록을 백업({bk['savedAt']})으로 되돌렸어요 · 지켜보는 코인·주문 {len(auto)}개"
+                + (f" (이미 정리된 {gone}개는 뺐어요)" if gone else "") + "\n(저장 기록이 예전 것으로 불러와져서 바로잡았어요)"]
     return []
 
 

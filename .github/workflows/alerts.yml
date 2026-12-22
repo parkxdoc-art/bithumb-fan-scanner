@@ -107,7 +107,7 @@ jobs:
                 fi
                 rc=0; timeout 100 python kis_guard.py || rc=$?
               else
-                rc=0; timeout 100 python guard.py || rc=$?
+                rc=0; timeout 150 python guard.py || rc=$?
               fi
               if [ $rc -eq 3 ]; then gap=600; else gap=60; fi
             done

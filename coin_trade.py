@@ -377,7 +377,7 @@ def _prices(markets):
 def close_pos(it, price=None):
     """12/22 손절 안전장치: 남은 익절 주문 취소 → 묶였던 코인이 풀릴 때까지 기다림 → 봇 수량만 시장가 매도 → 실제로 팔렸는지 확인.
     돌려줌: (끝났는지, 이번에 판 수량, 설명). 끝나지 않았으면 다음 확인 때 다시 시도."""
-    sold = 0.0
+    sold, pre_cancel = 0.0, False
     for t in it.get("tps", []):
         if not t.get("id") or t.get("gone"):
             continue
@@ -389,8 +389,11 @@ def close_pos(it, price=None):
                 t["done"] = True
                 continue
             raise
+        if o.get("state") == "cancel" and not it.get("closing") and not it.get("soldMkt") and not t.get("byBot"):
+            pre_cancel = True          # 봇이 취소한 적 없는데 이미 취소돼 있음 = 예전 기록 (이미 정리한 자리) 또는 앱에서 직접 취소
         if o.get("state") == "wait":
             cancel(t["id"])
+            t["byBot"] = True
             for _ in range(5):
                 time.sleep(1)
                 o = get_order(t["id"])
@@ -400,6 +403,9 @@ def close_pos(it, price=None):
         t["done"] = o.get("state") != "wait"
     if any(t.get("id") and not t.get("done") and not t.get("gone") for t in it.get("tps", [])):
         return False, 0.0, "익절 주문이 아직 안 취소됐어요"
+    if pre_cancel:
+        # 엉아가 따로 가진 같은 코인을 봇 것으로 알고 팔지 않게: 정리는 하지 않고 목록에서만 뺌
+        return True, 0.0, "익절 주문이 이미 취소돼 있어서 (이미 정리됐거나 앱에서 직접 취소) 봇 목록에서만 뺐어요 — 남은 코인이 있으면 앱에서 확인해 주세요"
     need = float(it.get("qty") or 0) - sold - float(it.get("soldMkt") or 0)
     px = price or float(it.get("entry") or 0)
     if need <= 0 or need * px < 5000:                       # 남은 게 없거나 최소 주문(5천 원)보다 작음
@@ -495,7 +501,9 @@ def guard(st, msgs, price_fn=None):
             done, q, info = close_pos(it, p) if LIVE else (True, it.get("qty"), "")
         except Exception as ex:
             done, q, info = False, 0, str(ex)[:120]
-        if done and LIVE and info == "남은 수량 없음":
+        if done and LIVE and info.startswith("익절 주문이 이미 취소"):
+            msgs.append(f"⚠️ {TAG} · {it['name']}\n{info}")
+        elif done and LIVE and info == "남은 수량 없음":
             msgs.append(f"{TAG} · {it['name']}\n🎉 익절 지정가가 이미 다 팔려 있었어요 (+{TPS[-1][0]}%)")
         elif done:
             msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 1분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
@@ -514,7 +522,6 @@ def reconcile(st, msgs):
     import real
     from datetime import datetime as _dt
     known = set(st.get("seenBuy") or []) | {it.get("buyId") for it in st.get("auto", [])}
-    fx_count(1)
     lst = real._get("/v1/orders", "states[]=wait&states[]=done&states[]=cancel&limit=100&order_by=desc")
     now = _dt.now(KST).replace(tzinfo=None)
     for o in lst:

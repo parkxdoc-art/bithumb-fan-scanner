@@ -18,14 +18,14 @@ def main():
             msgs.append(f"⚠️ {coin_trade.TAG}\n10분째 현재가 확인이 안 돼요 ({type(e).__name__}) · 매시 3분 확인은 계속 돌아요\n"
                         "들고 있는 코인이 많이 빠지고 있으면 앱에서 직접 확인해 주세요")
     alerts.save(st)
-    if coin_trade.LIVE and not coin_trade.UP and any("💸" in m or "✅ 매수 체결" in m for m in msgs):
+    for m in msgs:
+        alerts.send(m + f"\n\n<a href=\"{alerts.APP}\">스캐너 열기</a>")
+    if coin_trade.LIVE and not coin_trade.UP and any(k in m for m in msgs for k in ("💸", "✅ 매수 체결", "🎉")):
         try:                      # 12/22: 사고팔았으면 바로 잠금 백업도 새로 (다음 실행이 예전 기록을 불러와도 정확히 되살리게)
             import live_record
             live_record.main()
         except Exception as e:
             print("백업 건너뜀", type(e).__name__)
-    for m in msgs:
-        alerts.send(m + f"\n\n<a href=\"{alerts.APP}\">스캐너 열기</a>")
     print(f"1분 확인: 정리 {len(msgs)}개")
     return 0
 
