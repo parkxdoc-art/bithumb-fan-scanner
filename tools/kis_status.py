@@ -12,7 +12,7 @@ KST = timezone(timedelta(hours=9))
 day = os.environ.get("DAY") or datetime.now(KST).strftime("%Y%m%d")
 lines = [f"[국장] 🔎 한투 {'모의' if kis.PAPER else '실전'} 확인 · {day[4:6]}/{day[6:]}"]
 try:
-    tr = kis._tr("TTTC0081R", "VTTC0081R", "TTTC8001R", "VTTC8001R")[1 if kis.PAPER else 0]
+    tr = kis._tr("TTTC0081R", "VTTC0081R", "TTTC8001R", "VTTC8001R")[0]   # 모의도 새 코드(VTTC0081R) 먼저 — 예전 코드는 주문이 0건으로 나옴
     p = dict(CANO=kis.CANO, ACNT_PRDT_CD=kis.PRDT, INQR_STRT_DT=day, INQR_END_DT=day, SLL_BUY_DVSN_CD="00", INQR_DVSN="00",
              PDNO="", CCLD_DVSN="00", ORD_GNO_BRNO="", ODNO="", INQR_DVSN_3="00", INQR_DVSN_1="",
              CTX_AREA_FK100="", CTX_AREA_NK100="", EXCG_ID_DVSN_CD="KRX")
