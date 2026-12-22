@@ -59,6 +59,7 @@ jobs:
           KIS_APP_SECRET: ${{ matrix.exchange == 'krx' && secrets.KIS_APP_SECRET || '' }}
           KIS_ACCOUNT: ${{ matrix.exchange == 'krx' && secrets.KIS_ACCOUNT || '' }}
           KIS_MODE: paper
+          KIS_TOKEN_FILE: ${{ matrix.exchange == 'krx' && '.kis_token.json' || '' }}   # 12/22: 1분 확인마다 한투 토큰을 새로 받지 않게
           BITHUMB_ACCESS_KEY: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_ACCESS_KEY || '' }}
           BITHUMB_SECRET_KEY: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_SECRET_KEY || '' }}
           BITHUMB_LIVE: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_LIVE || '' }}
@@ -70,6 +71,7 @@ jobs:
           GH_TOKEN: ${{ matrix.exchange == 'bithumb' && github.token || '' }}   # 실전 기록 저장용
         run: |
           end=$(( $(date +%s) + 19800 ))     # 5시간 30분 동안
+          did933=""
           test=$FIRST_TEST
           while :; do
             if [ "$EXCHANGE" = "krx" ]; then script=krx_alerts.py; else script=alerts.py; fi
@@ -88,17 +90,25 @@ jobs:
               fi
               break
             fi
-            # 12/22: 국장은 9:33(KST)에 한 번 더 — 9:03에 한투 아침 매수를 못 걸었을 때만 다시 시도 (이미 걸었으면 아무것도 안 함)
-            t933=$(( now / 86400 * 86400 + 1980 ))     # 오늘 00:33 UTC = 09:33 KST
-            if [ "$EXCHANGE" = "krx" ] && [ $t933 -gt $now ] && [ $t933 -lt $next ]; then
-              sleep $(( t933 - now ))
-              python krx_alerts.py || echo "9:33 확인 실패"
-            fi
-            # 12/22: 정각 사이엔 들고 있는 코인 손절·지키는 선만 현재가로 확인 (코인만) — 들고 있으면 1분마다, 없으면 10분마다
+            # 12/22: 정각 사이 1분 확인 — 들고 있으면(국장은 체결 기다리는 주문도) 1분마다, 없으면 10분마다
+            #   코인: guard.py (손절·지키는 선) / 국장: kis_guard.py (한투 체결되면 바로 +3% 익절 주문 · 손절, 평일 9:00~15:20)
+            #   국장은 9:33(KST)에 krx_alerts.py 한 번 더 — 9:03에 한투 아침 매수를 못 걸었을 때만 다시 시도 (이미 걸었으면 아무것도 안 함)
             gap=60
-            while [ "$EXCHANGE" != "krx" ] && [ $(( $(date +%s) + gap + 30 )) -lt $next ]; do
-              sleep $gap
-              rc=0; timeout 100 python guard.py || rc=$?
+            while [ $(( $(date +%s) + gap + 30 )) -lt $next ]; do
+              s=$gap
+              t=$(date +%s); t933=$(( t / 86400 * 86400 + 1980 ))     # 오늘 00:33 UTC = 09:33 KST
+              if [ "$EXCHANGE" = "krx" ] && [ "$did933" != "$(( t / 86400 ))" ] && [ $t933 -gt $t ] && [ $(( t933 - t )) -lt $s ]; then s=$(( t933 - t )); fi
+              sleep $s
+              if [ "$EXCHANGE" = "krx" ]; then
+                t=$(date +%s); t933=$(( t / 86400 * 86400 + 1980 ))
+                if [ "$did933" != "$(( t / 86400 ))" ] && [ $t -ge $t933 ] && [ $t -lt $(( t933 + 1200 )) ]; then
+                  did933=$(( t / 86400 ))
+                  timeout 600 python krx_alerts.py || echo "9:33 확인 실패"
+                fi
+                rc=0; timeout 100 python kis_guard.py || rc=$?
+              else
+                rc=0; timeout 100 python guard.py || rc=$?
+              fi
               if [ $rc -eq 3 ]; then gap=600; else gap=60; fi
             done
             now=$(date +%s)

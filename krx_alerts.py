@@ -159,6 +159,18 @@ def main():
         except Exception as e:
             traceback.print_exc()
             send(f"⚠️ 한투 자동매매 오류: {str(e)[:120]}")
+    # 12/22: 16시대 — 장 마감 종가로 한투 내일 계획 다시 정하기 (백테스트·📊 모의처럼 종가 기준 지정가) · 하루 한 번
+    if now.isoweekday() <= 5 and now.hour == 16 and st.get("replan") != f"{now:%Y-%m-%d}":
+        st["replan"] = f"{now:%Y-%m-%d}"
+        try:
+            import kis_trade
+            if str((st.get("kis") or {}).get("last", "")).startswith(f"{now:%Y-%m-%d}"):   # 오늘 장이 열렸던 날만
+                r2 = krx.live()
+                if r2.get("today") == f"{now:%Y-%m-%d}":
+                    kis_trade.replan(st, now, r2)
+        except Exception as e:
+            traceback.print_exc()
+            send(f"⚠️ 한투 종가 계획 다시 정하기 실패 (15시 계획 그대로 씀): {str(e)[:120]}")
     save(st)
     print(f"{now:%Y-%m-%d %H:%M} 국장 알림 {'보냄 ' + key if key else '없음'}")
 

@@ -6,6 +6,7 @@
 - 15시대: 2일 RSI 70↑ 또는 5일째 → 조건부지정가 매도(장중 안 팔리면 종가 동시호가에 팔림) · 내일 살 종목 정하기
 """
 import os
+import time
 import traceback
 from datetime import timedelta, datetime
 
@@ -42,6 +43,11 @@ def _sizing(r):
     return amt, slots, f"계좌 {_w(total)}원 ÷ {slots}칸" + (" × 절반(코스피 50일선 아래)" if half else "")
 
 
+def _held_n(pos):
+    """자리 수 셀 때: 오늘 종가에 팔리는 중(selling)인 종목은 빼고 셈"""
+    return len([p for p in pos.values() if not p.get("selling")])
+
+
 def _ic(k):
     return "🚀" if k == "P" else "📈"
 
@@ -61,16 +67,17 @@ def plan(st, r, now):
         free = max(slots - len(pos), 0)
     else:
         # 12/21 모의: 📊 국장 스윙 모의(100만 원 · 5칸)가 내일 사는 종목·금액 그대로 → 📊 모의와 🤖 한투 모의를 똑같이 비교
-        cand = [dict(x, amt=x.get("amount") or amt) for x in s["orders"] if x["code"] not in pos]
+        # 12/22: 📊 모의 자리가 차서 못 사는 예비 종목(spare)도 후보로 → 🤖 한투 빈자리(5칸 - 들고 가는 종목)만큼 채움
+        cand = [dict(x, amt=x.get("amount") or amt) for x in s["orders"] + s.get("spare", []) if x["code"] not in pos]
         cand = [x for x in cand if _qty(x["limit"], x["amt"]) >= 1]
-        free = len(cand)
+        free = max(slots - _held_n(pos), 0)
     pick = [] if r["fomcNext"] else cand[:free]
     S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], lb=x.get("lb"), amt=x.get("amt") or amt) for x in pick])
     if r["fomcNext"]:
         return "📝 내일은 FOMC 날이라 안 사요"
     if not pick:
         return f"📝 내일 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
-    return (f"📝 <b>내일 9시 자동 주문 (" + (f"종목당 {_w(amt)}원어치{' · ' + how if how else ''}" if AUTO else "📊 국장 스윙 모의와 같은 종목·금액") + ")</b>\n"
+    return (f"📝 <b>내일 9시 자동 주문 (" + (f"종목당 {_w(amt)}원어치{' · ' + how if how else ''}" if AUTO else "📊 국장 스윙 모의 종목·금액 + 빈자리는 예비 종목") + ")</b>\n"
             + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'], x.get('amt') or amt)}주 × 지정가 {_w(x['limit'])}원" for x in pick))
 
 
@@ -97,7 +104,7 @@ def _buy(S, today, out):
         return
     S["bought"] = today
     S["pending"] = {}
-    free = None if AUTO else max(SLOTS - len(S.get("pos", {})), 0)   # 12/19: 예전 계획(10자리)이 남아 있어도 지금 자리 수만큼만
+    free = None if AUTO else max(SLOTS - _held_n(S.get("pos", {})), 0)   # 12/19: 예전 계획(10자리)이 남아 있어도 지금 자리 수만큼만
     picks = []
     for x in p.get("list", []):
         if free is not None:
@@ -135,19 +142,29 @@ def _buy(S, today, out):
 
 
 def _tp(code, p, today, out):
-    if p["kind"] not in TP or (p.get("tpOrd") or {}).get("date") == today or p.get("selling"):
+    if p["kind"] not in TP or p.get("selling"):
         return
+    o0 = p.get("tpOrd") or {}
+    if o0.get("date") == today:
+        if p["qty"] <= o0.get("qty", p["qty"]):
+            return
+        kis.cancel(o0)                  # 12/22: 매수가 나눠 체결돼 수량이 늘었음 → 익절 주문을 전체 수량으로 다시
+        time.sleep(1)
     try:
         o = kis.order("sell", code, p["qty"], p["tp"], "00")
-        p["tpOrd"] = dict(o, date=today)
-        out.append(f"🎯 {p['name']} 익절 지정가 매도 {_w(p['tp'])}원 걸어둠")
+        p["tpOrd"] = dict(o, date=today, qty=p["qty"])
+        p.pop("tpErr", None)
+        out.append(f"🎯 {p['name']} {p['qty']}주 익절 지정가 매도 {_w(p['tp'])}원 걸어둠")
     except Exception as e:
-        out.append(f"⚠️ {p['name']} 익절 주문 실패: {e}")
+        if p.get("tpErr") != today:     # 1분마다 다시 시도하되 알림은 하루 한 번
+            out.append(f"⚠️ {p['name']} 익절 주문 실패 (1분마다 다시 시도): {e}")
+        p["tpErr"] = today
 
 
 def _sell(code, p, today, why, out, close=False):
     if (p.get("tpOrd") or {}).get("date") == today:
         kis.cancel(p["tpOrd"])
+        time.sleep(1)                   # 12/22: 익절 주문에 묶인 주식이 풀릴 때까지 잠깐
     try:
         if close:
             try:
@@ -161,9 +178,69 @@ def _sell(code, p, today, why, out, close=False):
             kis.order("sell", code, p["qty"], 0, "01")
             how = "시장가"
         p["selling"] = why
+        p.pop("sellErr", None)
         out.append(f"🔴 {_ic(p['kind'])} {p['name']} 매도 주문 ({why} · {how})")
     except Exception as e:
-        out.append(f"⚠️ {p['name']} 매도 주문 실패: {e}")
+        if p.get("sellErr") != today:   # 1분마다 다시 시도하되 알림은 하루 한 번
+            out.append(f"⚠️ {p['name']} {why} 매도 주문 실패 (1분마다 다시 시도): {e}")
+        p["sellErr"] = today
+
+
+def _sync(S, now, today, out, held, summ):
+    """계좌 잔고와 기록 맞추기: 새 체결 등록 → 팔린 종목 정리 → 손절 확인 → 익절 주문 (매시간 + 정각 사이 1분 확인에서 같이 씀)"""
+    pos = S.setdefault("pos", {})
+    hmap = {h["code"]: h for h in held}
+    # 12/21: 기록(알림 상태)이 예전 걸로 돌아가서 산 종목을 잊는 일이 있었음 → 모의 계좌는 계좌에 있는데 기록에 없는 종목을
+    #        최근 계획(planned)에서 찾아 다시 등록 (실전은 엉아 종목일 수 있어서 계획에 있던 종목만)
+    planned = S.setdefault("planned", {})
+    for x in (S.get("plan") or {}).get("list", []):
+        planned[x["code"]] = dict(name=x["name"], kind=x.get("kind", "E"), date=(S.get("plan") or {}).get("date"))
+    for code in [c for c in list(planned) if planned[c].get("date") and planned[c]["date"] < f"{now - timedelta(days=14):%Y-%m-%d}"]:
+        planned.pop(code, None)
+    for code, h in hmap.items():
+        if code in pos or code in (S.get("pending") or {}):
+            continue
+        pl = planned.get(code)
+        if not pl and not kis.PAPER:
+            continue
+        k = (pl or {}).get("kind", "E")
+        pos[code] = dict(name=h["name"], kind=k, entry=h["avg"], qty=h["qty"], buy=(pl or {}).get("date") or today,
+                         stop=krx.floor_tick(h["avg"] * (1 - SL[k] / 100)),
+                         tp=krx.floor_tick(h["avg"] * (1 + TP[k] / 100)) if k in TP else None)
+        out.append(f"🔁 {_ic(k)} {h['name']} {h['qty']}주 — 계좌엔 있는데 기록에 없어서 다시 등록 · 손절 {_w(pos[code]['stop'])}"
+                   + (f" · 익절 {_w(pos[code]['tp'])}" if k in TP else ""))
+    # 새로 체결된 종목 등록
+    for code, x in (S.get("pending") or {}).items():
+        if code in hmap and code not in pos:
+            h = hmap[code]
+            k = x["kind"]
+            pos[code] = dict(name=x["name"], kind=k, entry=h["avg"], qty=h["qty"], buy=today,
+                             stop=krx.floor_tick(h["avg"] * (1 - SL[k] / 100)),
+                             tp=krx.floor_tick(h["avg"] * (1 + TP[k] / 100)) if k in TP else None)
+            out.append(f"✅ {_ic(k)} {x['name']} {h['qty']}주 {_w(h['avg'])}원 체결 · 손절 {_w(pos[code]['stop'])}"
+                       + (f" · 익절 {_w(pos[code]['tp'])}" if k in TP else ""))
+    # 팔린 종목 정리 (잔고 조회가 비어서 왔는데 주식 평가금은 있으면 잘못 온 걸로 보고 이번엔 건너뜀)
+    for code in list(pos) if (held or not summ.get("stock")) else []:
+        if code not in hmap:
+            p = pos.pop(code)
+            why = p.get("selling") or ("익절" if (p.get("tpOrd") or {}).get("date") else "정리")
+            ref = p["tp"] if why == "익절" and p.get("tp") else p.get("now", p["entry"])
+            pct = (ref / p["entry"] - 1) * 100
+            out.append(f"💰 {_ic(p['kind'])} {p['name']} 팔림 · {why} · 약 {'+' if pct >= 0 else ''}{pct:.1f}%")
+            S.setdefault("hist", []).append(dict(code=code, name=p["name"], kind=p["kind"], buy=p["buy"], sell=today, why=why, pct=round(pct, 2)))
+            S["hist"] = S["hist"][-200:]
+    # 들고 있는 종목: 지금 가격, 익절 주문, 손절
+    for code, p in pos.items():
+        h = hmap.get(code)
+        if not h:
+            continue
+        p["now"], p["qty"] = h["now"], h["qty"]
+        if p.get("selling"):
+            continue
+        if h["now"] <= p["stop"]:
+            _sell(code, p, today, "손절", out)
+            continue
+        _tp(code, p, today, out)
 
 
 def run(st, now, r=None):
@@ -181,7 +258,14 @@ def run(st, now, r=None):
     try:
         idx = krx.fetch_days("KOSPI", 3)
         if not idx or f"{idx[-1]['t']:%Y-%m-%d}" != today:
-            print(f"한투 {now:%H:%M}: 오늘은 장이 안 열렸어요 ({'코스피 일봉 못 받음' if not idx else '마지막 일봉 ' + format(idx[-1]['t'], '%Y-%m-%d')})", flush=True)
+            why = '코스피 일봉 못 받음' if not idx else '마지막 일봉 ' + format(idx[-1]['t'], '%Y-%m-%d')
+            print(f"한투 {now:%H:%M}: 오늘은 장이 안 열렸어요 ({why})", flush=True)
+            # 12/22: 오늘 살 계획이 있는데 장 열림 확인이 안 되면 텔레그램으로 알림 (휴장일엔 계획 날짜가 달라서 안 옴)
+            if buy_try and (S.get("plan") or {}).get("date") == today and (S.get("plan") or {}).get("list"):
+                last = now.hour == 10
+                _report([("❌ 10시 3분까지도 장 열림 확인이 안 돼서 오늘 아침 매수는 못 걸었어요"
+                          if last else f"⚠️ {now:%H:%M} 장 열림 확인이 안 돼서 매수를 아직 못 걸었어요 → {'9시 33분' if now.minute < 30 else '10시 3분'}에 다시 시도")
+                         + f" ({why})"], now)
             return                      # 12/22: '이번 시간 끝'으로 표시하지 않음 → 다음 시도(9:33·10:03·다음 정각)에 다시 확인
         S["last"] = hourkey
         pos = S.setdefault("pos", {})
@@ -200,58 +284,7 @@ def run(st, now, r=None):
         if buy_try:
             _buy(S, today, out)
         held, summ = kis.balance()
-        hmap = {h["code"]: h for h in held}
-        # 12/21: 기록(알림 상태)이 예전 걸로 돌아가서 산 종목을 잊는 일이 있었음 → 모의 계좌는 계좌에 있는데 기록에 없는 종목을
-        #        최근 계획(planned)에서 찾아 다시 등록 (실전은 엉아 종목일 수 있어서 계획에 있던 종목만)
-        planned = S.setdefault("planned", {})
-        for x in (S.get("plan") or {}).get("list", []):
-            planned[x["code"]] = dict(name=x["name"], kind=x.get("kind", "E"), date=(S.get("plan") or {}).get("date"))
-        for code in [c for c in list(planned) if planned[c].get("date") and planned[c]["date"] < f"{now - timedelta(days=14):%Y-%m-%d}"]:
-            planned.pop(code, None)
-        for code, h in hmap.items():
-            if code in pos or code in (S.get("pending") or {}):
-                continue
-            pl = planned.get(code)
-            if not pl and not kis.PAPER:
-                continue
-            k = (pl or {}).get("kind", "E")
-            pos[code] = dict(name=h["name"], kind=k, entry=h["avg"], qty=h["qty"], buy=(pl or {}).get("date") or today,
-                             stop=krx.floor_tick(h["avg"] * (1 - SL[k] / 100)),
-                             tp=krx.floor_tick(h["avg"] * (1 + TP[k] / 100)) if k in TP else None)
-            out.append(f"🔁 {_ic(k)} {h['name']} {h['qty']}주 — 계좌엔 있는데 기록에 없어서 다시 등록 · 손절 {_w(pos[code]['stop'])}"
-                       + (f" · 익절 {_w(pos[code]['tp'])}" if k in TP else ""))
-        # 새로 체결된 종목 등록
-        for code, x in (S.get("pending") or {}).items():
-            if code in hmap and code not in pos:
-                h = hmap[code]
-                k = x["kind"]
-                pos[code] = dict(name=x["name"], kind=k, entry=h["avg"], qty=h["qty"], buy=today,
-                                 stop=krx.floor_tick(h["avg"] * (1 - SL[k] / 100)),
-                                 tp=krx.floor_tick(h["avg"] * (1 + TP[k] / 100)) if k in TP else None)
-                out.append(f"✅ {_ic(k)} {x['name']} {h['qty']}주 {_w(h['avg'])}원 체결 · 손절 {_w(pos[code]['stop'])}"
-                           + (f" · 익절 {_w(pos[code]['tp'])}" if k in TP else ""))
-        # 팔린 종목 정리
-        for code in list(pos):
-            if code not in hmap:
-                p = pos.pop(code)
-                why = p.get("selling") or ("익절" if (p.get("tpOrd") or {}).get("date") else "정리")
-                ref = p["tp"] if why == "익절" and p.get("tp") else p.get("now", p["entry"])
-                pct = (ref / p["entry"] - 1) * 100
-                out.append(f"💰 {_ic(p['kind'])} {p['name']} 팔림 · {why} · 약 {'+' if pct >= 0 else ''}{pct:.1f}%")
-                S.setdefault("hist", []).append(dict(code=code, name=p["name"], kind=p["kind"], buy=p["buy"], sell=today, why=why, pct=round(pct, 2)))
-                S["hist"] = S["hist"][-200:]
-        # 들고 있는 종목: 지금 가격, 익절 주문, 손절
-        for code, p in pos.items():
-            h = hmap.get(code)
-            if not h:
-                continue
-            p["now"], p["qty"] = h["now"], h["qty"]
-            if p.get("selling"):
-                continue
-            if h["now"] <= p["stop"]:
-                _sell(code, p, today, "손절", out)
-                continue
-            _tp(code, p, today, out)
+        _sync(S, now, today, out, held, summ)
         # 15시: 반등·5일째 정리 + 내일 계획
         if now.hour == 15:
             for code, p in pos.items():
@@ -272,7 +305,53 @@ def run(st, now, r=None):
     except Exception as e:
         traceback.print_exc()
         out.append(f"⚠️ 자동매매 오류: {str(e)[:150]}")
-    if out:
-        print(f"[한투 보고 {now:%m-%d %H:%M}]\n" + "\n".join(out), flush=True)   # 텔레그램과 같은 내용을 GitHub 실행 기록에도 남김
-        from krx_alerts import send
-        send("🤖 <b>한투 모의 자동매매</b> " + f"({now:%m-%d %H:%M})\n" + "\n".join(out))
+    _report(out, now)
+
+
+def _report(out, now):
+    if not out:
+        return
+    print(f"[한투 보고 {now:%m-%d %H:%M}]\n" + "\n".join(out), flush=True)   # 텔레그램과 같은 내용을 GitHub 실행 기록에도 남김
+    from krx_alerts import send
+    send(f"🤖 <b>한투 {'모의' if kis.PAPER else '실전'} 자동매매</b> " + f"({now:%m-%d %H:%M})\n" + "\n".join(out))
+
+
+def guard(st, now):
+    """12/22: 정각 사이 1분 확인 (평일 9:00~15:20, 오늘 장 열림 확인 뒤) — 새 체결 바로 등록 + 익절 +3% 주문 · 손절 감시.
+    돌아가는 값 3 = 지켜볼 게 없음(워크플로가 10분 쉬었다 다시 봄)"""
+    if not (kis.KEY and kis.SECRET and len(kis.CANO) == 8):
+        return 3
+    S = st.setdefault("kis", {})
+    today = f"{now:%Y-%m-%d}"
+    if now.isoweekday() > 5 or not (9 <= now.hour < 15 or (now.hour == 15 and now.minute < 20)):
+        return 3
+    if not str(S.get("last", "")).startswith(today):        # 오늘 장 열림 확인(9:03·9:33·10:03 등)이 아직 안 됨
+        return 3
+    pos = S.get("pos", {})
+    waiting = [c for c in (S.get("pending") or {}) if c not in pos] if S.get("bought") == today else []
+    if not pos and not waiting:
+        return 3
+    out = []
+    try:
+        held, summ = kis.balance()
+        _sync(S, now, today, out, held, summ)
+        S["guardErr"] = 0
+    except Exception as e:
+        print("한투 1분 확인 실패", type(e).__name__, str(e)[:100], flush=True)
+        S["guardErr"] = int(S.get("guardErr") or 0) + 1
+        if S["guardErr"] == 10:
+            out.append(f"⚠️ 10분째 한투 잔고 확인이 안 돼요 ({type(e).__name__}) · 매시 3분 확인은 계속 돌아요")
+    _report(out, now)
+    return 0
+
+
+def replan(st, now, r):
+    """12/22: 16시 3분 — 장 마감 종가로 내일 계획을 다시 정함 (백테스트·📊 모의처럼 종가 기준 지정가)"""
+    if not (kis.KEY and kis.SECRET and len(kis.CANO) == 8):
+        return
+    S = st.setdefault("kis", {})
+    before = sorted((x["code"], x["limit"]) for x in (S.get("plan") or {}).get("list", [])) if (S.get("plan") or {}).get("date") == r["next"] else None
+    msg = plan(st, r, now)
+    after = sorted((x["code"], x["limit"]) for x in (S.get("plan") or {}).get("list", []))
+    head = "🔁 장 마감 종가로 내일 주문을 다시 정했어요" + (" (15시 계획과 같아요)" if before == after else " (15시 계획에서 바뀜)")
+    _report([head, msg], now)

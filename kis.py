@@ -24,15 +24,41 @@ def mask(s):
     return s[:2] + "*" * max(len(s) - 4, 0) + s[-2:] if len(s) > 4 else "****"
 
 
+TOKEN_FILE = os.environ.get("KIS_TOKEN_FILE", "").strip()   # 12/22: GitHub 실행 안에서만 — 1분 확인마다 새 토큰을 받지 않게 파일에 잠깐 보관 (한투는 토큰 발급이 1분에 1번)
+
+
+def _tid():
+    import hashlib
+    return hashlib.sha256(f"{MODE}:{KEY}".encode()).hexdigest()[:16]
+
+
 def token():
     if _TOKEN.get("t") and _TOKEN["exp"] > time.time() + 60:
         return _TOKEN["t"]
+    if TOKEN_FILE:
+        try:
+            import json
+            with open(TOKEN_FILE, encoding="utf-8") as f:
+                j = json.load(f)
+            if j.get("id") == _tid() and j.get("exp", 0) > time.time() + 300:
+                _TOKEN.update(t=j["t"], exp=j["exp"])
+                return _TOKEN["t"]
+        except Exception:
+            pass
     r = requests.post(f"{BASE}/oauth2/tokenP", timeout=20,
                       json=dict(grant_type="client_credentials", appkey=KEY, appsecret=SECRET))
     j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
     if r.status_code != 200 or "access_token" not in j:
         raise RuntimeError(f"토큰 발급 실패 HTTP {r.status_code}: {j.get('error_description') or j.get('msg1') or r.text[:120]}")
     _TOKEN.update(t=j["access_token"], exp=time.time() + int(j.get("expires_in", 80000)))
+    if TOKEN_FILE:
+        try:
+            import json
+            fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(dict(id=_tid(), t=_TOKEN["t"], exp=_TOKEN["exp"]), f)
+        except Exception:
+            pass
     return _TOKEN["t"]
 
 
