@@ -70,7 +70,7 @@ jobs:
           test=$FIRST_TEST
           while :; do
             if [ "$EXCHANGE" = "krx" ]; then script=krx_alerts.py; else script=alerts.py; fi
-            ALERT_TEST=$test python $script || echo "이번 확인 실패 (다음 시간에 다시)"
+            ALERT_TEST=$test timeout 1200 python $script || echo "이번 확인 실패 (다음 시간에 다시)"   # 12/22: 멈춰도 20분 뒤엔 끊고 1분 확인으로 넘어가게
             if [ "$EXCHANGE" = "bithumb" ]; then    # 실전 대시보드 기록 (조회만 · 실패해도 주문과 상관없음)
               timeout 120 python live_record.py || echo "실전 기록 건너뜀"
             fi

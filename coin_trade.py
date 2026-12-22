@@ -231,7 +231,17 @@ def run(st, now, pres, msgs):
                         continue
                     if wait:
                         cancel(it["buyId"])                              # 일부만 사졌으면 나머지는 취소
-                        filled = float(get_order(it["buyId"]).get("executed_volume") or filled)
+                        time.sleep(1)
+                        o = get_order(it["buyId"])
+                        filled = float(o.get("executed_volume") or filled)
+                    # 12/22: 실제 평균 체결가 (지정가보다 싸게 사졌으면 손절·익절선도 그 값 기준) — 이상하면 지정가 그대로
+                    try:
+                        funds = float(o.get("executed_funds") or 0) or sum(float(t.get("funds") or 0) for t in o.get("trades") or [])
+                        avg = funds / filled if funds and filled else 0
+                        if it["limit"] * 0.9 <= avg <= it["limit"] * 1.0001:
+                            it["avg"] = avg
+                    except Exception:
+                        pass
                 else:
                     if s in ("주문 대기", ""):
                         keep.append(it)
@@ -243,7 +253,7 @@ def run(st, now, pres, msgs):
                 if LIVE and filled * it["limit"] < 5500:       # 5천 원 밑으로 조금만 사지면 거래소 최소 주문이 안 돼서 팔 수가 없음
                     msgs.append(f"{TAG} · {it['name']}\n⚠️ 아주 조금만 사졌어요 ({_num(filled)}개 · 약 {_w(filled * it['limit'])}원) → 최소 주문(5천 원)보다 작아서 자동매매에서 뺐어요. 앱에서 직접 정리해 주세요")
                     continue
-                it.update(state="hold", qty=filled, entry=it["limit"], tps=[])
+                it.update(state="hold", qty=filled, entry=it.get("avg") or it["limit"], tps=[])
                 left, lines = filled, []
                 for n, (pct, frac) in enumerate(TPS):
                     q = left if n == len(TPS) - 1 else math.floor(filled * frac * 1e8) / 1e8
@@ -264,6 +274,10 @@ def run(st, now, pres, msgs):
             if it["state"] == "hold":
                 if u.get("peakPct") is not None:
                     it["pk"] = max(float(it.get("pk") or 0), float(u["peakPct"]))
+                it["perr"] = int(it.get("perr") or 0) + 1 if s in ("오류", "", "신호봉을 못 찾음") else 0
+                if it["perr"] == 3:
+                    msgs.append(f"⚠️ {TAG} · {it['name']}\n3시간째 1시간봉 계산이 안 돼요 → 힘없음·비트 급락·3일 정리를 못 하고 있어요 "
+                                f"(손절 -5%·+3% 지키기는 1분 확인으로 계속 지켜요). 앱에서 한 번 확인해 주세요")
                 if s in ("보유중", "주문 대기", "", "오류", "신호봉을 못 찾음"):
                     if not UP and (u.get("peakPct") or 0) >= 7 and not it.get("lockSent"):
                         it["lockSent"] = True
