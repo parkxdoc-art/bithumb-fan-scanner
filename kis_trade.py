@@ -101,6 +101,10 @@ def _buy(S, today, out):
                 p = S["plan"] = q
         except Exception:
             pass
+    if p.get("date") != today and S.get("bought") != today and S.get("planMiss") != today:
+        # 12/22: 어제 15시에 정한 계획 기록이 없어지면(기록 불러오기 꼬임) 아무 말 없이 안 샀음 → 알림
+        S["planMiss"] = today
+        out.append(f"⚠️ 오늘 살 계획 기록이 없어서 아침 매수를 못 했어요 (마지막 계획 날짜: {p.get('date') or '없음'}) — 📊 모의와 다를 수 있어요")
     if p.get("date") != today or S.get("bought") == today:
         return
     S["bought"] = today
