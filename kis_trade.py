@@ -145,14 +145,40 @@ def _buy(S, today, out):
         pq[1] += 1
         pq[0] = dict(pq[0], extra=pq[0].get("extra", 0) + 1)
         left -= pq[0]["limit"]
+    S["retry"] = []
     for x, q in picks:
-        try:
-            o = kis.order("buy", x["code"], q, x["limit"], "00")
-            S["pending"][x["code"]] = dict(x, qty=q, **o)
-            out.append(f"🛒 {_ic(x['kind'])} {x['name']} {q}주 × 지정가 {_w(x['limit'])}원 주문 (약 {_w(q * x['limit'])}원)"
-                       + (f" · 남은 돈으로 +{x['extra']}주" if x.get("extra") else ""))
-        except Exception as e:
-            out.append(f"⚠️ {x['name']} 매수 주문 실패: {e}")
+        _place(S, x, q, out)
+
+
+def _place(S, x, q, out, again=False):
+    """매수 지정가 주문 1개 — 실패하면 S['retry']에 남겨서 1분마다(장중) 다시 시도 (12/22: 한 번 실패로 그날 못 사는 일 없게)"""
+    try:
+        o = kis.order("buy", x["code"], q, x["limit"], "00")
+        S.setdefault("pending", {})[x["code"]] = dict(x, qty=q, **o)
+        out.append(f"🛒 {_ic(x['kind'])} {x['name']} {q}주 × 지정가 {_w(x['limit'])}원 주문 (약 {_w(q * x['limit'])}원)"
+                   + (f" · 남은 돈으로 +{x['extra']}주" if x.get("extra") else "") + (" · 다시 시도해서 성공" if again else ""))
+        return True
+    except Exception as e:
+        r = next((z for z in S.setdefault("retry", []) if z["x"]["code"] == x["code"]), None)
+        if r is None:
+            S["retry"].append(dict(x=x, q=q, n=1))
+            out.append(f"⚠️ {x['name']} 매수 주문 실패: {str(e)[:100]} → 1분마다 다시 시도해요")
+        else:
+            r["n"] += 1
+            if r["n"] in (5, 30):
+                out.append(f"🚨 {x['name']} 매수 주문이 {r['n']}번째 실패: {str(e)[:100]} (계속 다시 시도)")
+        return False
+
+
+def _retry(S, out):
+    """실패한 매수 주문 다시 (장중 15:15 전까지)"""
+    left = []
+    for r in S.get("retry") or []:
+        if r["x"]["code"] in (S.get("pending") or {}) or r["x"]["code"] in S.get("pos", {}):
+            continue
+        if not _place(S, r["x"], r["q"], out, again=True):
+            left.append(r)
+    S["retry"] = [r for r in S.get("retry") or [] if r in left]
 
 
 def _tp(code, p, today, out):
@@ -388,6 +414,8 @@ def run(st, now, r=None):
                     out.append(f"🔁 {p['name']} 익절가를 +3%({_w(want)}원)로 바꿈")
         if buy_try:
             _buy(S, today, out)
+        if S.get("bought") == today and S.get("retry") and (now.hour, now.minute) < (15, 15):
+            _retry(S, out)
         held, summ = kis.balance()
         _sync(S, now, today, out, held, summ)
         # 15시: 반등·5일째 정리 + 내일 계획
@@ -434,10 +462,12 @@ def guard(st, now):
         return 3
     pos = S.get("pos", {})
     waiting = [c for c in (S.get("pending") or {}) if c not in pos] if S.get("bought") == today else []
-    if not pos and not waiting:
+    if not pos and not waiting and not (S.get("bought") == today and S.get("retry")):
         return 3
     out = []
     try:
+        if S.get("bought") == today and S.get("retry") and (now.hour, now.minute) < (15, 15):
+            _retry(S, out)
         held, summ = kis.balance()
         _sync(S, now, today, out, held, summ)
         # 12/22: 손절선 1% 안쪽까지 내려온 종목이 있으면 이번 1분 안에서 15초마다 3번 더 확인 (손절 타이밍 덜 놓치게)

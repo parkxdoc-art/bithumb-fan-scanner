@@ -160,6 +160,23 @@ def main():
     except Exception as e:
         traceback.print_exc()
         send(f"⚠️ 국장 알림 오류: {str(e)[:120]}")
+    # 12/22: 8시대 — 한투 '오늘 살 계획'이 기록에 없으면(기록 꼬임) 장 열기 전에 어제 종가로 다시 정함 → 9시에 꼭 주문 나가게
+    if now.isoweekday() <= 5 and now.hour == 8 and st.get("planAM") != f"{now:%Y-%m-%d}":
+        try:
+            import kis_trade
+            K = st.get("kis") or {}
+            if kis_trade.kis.KEY and (K.get("plan") or {}).get("date") != f"{now:%Y-%m-%d}":
+                r0 = krx.live()
+                if r0.get("next") == f"{now:%Y-%m-%d}":
+                    msg = kis_trade.plan(st, r0, now)
+                    st["planAM"] = f"{now:%Y-%m-%d}"
+                    send("🤖 <b>한투 자동매매</b>\n🔁 오늘 살 계획 기록이 없어서 어제 종가로 다시 정했어요 (9시에 주문)\n" + msg)
+            else:
+                st["planAM"] = f"{now:%Y-%m-%d}"
+        except Exception as e:
+            traceback.print_exc()
+            send(f"⚠️ 한투 오늘 계획 다시 정하기 실패: {str(e)[:120]} → 9시에 계획이 없으면 알림이 와요")
+        save(st)
     if now.isoweekday() <= 5 and 9 <= now.hour <= 15:
         try:
             import kis_trade
