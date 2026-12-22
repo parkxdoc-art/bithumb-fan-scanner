@@ -16,7 +16,9 @@ def v(name, **o):
 
 pump.BT_VARIANTS = [
     base,
-    v("실전처럼: 손절·+3% 지키기를 그 시간 끝(정각 3분)에 팔면", late=True),
+    v("자기 전 정리: 23시(22시 봉 마감)에 들고 있으면 팖", night=22),
+    v("자기 전 정리: 24시", night=23),
+    v("자기 전 정리: 새벽 1시", night=0),
 ]
 os.environ["BT_KIND"] = "pumpbt"
 runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "run_bt.py"), run_name="__main__")

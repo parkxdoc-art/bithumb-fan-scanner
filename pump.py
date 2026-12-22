@@ -690,6 +690,10 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                         flo = entry * (1 + opt["ladFloor"] / 100)         # +15%만 찍은 뒤의 바닥 (None이면 원래 손절 그대로)
                     lk = entry * (1 + opt["lock"][1] / 100) if opt.get("lock") and peak >= entry * (1 + opt["lock"][0] / 100) else 0   # 12/19 수익 지키기
                     line = max(stop, tr, bel, flo, lk)
+                    nh = opt.get("night")          # 12/22 시험: 자는 시간 전(nh시 봉 마감)에 들고 있으면 정리
+                    if nh is not None and j > k and b["ts"].hour == nh and b["c"] > line and not (tgt and b["h"] >= entry * (1 + tgt / 100)):
+                        ex, why = b["c"] * (1 - slip), "자기 전 정리"
+                        break
                     if b["l"] <= line and j > k:
                         ex = b["c"] if opt.get("late") else min(b["o"], line)   # late: 매시간 확인이라 그 봉 끝(다음 정각 3분)에 파는 경우
                         why = "손절" if line == stop else "본절" if line == bel else "단계바닥" if line == flo else "+3% 지키기" if line == lk else "추적매도"
