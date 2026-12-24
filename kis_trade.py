@@ -193,8 +193,11 @@ def _retry(S, out):
     S["retry"] = [r for r in S.get("retry") or [] if r in left]
 
 
+NO_TP = False      # 12/24: 장 마감 뒤(16시 최종 확인)엔 익절 주문을 안 냄 → 다음 날 아침에 걸림
+
+
 def _tp(code, p, today, out):
-    if p["kind"] not in TP or p.get("selling"):
+    if p["kind"] not in TP or p.get("selling") or NO_TP:
         return
     o0 = p.get("tpOrd") or {}
     if o0.get("date") == today and not o0.get("cancelled"):
@@ -520,8 +523,28 @@ def replan(st, now, r):
     if not (kis.KEY and kis.SECRET and len(kis.CANO) == 8):
         return
     S = st.setdefault("kis", {})
+    today = f"{now:%Y-%m-%d}"
+    fin = []
+    # 12/24: 장 마감 뒤 오늘 아침 주문 최종 결과 — 15:20~15:30 마감 동시호가 체결까지 잔고로 확인하고, 안 사진 건 '안 사졌다'고 분명히
+    if S.get("bought") == today and S.get("finDay") != today:
+        try:
+            global NO_TP
+            held, summ = kis.balance()
+            NO_TP = True
+            try:
+                _sync(S, now, today, fin, held, summ)
+            finally:
+                NO_TP = False
+            pos, pend = S.get("pos", {}), S.get("pending") or {}
+            got = [p["name"] for c, p in pos.items() if p.get("buy") == today]
+            miss = [p.get("name", c) for c, p in pend.items() if c not in pos]
+            fin.append(f"🏁 <b>오늘 주문 최종</b>: 체결 {len(got)}개" + (f" ({', '.join(got)})" if got else "")
+                       + (f"\n❌ 안 사짐 {len(miss)}개: {', '.join(miss)}\n(장중에 지정가까지 안 내려와서 15:30에 주문이 자동 취소됐어요 · 오류 아님)" if miss else "\n✅ 주문한 건 다 사졌어요"))
+            S["finDay"] = today
+        except Exception as e:
+            fin.append(f"⚠️ 오늘 주문 최종 확인 실패: {str(e)[:100]}")
     before = sorted((x["code"], x["limit"]) for x in (S.get("plan") or {}).get("list", [])) if (S.get("plan") or {}).get("date") == r["next"] else None
     msg = plan(st, r, now)
     after = sorted((x["code"], x["limit"]) for x in (S.get("plan") or {}).get("list", []))
     head = "🔁 장 마감 종가로 내일 주문을 다시 정했어요" + (" (15시 계획과 같아요)" if before == after else " (15시 계획에서 바뀜)")
-    _report([head, msg], now)
+    _report(fin + [head, msg], now)
