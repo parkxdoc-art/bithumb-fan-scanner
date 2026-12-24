@@ -59,6 +59,7 @@ def rsi(c, n=14):
 L, W, DIV = 3, 180, 40
 COST = 0.25
 TPS = [("익절 1.5R", 1.5, False), ("익절 2R", 2, False), ("익절 3R", 3, False), ("본전 올리고 최고가 -2R 추적", None, True)]
+TPS = [("익절 2R", 2, False), ("익절 3R", 3, False), ("본전 올리고 최고가 -2R 추적", None, True)]
 res = {}
 for n, m in enumerate(pool):
     try:
@@ -120,7 +121,8 @@ for n, m in enumerate(pool):
             e = o[j0 + 1]
             lnj = sh[a] + s * (j0 - a)
             vr = v[i] / (sum(v[i - 20:i]) / 20 or 1)
-            for sm, stop in (("선 아래", min(lo[j0], lnj) * 0.99), ("다이버전스 저점", lo[ok[1]] * 0.99)):
+            # 12/24 4차: 손절을 빠르게 (고정 -1.5% · -2% · -3% · 선 -0.5%)
+            for sm, stop in (("선 아래(-1%)", min(lo[j0], lnj) * 0.99), ("선 -0.5%", lnj * 0.995), ("고정 -1.5%", e * 0.985), ("고정 -2%", e * 0.98), ("고정 -3%", e * 0.97)):
                 if e <= stop or (e - stop) / e > 0.2:
                     continue
                 rr = e - stop
@@ -146,8 +148,8 @@ for n, m in enumerate(pool):
     if n % 25 == 0:
         print(f"{n}/{len(pool)} {int(time.time() - t0)}초", flush=True)
 
-FILT = [("필터 없음", lambda x: True), ("비트 위", lambda x: x["btc"]), ("비트 위 + 거래량 2배", lambda x: x["btc"] and x["vol"] >= 2)]
-out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 추세선 돌파 3차: 돌파 → 선까지 되돌림 확인 → 진입 (편향 뺀 {DAYS // 365}년 · 한 번 100만 원 · 비용 0.25%)"]
+FILT = [("필터 없음", lambda x: True), ("비트 위 + 거래량 2배", lambda x: x["btc"] and x["vol"] >= 2)]
+out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 추세선 돌파 4차: 되돌림 확인 진입 + 손절 빠르게 (편향 뺀 {DAYS // 365}년 · 한 번 100만 원 · 비용 0.25%)"]
 best = []
 for key in sorted(res):
     src, sm, nm = key
