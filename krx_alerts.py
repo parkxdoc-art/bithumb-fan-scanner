@@ -161,6 +161,15 @@ def main():
         traceback.print_exc()
         send(f"⚠️ 국장 알림 오류: {str(e)[:120]}")
     # 12/22: 8시대 — 한투 '오늘 살 계획'이 기록에 없으면(기록 꼬임) 장 열기 전에 어제 종가로 다시 정함 → 9시에 꼭 주문 나가게
+    # 12/24: 장 열기 전(8시대) 한투 연결 확인 — 키 만료(1년)·토큰 문제를 9시 주문 전에 미리 알림
+    if krx.is_trading_day(now) and now.hour == 8 and st.get("kisAM") != f"{now:%Y-%m-%d}":
+        st["kisAM"] = f"{now:%Y-%m-%d}"
+        try:
+            import kis
+            if kis.KEY and kis.SECRET:
+                kis.balance()
+        except Exception as e:
+            send(f"🔑⚠️ <b>한투 연결 확인 실패</b> (장 열기 전 점검)\n{str(e)[:150]}\n키가 만료됐거나(1년마다) 토큰 문제일 수 있어요. 이대로면 9시 주문이 안 나가요")
     if krx.is_trading_day(now) and now.hour == 8 and st.get("planAM") != f"{now:%Y-%m-%d}":
         try:
             import kis_trade
