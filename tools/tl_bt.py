@@ -1,0 +1,142 @@
+"""12/24 엉아 아이디어 시험: 4시간봉 하락 추세선 돌파 + RSI 과매도 + 상승 다이버전스
+- 추세선: 하락 구간 최고점(A)에서 그 뒤 고점들 위를 지나는 선 (꼬리=고가 / 몸통=시가·종가 중 큰 값 두 가지)
+  = A에서 그은 선 중 그 뒤 봉을 하나도 안 넘는 가장 완만한 선 (= 고점 B에 닿는 선) · 기울기가 내려가야 함
+- 다이버전스: A 이후 저점 2개 — 가격은 더 낮은 저점, RSI(14)는 더 높은 저점, 첫 저점 RSI 30 아래(과매도)
+- 진입: 4시간봉 종가가 추세선 위로 마감 → 다음 봉 시가 · 손절: 다이버전스 저점 -1%
+- 익절: 손절 거리(R)의 1.5·2·3배 / 본전 올리기 + 최고가 추적 · 최대 10일
+- 편향 빼기: 그날그날 거래대금 상위 60위 안 + 그 시각 24h 거래대금 30억↑ 코인만 · 비용 왕복 0.25%"""
+import os
+import sys
+import time
+from datetime import datetime
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import requests  # noqa: E402
+import daytrade as dt  # noqa: E402
+import pump  # noqa: E402
+
+DAYS = 730
+BARS = DAYS * 6 + 300
+P = dict(days=DAYS, topN=60, minValue=3e9)
+EX = dt.scanner.EXCHANGE
+t0 = time.time()
+pool, names, _, note = pump.hist_pool(P, lambda *a: None)
+print(f"{EX} 코인 {len(pool)}개 · {note}", flush=True)
+
+
+def rsi(c, n=14):
+    out = [None] * len(c)
+    g = l = 0.0
+    for i in range(1, len(c)):
+        d = c[i] - c[i - 1]
+        up, dn = max(d, 0), max(-d, 0)
+        if i <= n:
+            g += up / n
+            l += dn / n
+            if i == n:
+                out[i] = 100 - 100 / (1 + g / l) if l else 100
+        else:
+            g = (g * (n - 1) + up) / n
+            l = (l * (n - 1) + dn) / n
+            out[i] = 100 - 100 / (1 + g / l) if l else 100
+    return out
+
+
+L, W, DIV = 3, 180, 40
+COST = 0.25
+TPS = [("익절 1.5R", 1.5, False), ("익절 2R", 2, False), ("익절 3R", 3, False), ("본전 올리고 최고가 -2R 추적", None, True)]
+res = {(src, nm): [] for src in ("꼬리", "몸통") for nm, _, _ in TPS}
+for n, m in enumerate(pool):
+    try:
+        cs = dt.fetch(m, 240, BARS)
+    except Exception:
+        continue
+    if len(cs) < 400:
+        continue
+    o = [x["o"] for x in cs]
+    h = [x["h"] for x in cs]
+    lo = [x["l"] for x in cs]
+    c = [x["c"] for x in cs]
+    v = [x["v"] for x in cs]
+    R = rsi(c)
+    piv_lo = [i for i in range(L, len(cs) - L) if lo[i] == min(lo[i - L:i + L + 1])]
+    for src in ("꼬리", "몸통"):
+        sh = h if src == "꼬리" else [max(a, b) for a, b in zip(o, c)]
+        busy = -1
+        for i in range(W, len(cs) - 2):
+            if i <= busy:
+                continue
+            # 그 시각 24h 거래대금 30억↑ + 전날 거래대금 순위 60위 안 (미래 정보 안 씀)
+            if sum(c[k] * v[k] for k in range(i - 5, i + 1)) < 3e9 or not pump.day_rank_ok(cs[i]["t"], m, 60):
+                continue
+            a = max(range(i - W, i - L), key=lambda k: sh[k])
+            if a > i - 12 or sh[a] != max(sh[max(0, a - L):a + L + 1]):
+                continue
+            s, b = max(((sh[j] - sh[a]) / (j - a), j) for j in range(a + 1, i))
+            if s >= 0 or b - a < 6:
+                continue
+            line = sh[a] + s * (i - a)
+            if c[i] <= line:
+                continue
+            # 상승 다이버전스 (A 이후, 최근 40봉 안, 확정된 저점만)
+            pl = [k for k in piv_lo if a < k <= i - L and k >= i - DIV]
+            ok = None
+            for k2 in reversed(pl):
+                for k1 in reversed([k for k in piv_lo if a < k < k2 - 4 and k >= k2 - 40]):
+                    if lo[k2] < lo[k1] and R[k2] is not None and R[k1] is not None and R[k2] > R[k1] and R[k1] < 30:
+                        ok = (k1, k2)
+                        break
+                if ok:
+                    break
+            if not ok:
+                continue
+            e = o[i + 1]
+            stop = lo[ok[1]] * 0.99
+            if e <= stop or (e - stop) / e > 0.2:
+                continue
+            rr = e - stop
+            for nm, tp, trail in TPS:
+                st, peak, ex, why = stop, e, None, None
+                for j in range(i + 1, min(len(cs), i + 61)):
+                    if lo[j] <= st:
+                        ex, why = min(o[j], st) if j > i + 1 else st, ("본전·추적" if st >= e else "손절")
+                        break
+                    if tp and h[j] >= e + tp * rr:
+                        ex, why = max(o[j], e + tp * rr) if j > i + 1 else e + tp * rr, "익절"
+                        break
+                    peak = max(peak, h[j])
+                    if trail:
+                        if peak >= e + rr:
+                            st = max(st, e)
+                        st = max(st, peak - 2 * rr)
+                if ex is None:
+                    ex, why = c[min(len(cs) - 1, i + 60)], "10일 정리"
+                pct = (ex / e - 1) * 100 - COST
+                res[(src, nm)].append(dict(t=cs[i]["t"], m=m, pct=pct, why=why, r=pct / ((rr / e) * 100)))
+            busy = i + 6
+    if n % 25 == 0:
+        print(f"{n}/{len(pool)} {int(time.time() - t0)}초", flush=True)
+
+out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 4시간봉 추세선 돌파 + RSI 과매도 + 상승 다이버전스 (편향 뺀 {DAYS // 365}년 · 코인 {len(pool)}개 · 한 번 100만 원 · 비용 0.25%)"]
+for (src, nm), ts in res.items():
+    if not ts:
+        out.append(f"\n{src} · {nm}: 신호 0번")
+        continue
+    ts.sort(key=lambda x: x["t"])
+    ws = [x["pct"] * 1e4 for x in ts]
+    eq = mx = dd = 0
+    for w in ws:
+        eq += w
+        mx = max(mx, eq)
+        dd = min(dd, eq - mx)
+    pos = sum(w for w in ws if w > 0)
+    neg = -sum(w for w in ws if w <= 0)
+    half = len(ws) // 2
+    top5 = sum(sorted(ws)[:-5]) if len(ws) > 5 else 0
+    out.append(f"\n<b>{src} · {nm}</b>: {len(ts)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · "
+               f"최대 손실 구간 {dd / 1e4:.0f}만 · 번돈/잃은돈 {pos / max(neg, 1):.2f} · 앞/뒤 {sum(ws[:half]) / 1e4:+.0f}/{sum(ws[half:]) / 1e4:+.0f}만 · 큰 수익 5번 빼면 {top5 / 1e4:+.0f}만")
+txt = "\n".join(out)
+print("===== 결과 =====\n" + txt + f"\n({(time.time() - t0) / 60:.0f}분)")
+tok, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
+if tok and chat:
+    requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data=dict(chat_id=chat, text=txt, parse_mode="HTML"), timeout=10)
