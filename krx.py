@@ -894,9 +894,18 @@ def floor_tick(p):
     return int(p // t * t)
 
 
+# 12/24: 증시 휴장일 (주말 말고) — 다음 거래일 계산에 씀 (화면 달력 CALHOL과 같게 유지)
+KRX_HOL = {"2026-12-25", "2026-12-31", "2027-01-01", "2027-02-08", "2027-02-09", "2027-03-01", "2027-05-05", "2027-05-13",
+           "2027-08-16", "2027-09-14", "2027-09-15", "2027-09-16", "2027-10-04", "2027-10-11", "2027-12-27", "2027-12-31"}
+
+
+def is_trading_day(d):
+    return d.weekday() < 5 and f"{d:%Y-%m-%d}" not in KRX_HOL
+
+
 def _next_day(t):
     d = t + timedelta(days=1)
-    while d.weekday() >= 5:
+    while not is_trading_day(d):          # 12/24: 주말뿐 아니라 성탄절·연말 휴장 같은 휴장일도 건너뜀
         d += timedelta(days=1)
     return d
 

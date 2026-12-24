@@ -101,6 +101,12 @@ def _buy(S, today, out):
                 p = S["plan"] = q
         except Exception:
             pass
+    if p.get("date") and p["date"] < today and S.get("bought") != today:
+        # 12/24: 계획 날짜가 휴장일이었으면(예전 계산) 그 계획은 오늘(다음 거래일) 것 — 사이에 거래일이 없을 때만
+        from datetime import datetime as _d, timedelta as _t
+        d0, d1 = _d.strptime(p["date"], "%Y-%m-%d"), _d.strptime(today, "%Y-%m-%d")
+        if all(not krx.is_trading_day(d0 + _t(days=i)) for i in range((d1 - d0).days)):
+            p["date"] = today
     if p.get("date") != today and S.get("bought") != today and S.get("planMiss") != today:
         # 12/22: 어제 15시에 정한 계획 기록이 없어지면(기록 불러오기 꼬임) 아무 말 없이 안 샀음 → 알림
         S["planMiss"] = today
