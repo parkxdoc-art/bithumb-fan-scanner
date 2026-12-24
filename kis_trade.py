@@ -462,7 +462,7 @@ def guard(st, now):
         return 3
     S = st.setdefault("kis", {})
     today = f"{now:%Y-%m-%d}"
-    if now.isoweekday() > 5 or not (9 <= now.hour < 15 or (now.hour == 15 and now.minute < 20)):
+    if not krx.is_trading_day(now) or not (9 <= now.hour < 15 or (now.hour == 15 and now.minute < 20)):
         return 3
     if not str(S.get("last", "")).startswith(today):        # 오늘 장 열림 확인(9:03·9:33·10:03 등)이 아직 안 됨
         return 3

@@ -149,10 +149,10 @@ def main():
     key = None
     r = None
     try:
-        if now.isoweekday() <= 5 and now.hour == 15 and now.minute < 25 and st.get("evening") != f"{now:%Y-%m-%d}":
+        if krx.is_trading_day(now) and now.hour == 15 and now.minute < 25 and st.get("evening") != f"{now:%Y-%m-%d}":
             r = evening(st, now)
             st["evening"] = key = f"{now:%Y-%m-%d}"
-        elif now.isoweekday() <= 5 and now.hour == 8 and st.get("morning") != f"{now:%Y-%m-%d}":
+        elif krx.is_trading_day(now) and now.hour == 8 and st.get("morning") != f"{now:%Y-%m-%d}":
             morning(st, now)
             st["morning"] = key = f"{now:%Y-%m-%d}"
         elif test:
@@ -161,7 +161,7 @@ def main():
         traceback.print_exc()
         send(f"⚠️ 국장 알림 오류: {str(e)[:120]}")
     # 12/22: 8시대 — 한투 '오늘 살 계획'이 기록에 없으면(기록 꼬임) 장 열기 전에 어제 종가로 다시 정함 → 9시에 꼭 주문 나가게
-    if now.isoweekday() <= 5 and now.hour == 8 and st.get("planAM") != f"{now:%Y-%m-%d}":
+    if krx.is_trading_day(now) and now.hour == 8 and st.get("planAM") != f"{now:%Y-%m-%d}":
         try:
             import kis_trade
             K = st.get("kis") or {}
@@ -177,7 +177,7 @@ def main():
             traceback.print_exc()
             send(f"⚠️ 한투 오늘 계획 다시 정하기 실패: {str(e)[:120]} → 9시에 계획이 없으면 알림이 와요")
         save(st)
-    if now.isoweekday() <= 5 and 9 <= now.hour <= 15:
+    if krx.is_trading_day(now) and 9 <= now.hour <= 15:
         try:
             import kis_trade
             kis_trade.run(st, now, r)
@@ -186,7 +186,7 @@ def main():
             send(f"⚠️ 한투 자동매매 오류: {str(e)[:120]}")
         save(st)              # 12/22: 주문 낸 기록은 바로 저장 (뒤에서 멈춰도 남게)
     # 12/22: 16시대 — 장 마감 종가로 한투 내일 계획 다시 정하기 (백테스트·📊 모의처럼 종가 기준 지정가) · 하루 한 번
-    if now.isoweekday() <= 5 and now.hour == 16 and st.get("replan") != f"{now:%Y-%m-%d}":
+    if krx.is_trading_day(now) and now.hour == 16 and st.get("replan") != f"{now:%Y-%m-%d}":
         st["replan"] = f"{now:%Y-%m-%d}"
         try:
             import kis_trade
