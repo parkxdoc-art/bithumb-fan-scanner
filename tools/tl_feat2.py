@@ -114,18 +114,38 @@ def stat(nm, ts, key="pct"):
     neg = -sum(w for w in ws if w <= 0)
     hf = len(ws) // 2
     return (f"{nm}: {len(ws)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · 번돈/잃은돈 {pos / max(neg, 1):.2f} · "
-            f"앞/뒤 {sum(ws[:hf]) / 1e4:+.0f}/{sum(ws[hf:]) / 1e4:+.0f}만 · 큰5빼면 {sum(sorted(ws)[:-5]) / 1e4:+.0f}만")
+            f"앞/뒤 {sum(ws[:hf]) / 1e4:+.0f}/{sum(ws[hf:]) / 1e4:+.0f}만 · 큰5빼면 {sum(sorted(ws)[:-5]) / 1e4:+.0f}만 · "
+            f"최대낙폭 {mdd(ws) / 1e4:.0f}만 · 최대 연속 손실 {streak(ws)}번 · 제일 큰 1번 손실 {min(ws) / 1e4:.1f}만 · "
+            f"최악 한 달 {worst_month(ts, key) / 1e4:+.0f}만")
+
+
+def mdd(ws):
+    eq = pk = dd = 0
+    for w in ws:
+        eq += w
+        pk = max(pk, eq)
+        dd = min(dd, eq - pk)
+    return dd
+
+
+def streak(ws):
+    b = cur = 0
+    for w in ws:
+        cur = cur + 1 if w <= 0 else 0
+        b = max(b, cur)
+    return b
+
+
+def worst_month(ts, key):
+    mo = {}
+    for x in ts:
+        mo[x["t"][:7]] = mo.get(x["t"][:7], 0) + x[key] * 1e4
+    return min(mo.values())
 
 
 F = [("기본", lambda x: True)]
-for d in (15, 20, 25, 30, 35):
+for d in (15, 20, 25, 35):
     F.append((f"깊이 -{d}% 이내", (lambda d: lambda x: x["depth"] > -d)(d)))
-for r in (65, 70, 75):
-    F.append((f"RSI {r}↑", (lambda r: lambda x: x["rsi"] >= r)(r)))
-for d in (20, 25, 30, 35):
-    for r in (65, 70):
-        F.append((f"깊이 -{d}% 이내 + RSI {r}↑", (lambda d, r: lambda x: x["depth"] > -d and x["rsi"] >= r)(d, r)))
-        F.append((f"깊이 -{d}% 이내 또는 RSI {r}↑", (lambda d, r: lambda x: x["depth"] > -d or x["rsi"] >= r)(d, r)))
 out = [f"[{'업비트' if dt.scanner.EXCHANGE == 'upbit' else '빗썸'}] 📐 추세선 + 하락 깊이·RSI 기준 바꿔 보기 (2년 · 100만 · 비용 0.25%)"]
 for g, gn in (("A", "A 지금 규칙(60위+30억)"), ("B", "B 10억↑")):
     out.append(f"── {gn} ──")
