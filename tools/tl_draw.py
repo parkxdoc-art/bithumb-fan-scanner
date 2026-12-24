@@ -9,10 +9,14 @@ import requests  # noqa: E402
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-try:
-    import koreanize_matplotlib  # noqa: F401,E402
-except Exception:
-    pass
+subprocess.run("sudo apt-get install -y -qq fonts-nanum >/dev/null 2>&1", shell=True)
+from matplotlib import font_manager as _fm  # noqa: E402
+_fp = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf"
+if os.path.exists(_fp):
+    _fm.fontManager.addfont(_fp)
+    plt.rcParams["font.family"] = _fm.FontProperties(fname=_fp).get_name()
+plt.rcParams["axes.unicode_minus"] = False
+print("글꼴", plt.rcParams["font.family"])
 import daytrade as dt  # noqa: E402
 
 EX = dt.scanner.EXCHANGE
