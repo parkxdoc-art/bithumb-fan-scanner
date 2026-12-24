@@ -21,6 +21,20 @@ P = dict(days=DAYS, topN=60, minValue=3e9)
 EX = dt.scanner.EXCHANGE
 t0 = time.time()
 pool, names, _, note = pump.hist_pool(P, lambda *a: None)
+BTC = dt.fetch("KRW-BTC", 240, BARS)
+
+
+def ema(x, n):
+    k, out, e = 2 / (n + 1), [], None
+    for v in x:
+        e = v if e is None else e + k * (v - e)
+        out.append(e)
+    return out
+
+
+_bc = [x["c"] for x in BTC]
+_be = ema(_bc, 50)
+BTCUP = {x["t"]: _bc[i] > _be[i] for i, x in enumerate(BTC)}
 print(f"{EX} 코인 {len(pool)}개 · {note}", flush=True)
 
 
@@ -59,6 +73,7 @@ for n, m in enumerate(pool):
     c = [x["c"] for x in cs]
     v = [x["v"] for x in cs]
     R = rsi(c)
+    E20 = ema(c, 20)
     piv_lo = [i for i in range(L, len(cs) - L) if lo[i] == min(lo[i - L:i + L + 1])]
     for src in ("꼬리", "몸통"):
         sh = h if src == "꼬리" else [max(a, b) for a, b in zip(o, c)]
@@ -112,31 +127,31 @@ for n, m in enumerate(pool):
                 if ex is None:
                     ex, why = c[min(len(cs) - 1, i + 60)], "10일 정리"
                 pct = (ex / e - 1) * 100 - COST
-                res[(src, nm)].append(dict(t=cs[i]["t"], m=m, pct=pct, why=why, r=pct / ((rr / e) * 100)))
+                vr = v[i] / (sum(v[i - 20:i]) / 20 or 1)
+                res[(src, nm)].append(dict(t=cs[i]["t"], m=m, pct=pct, why=why, btc=BTCUP.get(cs[i]["t"], False), vol=vr, e20=c[i] > E20[i]))
             busy = i + 6
     if n % 25 == 0:
         print(f"{n}/{len(pool)} {int(time.time() - t0)}초", flush=True)
 
-out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 4시간봉 추세선 돌파 + RSI 과매도 + 상승 다이버전스 (편향 뺀 {DAYS // 365}년 · 코인 {len(pool)}개 · 한 번 100만 원 · 비용 0.25%)"]
-for (src, nm), ts in res.items():
-    if not ts:
-        out.append(f"\n{src} · {nm}: 신호 0번")
+FILT = [("필터 없음", lambda x: True), ("비트 4시간 50EMA 위", lambda x: x["btc"]), ("돌파봉 거래량 2배↑", lambda x: x["vol"] >= 2),
+        ("종가 20EMA 위", lambda x: x["e20"]), ("비트 위 + 거래량 2배", lambda x: x["btc"] and x["vol"] >= 2),
+        ("셋 다", lambda x: x["btc"] and x["vol"] >= 2 and x["e20"])]
+out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 추세선 돌파 2차: 거르는 조건 붙여보기 (편향 뺀 {DAYS // 365}년 · 한 번 100만 원 · 비용 0.25%)"]
+for (src, nm), ts0 in res.items():
+    if nm not in ("익절 1.5R", "익절 2R"):
         continue
-    ts.sort(key=lambda x: x["t"])
-    ws = [x["pct"] * 1e4 for x in ts]
-    eq = mx = dd = 0
-    for w in ws:
-        eq += w
-        mx = max(mx, eq)
-        dd = min(dd, eq - mx)
-    pos = sum(w for w in ws if w > 0)
-    neg = -sum(w for w in ws if w <= 0)
-    half = len(ws) // 2
-    top5 = sum(sorted(ws)[:-5]) if len(ws) > 5 else 0
-    out.append(f"\n<b>{src} · {nm}</b>: {len(ts)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · "
-               f"최대 손실 구간 {dd / 1e4:.0f}만 · 번돈/잃은돈 {pos / max(neg, 1):.2f} · 앞/뒤 {sum(ws[:half]) / 1e4:+.0f}/{sum(ws[half:]) / 1e4:+.0f}만 · 큰 수익 5번 빼면 {top5 / 1e4:+.0f}만")
+    for fn, f in FILT:
+        ts = sorted([x for x in ts0 if f(x)], key=lambda x: x["t"])
+        if len(ts) < 5:
+            out.append(f"{src}·{nm}·{fn}: {len(ts)}번")
+            continue
+        ws = [x["pct"] * 1e4 for x in ts]
+        pos = sum(w for w in ws if w > 0)
+        neg = -sum(w for w in ws if w <= 0)
+        half = len(ws) // 2
+        out.append(f"{src}·{nm}·{fn}: {len(ts)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · 번돈/잃은돈 {pos / max(neg, 1):.2f} · 앞/뒤 {sum(ws[:half]) / 1e4:+.0f}/{sum(ws[half:]) / 1e4:+.0f}만")
 txt = "\n".join(out)
 print("===== 결과 =====\n" + txt + f"\n({(time.time() - t0) / 60:.0f}분)")
 tok, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
 if tok and chat:
-    requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data=dict(chat_id=chat, text=txt, parse_mode="HTML"), timeout=10)
+    requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", data=dict(chat_id=chat, text=txt[:4000], parse_mode="HTML"), timeout=10)
