@@ -59,7 +59,7 @@ def rsi(c, n=14):
 L, W, DIV = 3, 180, 40
 COST = 0.25
 TPS = [("익절 1.5R", 1.5, False), ("익절 2R", 2, False), ("익절 3R", 3, False), ("본전 올리고 최고가 -2R 추적", None, True)]
-res = {(src, nm): [] for src in ("꼬리", "몸통") for nm, _, _ in TPS}
+res = {}
 for n, m in enumerate(pool):
     try:
         cs = dt.fetch(m, 240, BARS)
@@ -105,51 +105,63 @@ for n, m in enumerate(pool):
                     break
             if not ok:
                 continue
-            e = o[i + 1]
-            stop = lo[ok[1]] * 0.99
-            if e <= stop or (e - stop) / e > 0.2:
+            # 12/24 3차: 돌파 뒤 '되돌림 확인' — 최대 12봉(2일) 안에 저가가 추세선 +1% 안까지 내려왔다가 종가는 선 위로 마감한 봉(j)
+            #            → 다음 봉 시가에 진입 · 그 전에 종가가 선 -1% 아래로 마감하면 취소(가짜 돌파)
+            j0 = None
+            for j in range(i + 1, min(len(cs) - 2, i + 13)):
+                ln = sh[a] + s * (j - a)
+                if c[j] < ln * 0.99:
+                    break
+                if lo[j] <= ln * 1.01 and c[j] >= ln:
+                    j0 = j
+                    break
+            if j0 is None:
                 continue
-            rr = e - stop
-            for nm, tp, trail in TPS:
-                st, peak, ex, why = stop, e, None, None
-                for j in range(i + 1, min(len(cs), i + 61)):
-                    if lo[j] <= st:
-                        ex, why = min(o[j], st) if j > i + 1 else st, ("본전·추적" if st >= e else "손절")
-                        break
-                    if tp and h[j] >= e + tp * rr:
-                        ex, why = max(o[j], e + tp * rr) if j > i + 1 else e + tp * rr, "익절"
-                        break
-                    peak = max(peak, h[j])
-                    if trail:
-                        if peak >= e + rr:
-                            st = max(st, e)
-                        st = max(st, peak - 2 * rr)
-                if ex is None:
-                    ex, why = c[min(len(cs) - 1, i + 60)], "10일 정리"
-                pct = (ex / e - 1) * 100 - COST
-                vr = v[i] / (sum(v[i - 20:i]) / 20 or 1)
-                res[(src, nm)].append(dict(t=cs[i]["t"], m=m, pct=pct, why=why, btc=BTCUP.get(cs[i]["t"], False), vol=vr, e20=c[i] > E20[i]))
+            e = o[j0 + 1]
+            lnj = sh[a] + s * (j0 - a)
+            vr = v[i] / (sum(v[i - 20:i]) / 20 or 1)
+            for sm, stop in (("선 아래", min(lo[j0], lnj) * 0.99), ("다이버전스 저점", lo[ok[1]] * 0.99)):
+                if e <= stop or (e - stop) / e > 0.2:
+                    continue
+                rr = e - stop
+                for nm, tp, trail in TPS:
+                    st, peak, ex, why = stop, e, None, None
+                    for jj in range(j0 + 1, min(len(cs), j0 + 61)):
+                        if lo[jj] <= st:
+                            ex, why = min(o[jj], st) if jj > j0 + 1 else st, ("본전·추적" if st >= e else "손절")
+                            break
+                        if tp and h[jj] >= e + tp * rr:
+                            ex, why = max(o[jj], e + tp * rr) if jj > j0 + 1 else e + tp * rr, "익절"
+                            break
+                        peak = max(peak, h[jj])
+                        if trail:
+                            if peak >= e + rr:
+                                st = max(st, e)
+                            st = max(st, peak - 2 * rr)
+                    if ex is None:
+                        ex, why = c[min(len(cs) - 1, j0 + 60)], "10일 정리"
+                    pct = (ex / e - 1) * 100 - COST
+                    res.setdefault((src, sm, nm), []).append(dict(t=cs[i]["t"], m=m, pct=pct, why=why, btc=BTCUP.get(cs[i]["t"], False), vol=vr, e20=c[i] > E20[i]))
             busy = i + 6
     if n % 25 == 0:
         print(f"{n}/{len(pool)} {int(time.time() - t0)}초", flush=True)
 
-FILT = [("필터 없음", lambda x: True), ("비트 4시간 50EMA 위", lambda x: x["btc"]), ("돌파봉 거래량 2배↑", lambda x: x["vol"] >= 2),
-        ("종가 20EMA 위", lambda x: x["e20"]), ("비트 위 + 거래량 2배", lambda x: x["btc"] and x["vol"] >= 2),
-        ("셋 다", lambda x: x["btc"] and x["vol"] >= 2 and x["e20"])]
-out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 추세선 돌파 2차: 거르는 조건 붙여보기 (편향 뺀 {DAYS // 365}년 · 한 번 100만 원 · 비용 0.25%)"]
-for (src, nm), ts0 in res.items():
-    if nm not in ("익절 1.5R", "익절 2R"):
-        continue
+FILT = [("필터 없음", lambda x: True), ("비트 위", lambda x: x["btc"]), ("비트 위 + 거래량 2배", lambda x: x["btc"] and x["vol"] >= 2)]
+out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 추세선 돌파 3차: 돌파 → 선까지 되돌림 확인 → 진입 (편향 뺀 {DAYS // 365}년 · 한 번 100만 원 · 비용 0.25%)"]
+best = []
+for key in sorted(res):
+    src, sm, nm = key
     for fn, f in FILT:
-        ts = sorted([x for x in ts0 if f(x)], key=lambda x: x["t"])
-        if len(ts) < 5:
-            out.append(f"{src}·{nm}·{fn}: {len(ts)}번")
+        ts = sorted([x for x in res[key] if f(x)], key=lambda x: x["t"])
+        if len(ts) < 8:
             continue
         ws = [x["pct"] * 1e4 for x in ts]
         pos = sum(w for w in ws if w > 0)
         neg = -sum(w for w in ws if w <= 0)
         half = len(ws) // 2
-        out.append(f"{src}·{nm}·{fn}: {len(ts)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · 번돈/잃은돈 {pos / max(neg, 1):.2f} · 앞/뒤 {sum(ws[:half]) / 1e4:+.0f}/{sum(ws[half:]) / 1e4:+.0f}만")
+        line = (f"{src}·{sm}·{nm}·{fn}: {len(ts)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · "
+                f"번돈/잃은돈 {pos / max(neg, 1):.2f} · 앞/뒤 {sum(ws[:half]) / 1e4:+.0f}/{sum(ws[half:]) / 1e4:+.0f}만 · 큰 수익 5번 빼면 {sum(sorted(ws)[:-5]) / 1e4:+.0f}만")
+        out.append(line)
 txt = "\n".join(out)
 print("===== 결과 =====\n" + txt + f"\n({(time.time() - t0) / 60:.0f}분)")
 tok, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
