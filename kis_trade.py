@@ -446,6 +446,17 @@ def run(st, now, r=None):
                     _sell(code, p, today, f"반등(2일 RSI {r2:.0f})", out, close=True)
                 elif days >= 5:
                     _sell(code, p, today, f"{days}일째", out, close=True)
+            # 12/24: 오늘 아침 주문 결과 한눈에 (안 사졌으면 '가격이 안 내려와서'인지 보이게)
+            if S.get("bought") == today:
+                pend = S.get("pending") or {}
+                got = [p["name"] for c, p in pos.items() if p.get("buy") == today]
+                miss = [p.get("name", c) for c, p in pend.items() if c not in pos]
+                fail = [z["x"]["name"] for z in S.get("retry") or []]
+                out.append(f"📋 오늘 아침 주문 {len(got) + len(miss) + len(fail)}개 → 체결 {len(got)}개" + (f" ({', '.join(got)})" if got else "")
+                           + (f" · 안 사짐 {len(miss)}개 ({', '.join(miss)}) — 지정가까지 안 내려와서 15:30에 자동 취소" if miss else "")
+                           + (f" · ⚠️ 주문 자체가 실패 {len(fail)}개 ({', '.join(fail)})" if fail else ""))
+            elif (S.get("plan") or {}).get("date") == today and (S["plan"].get("list")):
+                out.append("⚠️ 오늘 살 계획이 있었는데 아침 주문을 못 넣었어요 (위 알림 확인)")
             if r:
                 out.append(plan(st, r, now))
             held_txt = "\n".join(f"• {_ic(p['kind'])} {p['name']} {(p.get('now', p['entry']) / p['entry'] - 1) * 100:+.1f}%" for p in pos.values() if not p.get("selling"))

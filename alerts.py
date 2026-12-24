@@ -361,6 +361,16 @@ def main():
             traceback.print_exc()
             errs.append(f"{name}: {str(e)[:80]}")
         save(st)      # 12/22: 단계마다 저장 (뒤 단계에서 멈춰도 방금 낸 주문 기록은 남게)
+    # 12/24: 하루 한 번(아침 5시대) 거래소 키 확인 — 키 만료(업비트 1년)·IP 등록 풀림·Fixie 문제를 주문 나가기 전에 미리 알림
+    if coin_trade.KEY and coin_trade.SECRET and now.hour == 5 and st.get("keyDay") != now.strftime("%Y-%m-%d"):
+        st["keyDay"] = now.strftime("%Y-%m-%d")
+        try:
+            coin_trade.krw()
+            st.pop("keyBad", None)
+        except Exception as e:
+            st["keyBad"] = str(e)[:120]
+            msgs.append(f"🔑⚠️ <b>{'업비트' if UPBIT else '빗썸'} API 키 확인 실패</b>\n{str(e)[:150]}\n"
+                        "키가 만료됐거나(업비트는 1년마다), 거래소 IP 등록이 풀렸거나, 고정 IP(Fixie) 문제일 수 있어요. 이대로면 자동매매 주문이 안 나가요")
     D = st.get("pday") or {}
     if now.isoweekday() < 6 and now.hour == 23 and D.get("date") == now.strftime("%Y-%m-%d") and st.get("daySum") != D["date"]:
         st["daySum"] = D["date"]
