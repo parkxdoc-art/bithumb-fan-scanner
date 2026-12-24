@@ -94,6 +94,14 @@ for n, m in enumerate(pool):
             line = sh[a] + s * (i - a)
             if c[i] <= line:
                 continue
+            # 12/24 5차: 터치 수 — 선 1% 안까지 닿은 고점(3봉 이상 떨어진 것만 따로 셈 · A 포함)
+            tch, lastt = 0, -99
+            for j in range(a, i):
+                if sh[j] >= (sh[a] + s * (j - a)) * 0.99 and j - lastt >= 3:
+                    tch += 1
+                    lastt = j
+            if tch < 3:
+                continue
             # 상승 다이버전스 (A 이후, 최근 40봉 안, 확정된 저점만)
             pl = [k for k in piv_lo if a < k <= i - L and k >= i - DIV]
             ok = None
@@ -104,8 +112,7 @@ for n, m in enumerate(pool):
                         break
                 if ok:
                     break
-            if not ok:
-                continue
+            div = bool(ok)          # 5차: 다이버전스 없어도 기록 (있을 때·없을 때 비교)
             # 12/24 3차: 돌파 뒤 '되돌림 확인' — 최대 12봉(2일) 안에 저가가 추세선 +1% 안까지 내려왔다가 종가는 선 위로 마감한 봉(j)
             #            → 다음 봉 시가에 진입 · 그 전에 종가가 선 -1% 아래로 마감하면 취소(가짜 돌파)
             j0 = None
@@ -116,13 +123,12 @@ for n, m in enumerate(pool):
                 if lo[j] <= ln * 1.01 and c[j] >= ln:
                     j0 = j
                     break
-            if j0 is None:
-                continue
-            e = o[j0 + 1]
-            lnj = sh[a] + s * (j0 - a)
+            entries = [("돌파 바로", i)] + ([("되돌림 확인", j0)] if j0 is not None else [])
             vr = v[i] / (sum(v[i - 20:i]) / 20 or 1)
-            # 12/24 4차: 손절을 빠르게 (고정 -1.5% · -2% · -3% · 선 -0.5%)
-            for sm, stop in (("선 아래(-1%)", min(lo[j0], lnj) * 0.99), ("선 -0.5%", lnj * 0.995), ("고정 -1.5%", e * 0.985), ("고정 -2%", e * 0.98), ("고정 -3%", e * 0.97)):
+            for em, j0 in entries:
+              e = o[j0 + 1]
+              lnj = sh[a] + s * (j0 - a)
+              for sm, stop in (("선 -0.5%", lnj * 0.995), ("고정 -1.5%", e * 0.985), ("고정 -3%", e * 0.97)):
                 if e <= stop or (e - stop) / e > 0.2:
                     continue
                 rr = e - stop
@@ -143,25 +149,30 @@ for n, m in enumerate(pool):
                     if ex is None:
                         ex, why = c[min(len(cs) - 1, j0 + 60)], "10일 정리"
                     pct = (ex / e - 1) * 100 - COST
-                    res.setdefault((src, sm, nm), []).append(dict(t=cs[i]["t"], m=m, pct=pct, why=why, btc=BTCUP.get(cs[i]["t"], False), vol=vr, e20=c[i] > E20[i]))
+                    res.setdefault((src, em, sm, nm), []).append(dict(t=cs[i]["t"], m=m, pct=pct, why=why, btc=BTCUP.get(cs[i]["t"], False), vol=vr, tch=tch, div=div))
             busy = i + 6
     if n % 25 == 0:
         print(f"{n}/{len(pool)} {int(time.time() - t0)}초", flush=True)
 
-FILT = [("필터 없음", lambda x: True), ("비트 위 + 거래량 2배", lambda x: x["btc"] and x["vol"] >= 2)]
-out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 추세선 돌파 4차: 되돌림 확인 진입 + 손절 빠르게 (편향 뺀 {DAYS // 365}년 · 한 번 100만 원 · 비용 0.25%)"]
+FILT = []
+for _n in (3, 4, 5):
+    FILT += [(f"터치{_n}↑", (lambda n: lambda x: x["tch"] >= n)(_n)),
+             (f"터치{_n}↑+다이버", (lambda n: lambda x: x["tch"] >= n and x["div"])(_n)),
+             (f"터치{_n}↑+비트·거래량", (lambda n: lambda x: x["tch"] >= n and x["btc"] and x["vol"] >= 2)(_n)),
+             (f"터치{_n}↑+다이버+비트·거래량", (lambda n: lambda x: x["tch"] >= n and x["div"] and x["btc"] and x["vol"] >= 2)(_n))]
+out = [f"[{'업비트' if EX == 'upbit' else '빗썸'}] 🧪 추세선 돌파 5차: 터치 3·4·5번 뒤 돌파 (편향 뺀 {DAYS // 365}년 · 한 번 100만 원 · 비용 0.25%)"]
 best = []
 for key in sorted(res):
-    src, sm, nm = key
+    src, em, sm, nm = key
     for fn, f in FILT:
         ts = sorted([x for x in res[key] if f(x)], key=lambda x: x["t"])
-        if len(ts) < 8:
+        if len(ts) < 5:
             continue
         ws = [x["pct"] * 1e4 for x in ts]
         pos = sum(w for w in ws if w > 0)
         neg = -sum(w for w in ws if w <= 0)
         half = len(ws) // 2
-        line = (f"{src}·{sm}·{nm}·{fn}: {len(ts)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · "
+        line = (f"{src}·{em}·{sm}·{nm}·{fn}: {len(ts)}번 · 승률 {sum(w > 0 for w in ws) / len(ws) * 100:.0f}% · 총 {sum(ws) / 1e4:+.0f}만 · "
                 f"번돈/잃은돈 {pos / max(neg, 1):.2f} · 앞/뒤 {sum(ws[:half]) / 1e4:+.0f}/{sum(ws[half:]) / 1e4:+.0f}만 · 큰 수익 5번 빼면 {sum(sorted(ws)[:-5]) / 1e4:+.0f}만")
         out.append(line)
 txt = "\n".join(out)
