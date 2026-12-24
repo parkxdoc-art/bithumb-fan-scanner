@@ -20,6 +20,7 @@ import coin_trade
 import paper
 import pump
 import swing
+import tl_alert
 from scanner import KST, UPBIT, EX_NAME
 
 STATE = "alerts_state_upbit.json" if UPBIT else "alerts_state.json"
@@ -337,6 +338,30 @@ def swing_alerts(st, now):
     return msgs
 
 
+# ───────────── 📐 추세선 돌파 (12/24 · 알림 + 모의만) ─────────────
+def tl_alerts(st, now):
+    msgs = []
+    try:
+        tl_alert.live(st, msgs, link=lambda m, name: coin({"market": m, "name": name}))
+    except Exception:
+        D = st.get("tlday") or {}
+        if D.get("date") == now.strftime("%Y-%m-%d"):
+            D["fail"] = D.get("fail", 0) + 1
+        raise
+    return msgs
+
+
+def tl_day(st, day):
+    T = st.get("tlday") or {}
+    if T.get("date") != day:
+        return "\n\n📐 추세선(알림 시험): 오늘 검사 기록 없음 ⚠️"
+    tl = st.get("tl") or {}
+    return (f"\n\n📐 추세선(알림 시험): 4시간봉 검사 {T['scans']}번 · 돌파 감시 {T['watch']}개 · 진입 신호 <b>{T['sig']}개</b>"
+            + (f" · 비트 4시간 50EMA 아래라 돌파 안 본 봉 {T['btcOff']}번" if T.get("btcOff") else "")
+            + (f"\n· ⚠️ 시세 못 받은 경우 {T['fail']}번" if T.get("fail") else " · 오류 없음")
+            + f"\n· 지금 감시 중 {len(tl.get('watch', []))}개 · 모의 보유 {len(tl.get('pos', []))}개")
+
+
 def main():
     if not TOKEN:
         print("TELEGRAM_TOKEN이 없어요. GitHub Secrets에 저장해 주세요.")
@@ -354,7 +379,7 @@ def main():
             st["recRun"] = os.environ.get("GITHUB_RUN_ID", "")
         except Exception as e:
             print("주문 맞추기 실패", type(e).__name__)
-    for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts)):
+    for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts), ("추세선", tl_alerts)):
         try:
             msgs += fn(st, now)
         except Exception as e:
@@ -384,7 +409,8 @@ def main():
                     + (f"· 조건은 맞았는데 경고로 뺀 코인: " + ", ".join(f"{k}({v})" for k, v in near) + "\n" if near else "")
                     + f"· 자동매매 {'실전' if coin_trade.LIVE else '연습'} · 지금 들고 있거나 주문 중 {len(held)}개"
                     + (f" · 고정 IP 이번 달 {coin_trade.fx_count()}번 (500번까지)" if coin_trade.PX else "")
-                    + "\n봇은 계속 찾고 있어요 · 내일 6시부터 다시 사요")
+                    + "\n봇은 계속 찾고 있어요 · 내일 6시부터 다시 사요"
+                    + tl_day(st, D["date"]))
     n = coin_trade.fx_count()
     mon = now.strftime("%Y-%m")
     for lim, ic in ((350, "⚠️"), (450, "🚨")):
