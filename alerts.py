@@ -199,6 +199,9 @@ def pump_alerts(st, now):
         for r in rows:
             if r.get("core") and r.get("warn"):
                 D["near"][r.get("symbol") or r["market"]] = str(r.get("warn"))[:40]
+    if res.get("pool"):
+        D["pool"] = res["pool"].get("buyable")
+        D["nFail"] = D.get("nFail", 0) + (res["pool"].get("nFail") or 0)
     st["pday"] = D
     # 12/21 빗썸은 낮 12~15시도 삼 (편향 뺀 백테에서 그 시간 신호가 좋았음) · 업비트는 그대로 12~15시 쉼
     rest = UPBIT and 12 <= now.hour < 15
@@ -366,6 +369,8 @@ def main():
         msgs.append(f"🌙 <b>{'업비트' if UPBIT else '빗썸'} 급등주 오늘 요약</b> ({D['date'][5:]})\n"
                     f"· 검사 {D['scans']}번 (매시 3분) · 신호 <b>{D.get('sig', 0)}개</b>"
                     + (f" · 비트코인 -2%↓라 쉰 시간 {D['btcOff']}번" if D.get("btcOff") else "") + "\n"
+                    + (f"· 살 수 있는 코인(거래대금 {pump.LIVE_MINVAL24 / 1e8:.0f}억↑) {D['pool']}개" + (" (평소보다 적음 → 신호 드묾)" if D["pool"] < 30 else "") + "\n" if D.get("pool") is not None else "")
+                    + (f"· ⚠️ 시세를 못 받은 경우 {D['nFail']}번 (다음 검색 때 다시 봄)\n" if D.get("nFail") else "· 오류 없음\n")
                     + (f"· 조건은 맞았는데 경고로 뺀 코인: " + ", ".join(f"{k}({v})" for k, v in near) + "\n" if near else "")
                     + f"· 자동매매 {'실전' if coin_trade.LIVE else '연습'} · 지금 들고 있거나 주문 중 {len(held)}개"
                     + (f" · 고정 IP 이번 달 {coin_trade.fx_count()}번 (500번까지)" if coin_trade.PX else "")

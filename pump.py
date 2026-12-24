@@ -404,7 +404,7 @@ def live(body=None, progress=lambda d, t, m: None):
                     chg24=f["24h등락%"], chg7d=f["7일등락%"], dGap=f["일봉EMA20거리%"],
                     toHigh20=f["20봉고점거리%"], bbw=f.get("볼린저폭%"), value24h=val.get(m, 0))
 
-    rows, done = [], 0
+    rows, done, fail, short = [], 0, [], 0
     with ThreadPoolExecutor(max_workers=3) as ex:
         futs = {ex.submit(one, m): m for m in pool}
         for fu in as_completed(futs):
@@ -412,13 +412,21 @@ def live(body=None, progress=lambda d, t, m: None):
             progress(done, len(pool), f"{names.get(futs[fu], futs[fu])} 확인 중")
             try:
                 r = fu.result()
+                if r is None:
+                    short += 1          # 상장된 지 얼마 안 돼서 1시간봉이 모자람
             except Exception:
                 r = None
+                fail.append(futs[fu][4:])
             if r:
                 rows.append(r)
     rows.sort(key=lambda r: (-r["core"], -r["score"], -(r["volRatio"] or 0)))
     b = btc_at(btc[-1]["ts"] + timedelta(hours=1)) if btc else None
-    return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool),
+    # 12/23: 검색 상태 (몇 개를 왜 검사했는지 · 오류 · 실제로 살 수 있는 30억↑ 코인 수) — 신호가 없을 때 '조건 탓인지 오류인지' 보이게
+    allv = sorted(val.values(), reverse=True)
+    pinfo = dict(markets=len(val), minValue=p["minValue"], topN=p["topN"], checked=len(pool), ok=len(rows), short=short, fail=fail[:10],
+                 nFail=len(fail), buyable=sum(1 for m in pool if val.get(m, 0) >= (LIVE_MINVAL24 or 0)), buyMin=LIVE_MINVAL24,
+                 top1=allv[0] if allv else 0)
+    return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool), pool=pinfo,
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
                 rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF, lock=LIVE_LOCK,
                 btc20=btc20(btc[-1]["ts"] + timedelta(hours=1)) if btc else None)
