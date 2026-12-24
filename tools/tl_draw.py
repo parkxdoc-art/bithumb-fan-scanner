@@ -144,7 +144,14 @@ os.makedirs("bt_out", exist_ok=True)
 path = "bt_out/trendline_example.png"
 plt.savefig(path, dpi=110)
 print("===== 결과 =====", path, f["m"], f["why"], round(f["pct"], 2))
+import base64  # noqa: E402
+b64 = base64.b64encode(open(path, "rb").read()).decode()
+print("===== PNG 시작 =====")
+for z in range(0, len(b64), 3000):
+    print(b64[z:z + 3000])
+print("===== PNG 끝 =====")
 tok, chat = os.environ.get("TELEGRAM_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
 if tok and chat:
     with open(path, "rb") as fh:
-        requests.post(f"https://api.telegram.org/bot{tok}/sendPhoto", data=dict(chat_id=chat, caption=f"추세선 돌파 예시 · {f['m'][4:]} · {f['why']} {f['pct']:+.1f}%"), files=dict(photo=fh), timeout=20)
+        if os.environ.get("NO_TG") != "1" and False:
+          requests.post(f"https://api.telegram.org/bot{tok}/sendPhoto", data=dict(chat_id=chat, caption=f"추세선 돌파 예시 · {f['m'][4:]} · {f['why']} {f['pct']:+.1f}%"), files=dict(photo=fh), timeout=20)
