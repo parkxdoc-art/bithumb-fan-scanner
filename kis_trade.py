@@ -46,7 +46,7 @@ def _sizing(r):
 
 def _held_n(pos):
     """자리 수 셀 때: 오늘 종가에 팔리는 중(selling)인 종목은 빼고 셈"""
-    return len([p for p in pos.values() if not p.get("selling")])
+    return len([p for p in pos.values() if not p.get("selling") and not p.get("test")])   # 12/24: 🧪 흐름 시험 1주는 자리 수에서 뺌
 
 
 def _ic(k):
@@ -160,6 +160,27 @@ def _buy(S, today, out):
     S["retry"] = []
     for x, q in picks:
         _place(S, x, q, out)
+    _flow_test(S, out)
+
+
+FLOW_CODE, FLOW_NAME = "003490", "대한항공"     # 12/24 모의 흐름 시험용 (거래 많고 1주 3만 원 안팎)
+
+
+def _flow_test(S, out):
+    """12/24 모의에서만: 전략 매수가 잘 안 사져서 '체결 → 익절 주문 → 1분 손절 확인 → 15시 정리' 흐름을 시험할 기회가 없음
+    → 시험용으로 1주를 시장가로 사서 같은 규칙(📈: 익절 +3% · 손절 -12% · 반등·5일째 정리)으로 관리. 실전에선 안 함.
+    (끄려면 GitHub 변수 KIS_FLOW_TEST=0)"""
+    if not kis.PAPER or os.environ.get("KIS_FLOW_TEST") == "0":
+        return
+    pos = S.get("pos", {})
+    if any(p.get("test") for p in pos.values()) or FLOW_CODE in pos or FLOW_CODE in (S.get("pending") or {}):
+        return
+    try:
+        o = kis.order("buy", FLOW_CODE, 1, 0, "01")
+        S.setdefault("pending", {})[FLOW_CODE] = dict(code=FLOW_CODE, name=FLOW_NAME, kind="E", qty=1, test=True, **o)
+        out.append(f"🧪 흐름 시험: {FLOW_NAME} 1주 시장가 매수 (모의에서만 · 체결→익절 주문→손절 확인→15시 정리가 실제로 도는지 보는 용도 · 📊 모의와는 별개)")
+    except Exception as e:
+        out.append(f"🧪 흐름 시험 매수 실패: {str(e)[:100]}")
 
 
 def _place(S, x, q, out, again=False):
@@ -339,10 +360,10 @@ def _sync(S, now, today, out, held, summ):
         if code in hmap and code not in pos:
             h = hmap[code]
             k = x["kind"]
-            pos[code] = dict(name=x["name"], kind=k, entry=h["avg"], qty=h["qty"], buy=today,
+            pos[code] = dict(name=x["name"], kind=k, entry=h["avg"], qty=h["qty"], buy=today, test=bool(x.get("test")),
                              stop=krx.floor_tick(h["avg"] * (1 - SL[k] / 100)),
                              tp=krx.floor_tick(h["avg"] * (1 + TP[k] / 100)) if k in TP else None)
-            out.append(f"✅ {_ic(k)} {x['name']} {h['qty']}주 {_w(h['avg'])}원 체결 · 손절 {_w(pos[code]['stop'])}"
+            out.append(f"✅ {'🧪 ' if x.get('test') else ''}{_ic(k)} {x['name']} {h['qty']}주 {_w(h['avg'])}원 체결 · 손절 {_w(pos[code]['stop'])}"
                        + (f" · 익절 {_w(pos[code]['tp'])}" if k in TP else ""))
     # 팔린 종목 정리 (잔고 조회가 비어서 왔는데 주식 평가금은 있으면 잘못 온 걸로 보고 이번엔 건너뜀)
     for code in list(pos) if (held or not summ.get("stock")) else []:
