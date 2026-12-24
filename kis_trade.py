@@ -14,7 +14,7 @@ import kis
 import krx
 
 AMT = float(os.environ.get("KIS_AMOUNT") or 200000)      # 종목당 금액 (12/19: 모의도 실전 계획처럼 20만 원)
-SLOTS = int(os.environ.get("KIS_SLOTS") or 5)       # 12/19: 실전 계획(100만 원 ÷ 5칸)과 똑같이 5자리
+SLOTS = int(os.environ.get("KIS_SLOTS") or 10)      # 12/24: 편향 뺀 8년 백테스트로 처음부터 10칸 (100만 원 ÷ 10칸 · 1,000만 원이 돼도 10칸)
 SL = {"E": 12, "P": 10}
 TP = {"E": 3, "P": 3}      # 12/17 최종본: 둘 다 익절 +3%
 NEAR, RESUME = 1.0, 2.0    # 12/22: 손절선 +1% 안으로 오면 익절 주문을 미리 취소(주식을 풀어둠) · 손절선 +2% 위로 다시 올라가면 익절 주문 다시 걸기
@@ -51,7 +51,7 @@ def _sizing(r, S=None):
     total = kis.balance()[1]["total"]
     if SIM and not AUTO:
         total = sim_total(S if S is not None else {}, total)
-    slots = 5 if total < BIG else 10
+    slots = SLOTS            # 12/24 엉아 결정: 계좌 크기와 상관없이 10칸 (5칸보다 수익↑ · 최대 하락 -37% → -16%)
     half = not (r.get("kospi") or {}).get("up", True)
     amt = total / slots * (0.5 if half else 1)
     return amt, slots, f"{'실전처럼 운용 중인 계좌' if (SIM and not AUTO) else '계좌'} {_w(total)}원 ÷ {slots}칸" + (" × 절반(코스피 50일선 아래)" if half else "")
