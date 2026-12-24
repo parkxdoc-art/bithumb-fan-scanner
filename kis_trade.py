@@ -31,17 +31,30 @@ def _qty(limit, amt=None):
 # 12/18 실전(KIS_MODE=real)은 계좌 돈으로 금액 자동 계산: 300만 원 미만 5칸 · 이상 10칸 (KIS_AMOUNT를 넣으면 그 금액으로 고정)
 AUTO = kis.MODE == "real" and not os.environ.get("KIS_AMOUNT")
 BIG = 3000000
+# 12/24 모의를 실전처럼: 모의 계좌(1천만 원) 안에서 '100만 원으로 시작한 계좌'처럼 금액을 계산 (실전 1/4 시작과 똑같은 방식)
+SIM = kis.PAPER and os.environ.get("KIS_SIM", "1") != "0"
+SIM_CAP = float(os.environ.get("KIS_SIM_CAPITAL") or 1000000)
 
 
-def _sizing(r):
+def sim_total(S, total):
+    """실전처럼 운용 중인 가상 계좌 평가금 = 100만 원 + (모의 계좌 평가금 - 시작할 때 평가금)"""
+    if "simBase" not in S:
+        from datetime import datetime as _d, timezone as _z, timedelta as _t
+        S["simBase"], S["simStart"] = total, _d.now(_z(_t(hours=9))).strftime("%m/%d")
+    return SIM_CAP + (total - S["simBase"])
+
+
+def _sizing(r, S=None):
     """(종목당 금액, 칸 수, 설명) — 코스피 50일선 아래면 금액 절반 (백테스트와 같음)"""
-    if not AUTO:
+    if not (AUTO or SIM):
         return AMT, SLOTS, ""
     total = kis.balance()[1]["total"]
+    if SIM and not AUTO:
+        total = sim_total(S if S is not None else {}, total)
     slots = 5 if total < BIG else 10
     half = not (r.get("kospi") or {}).get("up", True)
     amt = total / slots * (0.5 if half else 1)
-    return amt, slots, f"계좌 {_w(total)}원 ÷ {slots}칸" + (" × 절반(코스피 50일선 아래)" if half else "")
+    return amt, slots, f"{'실전처럼 운용 중인 계좌' if (SIM and not AUTO) else '계좌'} {_w(total)}원 ÷ {slots}칸" + (" × 절반(코스피 50일선 아래)" if half else "")
 
 
 def _held_n(pos):
@@ -59,13 +72,13 @@ def plan(st, r, now):
     pos = S.get("pos", {})
     s = r["strategies"][0]
     try:
-        amt, slots, how = _sizing(r)
+        amt, slots, how = _sizing(r, S)
     except Exception as e:                # 잔고를 못 읽으면 실전에서 엉뚱한 금액으로 사지 않게 내일은 안 삼
         S["plan"] = dict(date=r["next"], list=[])
         return f"⚠️ 계좌 잔고를 못 읽어서 내일은 안 사요 ({e})"
-    if AUTO:
+    if AUTO or SIM:
         cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"], amt) >= 1 and x["code"] not in pos]
-        free = max(slots - len(pos), 0)
+        free = max(slots - _held_n(pos), 0)
     else:
         # 12/21 모의: 📊 국장 스윙 모의(100만 원 · 5칸)가 내일 사는 종목·금액 그대로 → 📊 모의와 🤖 한투 모의를 똑같이 비교
         # 12/22: 📊 모의 자리가 차서 못 사는 예비 종목(spare)도 후보로 → 🤖 한투 빈자리(5칸 - 들고 가는 종목)만큼 채움
@@ -84,7 +97,7 @@ def plan(st, r, now):
         return f"📝 {day}은 FOMC 날이라 안 사요"
     if not pick:
         return f"📝 {day} 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
-    return (f"📝 <b>{day} {oh}시 자동 주문 (" + (f"종목당 {_w(amt)}원어치{' · ' + how if how else ''}" if AUTO else "📊 국장 스윙 모의 종목·금액 + 빈자리는 예비 종목") + ")</b>\n"
+    return (f"📝 <b>{day} {oh}시 자동 주문 (" + (f"종목당 {_w(amt)}원어치{' · ' + how if how else ''}" if (AUTO or SIM) else "📊 국장 스윙 모의 종목·금액 + 빈자리는 예비 종목") + ")</b>\n"
             + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'], x.get('amt') or amt)}주 × 지정가 {_w(x['limit'])}원" for x in pick))
 
 
@@ -160,7 +173,7 @@ def _buy(S, today, out):
     S["retry"] = []
     for x, q in picks:
         _place(S, x, q, out)
-    _flow_test(S, out)
+    # _flow_test(S, out)   # 12/24: 1주 시험 대신 '실전처럼 100만 원 운용'으로 (엉아 결정)
 
 
 FLOW_CODE, FLOW_NAME = "003490", "대한항공"     # 12/24 모의 흐름 시험용 (거래 많고 1주 3만 원 안팎)
@@ -484,6 +497,9 @@ def run(st, now, r=None):
             if r:
                 out.append(plan(st, r, now))
             held_txt = "\n".join(f"• {_ic(p['kind'])} {p['name']} {(p.get('now', p['entry']) / p['entry'] - 1) * 100:+.1f}%" for p in pos.values() if not p.get("selling"))
+            if SIM and not AUTO and summ.get("total"):
+                vt = sim_total(S, summ["total"])
+                out.append(f"🧮 실전처럼 100만 원 운용 ({S.get('simStart') or '12/24'}~): 지금 {_w(vt)}원 · <b>{vt - SIM_CAP:+,.0f}원 ({(vt / SIM_CAP - 1) * 100:+.2f}%)</b>")
             out.append(f"💼 예수금 {_w(summ['cash'])}원 · 들고 가요 {len([p for p in pos.values() if not p.get('selling')])}종목" + (f"\n{held_txt}" if held_txt else ""))
     except Exception as e:
         traceback.print_exc()
