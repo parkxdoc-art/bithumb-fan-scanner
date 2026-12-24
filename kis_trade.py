@@ -74,11 +74,17 @@ def plan(st, r, now):
         free = max(slots - _held_n(pos), 0)
     pick = [] if r["fomcNext"] else cand[:free]
     S["plan"] = dict(date=r["next"], list=[dict(code=x["code"], name=x["name"], kind=x["kind"], limit=x["limit"], lb=x.get("lb"), amt=x.get("amt") or amt) for x in pick])
+    # 12/24: 다음 거래일이 휴장 뒤면 '내일' 대신 날짜로 · 늦게 여는 날(1/4)은 10시
+    from datetime import datetime as _d
+    nd = _d.strptime(r["next"], "%Y-%m-%d")
+    td = _d.strptime(str(r.get("today") or r["next"])[:10], "%Y-%m-%d")
+    day = "내일" if (nd - td).days == 1 else f"{nd:%m/%d}({'월화수목금토일'[nd.weekday()]})"
+    oh = krx.OPEN_HOUR.get(r["next"], 9)
     if r["fomcNext"]:
-        return "📝 내일은 FOMC 날이라 안 사요"
+        return f"📝 {day}은 FOMC 날이라 안 사요"
     if not pick:
-        return f"📝 내일 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
-    return (f"📝 <b>내일 9시 자동 주문 (" + (f"종목당 {_w(amt)}원어치{' · ' + how if how else ''}" if AUTO else "📊 국장 스윙 모의 종목·금액 + 빈자리는 예비 종목") + ")</b>\n"
+        return f"📝 {day} 살 종목 없어요 ({'자리 꽉 참' if not free else '신호 없음'})"
+    return (f"📝 <b>{day} {oh}시 자동 주문 (" + (f"종목당 {_w(amt)}원어치{' · ' + how if how else ''}" if AUTO else "📊 국장 스윙 모의 종목·금액 + 빈자리는 예비 종목") + ")</b>\n"
             + "\n".join(f"• {_ic(x['kind'])} {x['name']} {_qty(x['limit'], x.get('amt') or amt)}주 × 지정가 {_w(x['limit'])}원" for x in pick))
 
 
@@ -388,7 +394,10 @@ def run(st, now, r=None):
     hourkey = f"{now:%Y-%m-%d %H}"
     today = f"{now:%Y-%m-%d}"
     # 12/22: 아침 매수는 9:03 · 9:33 · 10:03 세 번 시도 (앞에서 못 걸었을 때만 · 한 번 걸면 S["bought"]로 다시 안 삼)
-    buy_try = (now.hour == 9 or (now.hour == 10 and now.minute < 30)) and S.get("bought") != today
+    oh = krx.OPEN_HOUR.get(today, 9)        # 12/24: 1/4 같은 늦게 여는 날은 10시부터
+    if now.hour < oh:
+        return
+    buy_try = (now.hour == oh or (now.hour == oh + 1 and now.minute < 30)) and S.get("bought") != today
     if S.get("last") == hourkey and not buy_try:
         return
     out = []
@@ -399,9 +408,9 @@ def run(st, now, r=None):
             print(f"한투 {now:%H:%M}: 오늘은 장이 안 열렸어요 ({why})", flush=True)
             # 12/22: 오늘 살 계획이 있는데 장 열림 확인이 안 되면 텔레그램으로 알림 (휴장일엔 계획 날짜가 달라서 안 옴)
             if buy_try and (S.get("plan") or {}).get("date") == today and (S.get("plan") or {}).get("list"):
-                last = now.hour == 10
-                _report([("❌ 10시 3분까지도 장 열림 확인이 안 돼서 오늘 아침 매수는 못 걸었어요"
-                          if last else f"⚠️ {now:%H:%M} 장 열림 확인이 안 돼서 매수를 아직 못 걸었어요 → {'9시 33분' if now.minute < 30 else '10시 3분'}에 다시 시도")
+                last = now.hour == oh + 1
+                _report([(f"❌ {oh + 1}시 3분까지도 장 열림 확인이 안 돼서 오늘 아침 매수는 못 걸었어요"
+                          if last else f"⚠️ {now:%H:%M} 장 열림 확인이 안 돼서 매수를 아직 못 걸었어요 → {'9시 33분' if (oh == 9 and now.minute < 30) else f'{oh + 1}시 3분'}에 다시 시도")
                          + f" ({why})"], now)
             return                      # 12/22: '이번 시간 끝'으로 표시하지 않음 → 다음 시도(9:33·10:03·다음 정각)에 다시 확인
         S["last"] = hourkey

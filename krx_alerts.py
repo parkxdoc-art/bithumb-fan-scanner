@@ -170,7 +170,7 @@ def main():
                 if r0.get("next") == f"{now:%Y-%m-%d}":
                     msg = kis_trade.plan(st, r0, now)
                     st["planAM"] = f"{now:%Y-%m-%d}"
-                    send("🤖 <b>한투 자동매매</b>\n🔁 오늘 살 계획 기록이 없어서 어제 종가로 다시 정했어요 (9시에 주문)\n" + msg)
+                    send(f"🤖 <b>한투 자동매매</b>\n🔁 오늘 살 계획 기록이 없어서 어제 종가로 다시 정했어요 ({krx.OPEN_HOUR.get(f'{now:%Y-%m-%d}', 9)}시에 주문)\n" + msg)
             else:
                 st["planAM"] = f"{now:%Y-%m-%d}"
         except Exception as e:
