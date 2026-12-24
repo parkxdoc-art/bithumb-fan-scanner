@@ -62,6 +62,9 @@ def stock(x):
     return f'<a href="https://m.stock.naver.com/domestic/stock/{x["code"]}/total">{x["name"]}</a>'
 
 
+PAPER_MSG_OFF = os.environ.get("KRX_PAPER_MSG", "0") != "1"   # 12/24: 📊 모의 장부 알림 끔 (켜려면 KRX_PAPER_MSG=1)
+
+
 def evening(st, now):
     r = krx.live()
     if r["today"] != f"{now:%Y-%m-%d}":
@@ -74,6 +77,17 @@ def evening(st, now):
     if r["fomcNext"]:
         head += f"\n⚠️ 내일({r['next']})은 FOMC 날이라 새로 안 사요"
     msgs, orders = [head], {}
+    if PAPER_MSG_OFF:
+        # 12/24 엉아 결정: 📊 스캐너 모의 장부(가상 매매) 알림은 끄고, 매매·손익은 🤖 한투 모의투자 알림 하나로만
+        s = r["strategies"][0]
+        nd = r["next"]
+        sig = s.get("all") or s["orders"]
+        m = [f"📝 <b>{nd[5:]} 후보 (전략 신호 {len(sig)}개)</b> — 실제 주문·금액은 아래 🤖 한투 알림에서"] if sig else [f"📝 {nd[5:]} 후보: 신호 없음 (조건 맞는 종목이 없어요 · 오류 아님)"]
+        m += [f"• {ic(x)} {stock(x)} 지정가 <b>{w(x['limit'])}원</b> · 손절 {w(x['stop'])}" + (f" · 익절 {w(x['tpPrice'])}" if x.get("tpPrice") else "") for x in sig[:8]]
+        msgs.append("\n".join(m))
+        st["orders"] = dict(date=r["next"], fomc=r["fomcNext"], by={s["name"]: dict(nqSkip=s["nqSkip"], names=[x["name"] for x in sig])})
+        send("\n\n".join(msgs) + f"\n\n<a href=\"{APP}\">국장 스캐너 열기</a>")
+        return r
     # 12/17: 알림이 너무 길어서 📈+🚀(추천)만 자세히 보내고, 📈 비교용은 모의 성적 한 줄만
     for si, s in enumerate(r["strategies"]):
         pp = s["paper"]

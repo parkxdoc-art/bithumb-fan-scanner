@@ -1016,8 +1016,16 @@ def live(prog=lambda m: None):
             lim = floor_tick(x["close"] * (1 + x["lb"] / 100))
             orders.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - x["sl"] / 100)), tpPrice=floor_tick(lim * (1 + tpk[x["kind"]] / 100)) if tpk.get(x["kind"]) else None,
                                amount=amt, qty=int(amt // lim) if lim else 0))
+        # 12/24: 🤖 한투가 쓸 전체 신호 (📊 장부가 들고 있는 종목도 빼지 않음 — 한투는 자기 계좌 기준으로 자리·금액 계산)
+        allo, seen2 = [], set()
+        for x in sigs:
+            if x["kind"] not in kinds or x["code"] in seen2:
+                continue
+            seen2.add(x["code"])
+            lim = floor_tick(x["close"] * (1 + x["lb"] / 100))
+            allo.append(dict(x, limit=lim, stop=floor_tick(lim * (1 - x["sl"] / 100)), tpPrice=floor_tick(lim * (1 + tpk[x["kind"]] / 100)) if tpk.get(x["kind"]) else None))
         real = sum(t["won"] for t in closed)
-        out.append(dict(name=sn, nqSkip=False, slots=mp, free=free, orders=orders[:free], spare=orders[free:free + 5],
+        out.append(dict(name=sn, nqSkip=False, slots=mp, free=free, orders=orders[:free], spare=orders[free:free + 5], all=allo[:15],
                         open=opn, sold=sold, fomc=fomc,
                         paper=dict(start=f"{PAPER_START:%Y-%m-%d}", capital=PAPER_CAPITAL, pool=pool, bank=pf["bank"], realized=real,
                                    unreal=unreal, equity=PAPER_CAPITAL + real + unreal, trades=len(closed),

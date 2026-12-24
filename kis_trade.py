@@ -77,7 +77,8 @@ def plan(st, r, now):
         S["plan"] = dict(date=r["next"], list=[])
         return f"⚠️ 계좌 잔고를 못 읽어서 내일은 안 사요 ({e})"
     if AUTO or SIM:
-        cand = [x for x in s["orders"] + s.get("spare", []) if _qty(x["limit"], amt) >= 1 and x["code"] not in pos]
+        src = s.get("all") or (s["orders"] + s.get("spare", []))      # 12/24: 전체 신호에서 (📊 장부와 상관없이)
+        cand = [x for x in src if _qty(x["limit"], amt) >= 1 and x["code"] not in pos]
         free = max(slots - _held_n(pos), 0)
     else:
         # 12/21 모의: 📊 국장 스윙 모의(100만 원 · 5칸)가 내일 사는 종목·금액 그대로 → 📊 모의와 🤖 한투 모의를 똑같이 비교
