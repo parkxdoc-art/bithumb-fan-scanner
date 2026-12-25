@@ -12,7 +12,10 @@ import tl_alert as ta  # noqa: E402
 DAYS = 730
 BARS = DAYS * 6 + 300
 t0 = time.time()
-pool, names, _, note = pump.hist_pool(dict(days=DAYS, topN=60, minValue=3e9), lambda *a: None)
+LIVE = os.environ.get("TL_LIVE", "1") == "1"   # 12/25: 지금 알림 규칙(빗썸 10억·터치 4·깊이 -15%)으로
+if LIVE:
+    ta.use_live()
+pool, names, _, note = pump.hist_pool(dict(days=DAYS, topN=9999 if LIVE else 60, minValue=1e9 if LIVE else 3e9), lambda *a: None, cap=9999 if LIVE else 260)
 btcup = ta.btc_up_map(dt.fetch("KRW-BTC", 240, BARS))
 done, nmsg = [], 0
 for n, m in enumerate(pool):
@@ -23,7 +26,7 @@ for n, m in enumerate(pool):
     if len(cs) < 400:
         continue
     tl, msgs = {"last": {m: cs[ta.W]["t"]}}, []
-    ta.process(tl, m, m, cs, btcup, msgs, gate=lambda t, mm: pump.day_rank_ok(t, mm, 60), done=done)
+    ta.process(tl, m, m, cs, btcup, msgs, gate=None if LIVE else (lambda t, mm: pump.day_rank_ok(t, mm, 60)), done=done, slots=8 if LIVE else None)
     nmsg += len(msgs)
     if n % 25 == 0:
         print(f"{n}/{len(pool)} {int(time.time() - t0)}초", flush=True)
