@@ -10,13 +10,14 @@ import pump  # noqa: E402
 
 B = pump.BT_VARIANTS[0]
 nm, rule, sl, tp, tr, mh, ch, cp, mo, op = B
-VS = [B[:1] and ("새 최종",) + B[1:]]
-for a7 in (-9, -7, -5, None):
-    for h7 in (10, 8, 7, None):
-        if a7 is None and h7 is None:
-            continue
-        mk_ = {k: v for k, v in (("alt7", a7), ("hot7", h7)) if v is not None}
-        VS.append((f"알트7일 {a7 if a7 is not None else '-'} · 급등7일 {h7 if h7 is not None else '-'}", rule, sl, tp, tr, mh, ch, cp, mo, dict(op, mkt=mk_)))
+VS = [("새 최종",) + B[1:]]
+for n in (None, 999):
+    for a7 in (-7, -5):
+        for h7 in (2, 3, 4, 5, None):
+            mk_ = {k: v for k, v in (("alt7", a7), ("hot7", h7), ("n", n)) if v is not None}
+            VS.append((f"{'60개' if n is None else '전체'} · 알트7일 {a7} · 급등7일 {h7 if h7 is not None else '-'}", rule, sl, tp, tr, mh, ch, cp, mo, dict(op, mkt=mk_)))
+    for h7 in (3, 5, 8):
+        VS.append((f"{'60개' if n is None else '전체'} · 급등7일 {h7}만", rule, sl, tp, tr, mh, ch, cp, mo, dict(op, mkt={k: v for k, v in (("hot7", h7), ("n", n)) if v is not None})))
 pump.BT_VARIANTS = VS
 fn, mk, _ = app.KINDS["pumpbt"]
 t0 = time.time()

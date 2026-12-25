@@ -945,9 +945,10 @@ def backtest(body=None, progress=lambda d, t, m: None):
     # 12/25 저녁: 시장 분위기 — 그 시각 거래대금 상위 topN 코인들의 7일 평균 등락 · 최근 7일(6시간마다) 24h +10%↑ 코인 수 평균
     _mk = {}
 
-    def mkt_at(ts):
-        if ts not in _mk:
-            vals = sorted(((v_at(m2, ts), m2) for m2 in hv), reverse=True)[:p["topN"]]
+    def mkt_at(ts, nn=None):
+        key = (ts, nn)
+        if key not in _mk:
+            vals = sorted(((v_at(m2, ts), m2) for m2 in hv), reverse=True)[:nn or p["topN"]]
             S = [m2 for v, m2 in vals if v > 0]
 
             def cv(m2, back):
@@ -958,8 +959,8 @@ def backtest(body=None, progress=lambda d, t, m: None):
             hot = []
             for j in range(0, 168, 6):
                 hot.append(sum(1 for m2 in S for c1, c0 in [(cv(m2, j), cv(m2, j + 24))] if c1 and c0 and (c1 / c0 - 1) * 100 >= 10))
-            _mk[ts] = (sum(a7) / len(a7) if a7 else 0.0, sum(hot) / len(hot) if hot else 0.0)
-        return _mk[ts]
+            _mk[key] = (sum(a7) / len(a7) if a7 else 0.0, sum(hot) / len(hot) if hot else 0.0)
+        return _mk[key]
     for vi in per:
         mo_ = BT_VARIANTS[vi][-1] if isinstance(BT_VARIANTS[vi][-1], dict) else {}
         mk_ = mo_.get("mkt")
@@ -967,7 +968,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
             continue
         keep = []
         for t in per[vi][0]:
-            a7, h7 = mkt_at(datetime.fromisoformat(t["signalTime"][:19]))
+            a7, h7 = mkt_at(datetime.fromisoformat(t["signalTime"][:19]), mk_.get("n"))
             t["alt7"], t["hot7"] = round(a7, 2), round(h7, 2)
             if a7 >= mk_.get("alt7", -999) and h7 < mk_.get("hot7", 999):
                 keep.append(t)
