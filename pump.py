@@ -665,13 +665,14 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 continue
             limit = cl[i] * (1 + opt.get("buf", p["limitBuffer"]) / 100)
             k = None
-            for j in range(i + 1 + delay, min(i + 1 + delay + p["limitWait"], len(cs))):
+            lw = opt.get("wait", p["limitWait"])      # 12/25 시험: 지정가 유지 시간 (기본 = 실전 3시간)
+            for j in range(i + 1 + delay, min(i + 1 + delay + lw, len(cs))):
                 if cs[j]["l"] <= limit:
                     k = j
                     break
             if k is None:
                 misses += 1
-                free_at = i + delay + p["limitWait"]
+                free_at = i + delay + lw
                 continue
             rb = opt.get("rebuy")      # 12/21 시험: 손절을 짧게(-3%) 하고, 더 떨어지면(-5%) 다시 사기
             leg = 0
