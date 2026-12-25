@@ -35,7 +35,14 @@ def tg(method, **data):
     return r.json()
 
 
+# 12/25 엉아: 한 텔레그램에 너무 많이 와서 헷갈림 → 업비트(연습 모드) 알림은 안 보냄 (기록·모의는 계속 쌓임 · 다시 켜려면 UPBIT_TG=1)
+MUTE = UPBIT and os.environ.get("UPBIT_TG", "") != "1"
+
+
 def send(text, chat=None):
+    if MUTE:
+        print("업비트 알림 안 보냄(꺼 둠):", text.replace("\n", " | ")[:200])
+        return {"ok": True, "muted": True}
     out = tg("sendMessage", chat_id=chat or CHAT, text=TAG + text, parse_mode="HTML", disable_web_page_preview="true")
     if not out.get("ok"):
         print("텔레그램 전송 실패:", out)
@@ -370,7 +377,8 @@ def tl_day(st, day):
     tl = st.get("tl") or {}
     rec = [r for r in tl.get("rec", []) if r.get("tj", "")[:10] >= "2026-12-25"]
     tot = sum(r["pct"] for r in rec)
-    return (f"\n\n📐 추세선(모의 시험): 4시간봉 검사 {T['scans']}번 (코인 {T.get('coins', '-')}개) · 돌파 감시 {T['watch']}개 · 진입 신호 <b>{T['sig']}개</b>"
+    return (f"\n\n📐 추세선(모의 시험): 4시간봉 검사 {T['scans']}번 (코인 {T.get('coins', '-')}개) · 돌파 감시 시작 {T['watch']}개"
+            + (f" (가짜 돌파·기간 끝 {T['cancel']}개)" if T.get("cancel") else "") + f" · 진입 신호 <b>{T['sig']}개</b>"
             + (f" · 비트 4시간 50EMA 아래라 돌파 안 본 봉 {T['btcOff']}번" if T.get("btcOff") else "")
             + (f"\n· ⚠️ 시세 못 받은 경우 {T['fail']}번" if T.get("fail") else " · 오류 없음")
             + f"\n· 지금 감시 중 {len(tl.get('watch', []))}개 · 모의 보유 {len(tl.get('pos', []))}/8칸"

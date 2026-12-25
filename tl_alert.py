@@ -296,7 +296,9 @@ def live(st, msgs, link=lambda m, name: name):
         except Exception as e:
             fail += 1
             print("추세선", m, type(e).__name__, str(e)[:80])
-    msgs.extend(mine)
+    # 12/25 엉아: 👀 감시 시작 · ❌ 가짜 돌파 · ⌛ 기간 끝은 텔레그램으로 안 보냄 (스캐너 추세선 탭·🌙 요약에서 확인) · 🟢 진입·🔒·결과만 보냄
+    QUIET = ("👀 하락 추세선", "❌ 가짜 돌파", "⌛ 돌파 뒤")
+    msgs.extend(x for x in mine if not any(q in x for q in QUIET))
     tl["bar"] = bt_last
     today = datetime.now(dt.scanner.KST).strftime("%Y-%m-%d")
     D = st.get("tlday") or {}
@@ -308,6 +310,7 @@ def live(st, msgs, link=lambda m, name: name):
     D["btcOff"] += 0 if btcup.get(bt_last) else 1
     D["watch"] += sum("👀 하락 추세선" in x for x in mine)
     D["sig"] += sum("추세선 진입 신호" in x for x in mine)
+    D["cancel"] = D.get("cancel", 0) + sum(("❌ 가짜 돌파" in x) or ("⌛ 돌파 뒤" in x) for x in mine)
     st["tlday"] = D
     tl["lastScan"] = dict(bar=bt_last, coins=ok, fail=fail, btcUp=bool(btcup.get(bt_last)), at=datetime.now(dt.scanner.KST).strftime("%m-%d %H:%M"))
     print(f"추세선 검사 ({bt_last} 4시간봉): 코인 {ok}개 · 실패 {fail} · 비트 4시간 50EMA {'위' if btcup.get(bt_last) else '아래(돌파 신호 안 냄)'} · "
