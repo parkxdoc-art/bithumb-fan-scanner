@@ -1,6 +1,8 @@
 """📐 추세선 돌파 알림 (12/24 엉아 아이디어 · 알림 + 모의 기록만, 실제 주문 안 함)
 
-12/25 지금 쓰는 규칙 (빗썸만 · 업비트는 쉼) = LIVE: 거래대금 10억↑ · 터치 4번↑ · 하락 깊이 -15% 이내 · 손절 -3% · 익절 +6% · 모의 8칸
+12/25 지금 쓰는 규칙 (빗썸만 · 업비트는 쉼) = LIVE: 거래대금 10억↑ · 터치 4번↑ · 하락 깊이 -15% 이내 · 손절 -3% · 익절 +10%
+  · +5% 찍으면 그 뒤엔 +2% 아래로 오면 정리(지키기) · 모의 8칸 → 빗썸 2년 74번 · 승률 62% · +177만 · 앞 +106만 / 뒤 +71만 · 최대 낙폭 -18만
+  (처음 16시 전 규칙: 익절 +6%·지키기 없음 → 승률 57% · +120만)
   빗썸 2년: 74번 · 승률 57% · +120만 (한 번 100만) · 앞 1년 +75만 / 뒤 1년 +45만 · 최대 낙폭 -17만 · 동시에 최대 8개
   급등주와 같은 코인을 같이 든 적 0번 (12/25 확인)
 
@@ -26,14 +28,15 @@ STOP, TP, HOLD, WAITB = 3.0, 6.0, 60, 12
 COST = 0.25
 BARS = 260
 DEPTH = None          # 하락 깊이 하한 (%) · None이면 안 봄 (시험 도구용 기본)
-LIVE = dict(minval=1e9, touch=4, depth=-15.0, slots=8)
+LOCK = None          # (찍는 %, 지키는 %) · None이면 안 씀 (시험 도구용 기본)
+LIVE = dict(minval=1e9, touch=4, depth=-15.0, slots=8, tp=10.0, lock=(5.0, 2.0))   # 12/25 16시: 익절 +10% · +5% 찍으면 +2% 지키기
 DATA_BRANCH = "tl-data"
 
 
 def use_live():
     """알림·스캐너가 쓰는 지금 규칙으로 맞춤"""
-    global MINVAL, TOUCH, DEPTH
-    MINVAL, TOUCH, DEPTH = LIVE["minval"], LIVE["touch"], LIVE["depth"]
+    global MINVAL, TOUCH, DEPTH, TP, LOCK
+    MINVAL, TOUCH, DEPTH, TP, LOCK = LIVE["minval"], LIVE["touch"], LIVE["depth"], LIVE["tp"], LIVE["lock"]
 
 
 def ema(x, n):
@@ -84,21 +87,25 @@ def _line(w, idx, k):
 
 
 def _pos_eval(p, cs, idx, n):
-    """진입 신호 봉(tj) 다음 봉 시가에 샀다고 보고 n번째 봉까지 결과 — 백테스트와 같은 순서(손절 먼저)"""
+    """진입 신호 봉(tj) 다음 봉 시가에 샀다고 보고 n번째 봉까지 결과 — 백테스트와 같은 순서
+    봉마다 ① 손절선(지키기 켜졌으면 +2%선) 먼저 ② 익절 ③ 이 봉 고가가 +5% 찍었으면 다음 봉부터 지키기
+    → (산 값, 끝난 결과 또는 None, 지키기 켜짐)"""
     kj = idx.get(p["tj"])
     if kj is None or kj + 1 > n:
-        return None, None
+        return None, None, False
     e = cs[kj + 1]["o"]
-    stop, tp = e * (1 - STOP / 100), e * (1 + TP / 100)
+    stop, tp, armed = e * (1 - STOP / 100), e * (1 + TP / 100), False
     for jj in range(kj + 1, min(n, kj + HOLD) + 1):
         x = cs[jj]
         if x["l"] <= stop:
-            return e, dict(exit=min(x["o"], stop) if jj > kj + 1 else stop, why="손절", t=x["t"])
+            return e, dict(exit=min(x["o"], stop) if jj > kj + 1 else stop, why="지키기" if armed else "손절", t=x["t"]), armed
         if x["h"] >= tp:
-            return e, dict(exit=max(x["o"], tp) if jj > kj + 1 else tp, why="익절", t=x["t"])
+            return e, dict(exit=max(x["o"], tp) if jj > kj + 1 else tp, why="익절", t=x["t"]), armed
+        if LOCK and not armed and x["h"] >= e * (1 + LOCK[0] / 100):
+            armed, stop = True, max(stop, e * (1 + LOCK[1] / 100))
     if n >= kj + HOLD:
-        return e, dict(exit=cs[kj + HOLD]["c"], why="10일 정리", t=cs[kj + HOLD]["t"])
-    return e, None
+        return e, dict(exit=cs[kj + HOLD]["c"], why="10일 정리", t=cs[kj + HOLD]["t"]), armed
+    return e, None, armed
 
 
 def fmt(v):
@@ -145,6 +152,7 @@ def process(tl, m, name, cs, btcup, msgs, gate=None, link=None, done=None, maxba
                             + f"📐 <b>추세선 진입 신호 · {nm}</b>\n🟢 선({fmt(ln)}원)까지 눌렸다가 위로 마감 ({t[5:16].replace('T', ' ')} 4시간봉)\n"
                             + f"· 지금 시장가로 사면 돼요 (기준 {fmt(x['c'])}원)\n"
                             + f"· 손절 <b>산 값 -{STOP:g}%</b> ({fmt(x['c'] * (1 - STOP / 100))}원쯤) · 익절 <b>산 값 +{TP:g}%</b> ({fmt(x['c'] * (1 + TP / 100))}원쯤) · 10일 지나면 정리\n"
+                            + (f"· 🔒 <b>+{LOCK[0]:g}% 찍으면</b> 그 뒤엔 <b>+{LOCK[1]:g}% 아래로 오면 정리</b> (알림 보내 드려요)\n" if LOCK else "")
                             + f"· 터치 {w['tch']}번 · 돌파 거래량 {w['vr']:.1f}배" + (f" · 하락 깊이 {w['depth']}%" if w.get("depth") is not None else "") + "\n"
                             + (f"· 모의 보유 {held + (0 if full else 1)}/{slots}칸\n" if slots else "")
                             + "(시험 중 · 봇은 안 사요 · 직접 사면 빗썸 앱 예약 매도로 손절·익절을 걸어 두세요)")
@@ -161,14 +169,19 @@ def process(tl, m, name, cs, btcup, msgs, gate=None, link=None, done=None, maxba
                 continue
             if p["tj"] not in idx:
                 continue
-            e, out = _pos_eval(p, cs, idx, k)
+            e, out, armed = _pos_eval(p, cs, idx, k)
             if e is not None and not p.get("e"):
                 p["e"] = e
                 if not out:
-                    msgs.append(f"📐 추세선 모의 · {nm}\n✅ 모의 진입 {fmt(e)}원 · 손절 {fmt(e * (1 - STOP / 100))}원 · 익절 {fmt(e * (1 + TP / 100))}원")
+                    msgs.append(f"📐 추세선 모의 · {nm}\n✅ 모의 진입 {fmt(e)}원 · 손절 {fmt(e * (1 - STOP / 100))}원 · 익절 {fmt(e * (1 + TP / 100))}원"
+                                + (f" · +{LOCK[0]:g}%({fmt(e * (1 + LOCK[0] / 100))}원) 찍으면 +{LOCK[1]:g}%({fmt(e * (1 + LOCK[1] / 100))}원) 지키기" if LOCK else ""))
+            if armed and not out and not p.get("armed"):
+                p["armed"] = True
+                msgs.append(f"📐 추세선 모의 · {nm}\n🔒 +{LOCK[0]:g}% 찍었어요 → 이제 <b>+{LOCK[1]:g}%({fmt(e * (1 + LOCK[1] / 100))}원) 아래로 오면 정리</b>"
+                            f" (직접 샀다면 손절 예약을 {fmt(e * (1 + LOCK[1] / 100))}원으로 올려 두세요) · 익절 {fmt(e * (1 + TP / 100))}원은 그대로")
             if out:
                 pct = (out["exit"] / e - 1) * 100 - COST
-                ic = {"익절": "🎯", "손절": "🛑"}.get(out["why"], "⏰")
+                ic = {"익절": "🎯", "손절": "🛑", "지키기": "🔒"}.get(out["why"], "⏰")
                 msgs.append(f"📐 추세선 모의 · {nm}\n{ic} {out['why']} — 산 값 {fmt(e)}원 → 판 값 {fmt(out['exit'])}원 · "
                             f"<b>{pct:+.2f}%</b> (100만 원이면 {pct * 1e4:+,.0f}원)")
                 if done is not None:
@@ -373,12 +386,13 @@ def scan(p, progress=lambda *a: None):
         for q in tl.get("pos", []):
             ago = len(cs) - 1 - next(k for k, x in enumerate(cs) if x["t"] == q["tj"])
             row = dict(base, ago=ago, t=q["tj"], tch=q["tch"], ref=next(x["c"] for x in cs if x["t"] == q["tj"]))
-            row.update(stop=row["ref"] * (1 - STOP / 100), tp=row["ref"] * (1 + TP / 100))
+            row.update(stop=row["ref"] * (1 - STOP / 100), tp=row["ref"] * (1 + TP / 100),
+                       lockAt=row["ref"] * (1 + LOCK[0] / 100) if LOCK else None, lockTo=row["ref"] * (1 + LOCK[1] / 100) if LOCK else None)
             (sig if ago == 0 else recent).append(row)
         nr = _near(cs, len(cs) - 1)
         if nr and nr["tch"] >= TOUCH and nr["depth"] > DEPTH and 0 < nr["gap"] <= p["near"] and not any(w["market"] == m for w in watch):
             near.append(dict(base, **{k: round(v, 3) for k, v in nr.items()}))
     near.sort(key=lambda r: r["gap"])
     bot = pull_data()
-    return dict(params=p, rule=LIVE, stop=STOP, tp=TP, bar=bt_last, btcUp=bool(btcup.get(bt_last)), checked=ok, fail=fail, pool=len(pool),
+    return dict(params=p, rule=LIVE, stop=STOP, tp=TP, lock=list(LOCK) if LOCK else None, bar=bt_last, btcUp=bool(btcup.get(bt_last)), checked=ok, fail=fail, pool=len(pool),
                 sig=sig, recent=recent, watch=watch, near=near[:15], bot=bot)

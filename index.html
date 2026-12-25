@@ -186,7 +186,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 <section data-p="tlscan" hidden>
 <div class="card">
   <p class="note" style="margin-top:0"><b>📐 추세선 돌파 (4시간봉 · 모의 시험 중)</b> — 고점이 4번 이상 닿은 <b>하락 추세선</b>을 거래량 2배로 돌파 마감 → 2일 안에 선까지 <b>눌렸다가 위로 마감</b>하면 다음 봉 시가에 사요.</p>
-  <p class="note">✅ 24h 거래대금 <b>10억↑</b> · 고점에서 바닥까지 <b>-15% 이내</b>로만 빠진 코인 · 비트코인 4시간봉 50EMA 위<br>· 손절 <b>-3%</b> · 익절 <b>+6%</b> · 10일 지나면 정리 · 모의 <b>8칸</b><br>· 빗썸 2년 백테스트(편향 뺌): 74번 · 승률 57% · +120만 원(한 번 100만) · 앞 1년 +75만 / 뒤 1년 +45만 · 가장 크게 잃은 구간 -17만<br>· 🤖 봇이 4시간봉마다 검사해서 텔레그램으로 보내요 (실제 주문은 안 해요). 여기 검색은 <b>지금 상태 확인용</b>이에요.</p>
+  <p class="note">✅ 24h 거래대금 <b>10억↑</b> · 고점에서 바닥까지 <b>-15% 이내</b>로만 빠진 코인 · 비트코인 4시간봉 50EMA 위<br>· 손절 <b>-3%</b> · 익절 <b>+10%</b> · 🔒 <b>+5% 찍으면</b> 그 뒤엔 <b>+2% 아래로 오면 정리</b> · 10일 지나면 정리 · 모의 <b>8칸</b><br>· 빗썸 2년 백테스트(편향 뺌): 74번 · 승률 62% · +177만 원(한 번 100만) · 앞 1년 +106만 / 뒤 1년 +71만 · 가장 크게 잃은 구간 -18만<br>· 🤖 봇이 4시간봉마다 검사해서 텔레그램으로 보내요 (실제 주문은 안 해요). 여기 검색은 <b>지금 상태 확인용</b>이에요.</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
       <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
@@ -811,7 +811,7 @@ function renderTl(res){
   let h = `<div class="card"><b>🔎 검색 상태</b><p class="note" style="margin:6px 0 0">마지막 마감 4시간봉 ${esc(tm(res.bar))} · 거래대금 ${(res.params.minValue / 1e8).toFixed(0)}억↑ 코인 ${res.pool}개 중 ${res.checked}개 확인<br>${okFail}<br>${btc}</p></div>`;
   const row = (r, extra) => `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><span>${bName(r.name, r.symbol)} <span class="note">${esc(r.symbol)}</span></span><span class="note">현재 ${num(r.close)}</span></div><p class="note" style="margin:6px 0 0">${extra}</p></div>`;
   const grp = (title, list, f, empty) => `<p class="note" style="margin:12px 0 4px"><b>${title} (${list.length})</b></p>` + (list.length ? list.map(f).join("") : `<div class="card note">${empty}</div>`);
-  h += grp("🟢 지금 진입 자리", res.sig, r => row(r, `방금 마감한 4시간봉에서 선까지 눌렸다 위로 마감했어요 → <b>지금 시장가</b><br>기준 ${num(r.ref)} · 손절 <b class="dn">${num(r.stop)}</b> (-${res.stop}%) · 익절 <b class="up">${num(r.tp)}</b> (+${res.tp}%) · 터치 ${r.tch}번`), "지금 진입 자리 없음 (조건이 안 맞아서예요 · 오류 아님)");
+  h += grp("🟢 지금 진입 자리", res.sig, r => row(r, `방금 마감한 4시간봉에서 선까지 눌렸다 위로 마감했어요 → <b>지금 시장가</b><br>기준 ${num(r.ref)} · 손절 <b class="dn">${num(r.stop)}</b> (-${res.stop}%) · 익절 <b class="up">${num(r.tp)}</b> (+${res.tp}%)${r.lockAt ? `<br>🔒 ${num(r.lockAt)} (+${res.lock[0]}%) 찍으면 그 뒤엔 <b>${num(r.lockTo)}</b> (+${res.lock[1]}%) 아래로 오면 정리` : ""} · 터치 ${r.tch}번`), "지금 진입 자리 없음 (조건이 안 맞아서예요 · 오류 아님)");
   h += grp("🕐 최근 진입 신호 (이미 지난 것)", res.recent, r => row(r, `${r.ago}봉(${r.ago * 4}시간) 전 신호 · 그때 기준 ${num(r.ref)} → 손절 ${num(r.stop)} · 익절 ${num(r.tp)} · 지금 사면 늦을 수 있어요`), "최근 2일 안에 지난 신호 없음");
   h += grp("👀 돌파 감시 중 (눌림 기다림)", res.watch, r => row(r, `${esc(tm(r.t))} 돌파 마감 · 터치 ${r.tch}번 · 거래량 ${Number(r.vr).toFixed(1)}배 · 하락 깊이 ${r.depth ?? "-"}%<br>선 ${num(r.line)} ~ <b>${num(r.zone)}</b>까지 내려왔다가 선 위로 마감하면 진입 신호 · 남은 시간 ${r.left}봉(${r.left * 4}시간)<br><span class="note">선 -1% 아래로 마감하면 가짜 돌파로 취소</span>`), "감시 중인 돌파 없음");
   h += grp(`📏 돌파 대기 (선까지 ${res.params.near}% 안)`, res.near, r => row(r, `다음 봉 선 가격 <b>${num(r.line)}</b> (지금보다 +${Number(r.gap).toFixed(1)}%) · 터치 ${r.tch}번 · 하락 깊이 ${Number(r.depth).toFixed(1)}%<br>4시간봉 종가가 이 선 위 + 거래량 2배면 👀 감시 시작`), "선 가까이 온 코인 없음");
@@ -823,7 +823,7 @@ function renderTl(res){
     const tot = rec.reduce((a, r) => a + r.pct, 0);
     h += `<div class="card"><b>🤖 봇 모의 기록</b> <span class="note">(${esc(b.savedAt)} 저장)</span>
       <p class="note" style="margin:6px 0">마지막 검사 ${esc(ls.at || "-")} (${esc(tm(ls.bar))} 봉) · 코인 ${ls.coins ?? "-"}개 · ${ls.fail ? `<span class="dn">실패 ${ls.fail}</span>` : `<span class="up">오류 없음</span>`}</p>
-      <p class="note" style="margin:6px 0"><b>모의 보유 ${(tl.pos || []).length}/8칸</b>${(tl.pos || []).map(p => `<br>· ${esc(p.name)} ${esc(tm(p.tj))} 신호 · 산 값 ${p.e ? num(p.e) : "다음 봉 시가"}${p.e ? ` · 손절 <span class="dn">${num(p.e * (1 - res.stop / 100))}</span> · 익절 <span class="up">${num(p.e * (1 + res.tp / 100))}</span>` : ""}`).join("")}</p>
+      <p class="note" style="margin:6px 0"><b>모의 보유 ${(tl.pos || []).length}/8칸</b>${(tl.pos || []).map(p => `<br>· ${esc(p.name)} ${esc(tm(p.tj))} 신호 · 산 값 ${p.e ? num(p.e) : "다음 봉 시가"}${p.e ? ` · ${p.armed && res.lock ? `🔒 지키는 선 <span class="up">${num(p.e * (1 + res.lock[1] / 100))}</span>` : `손절 <span class="dn">${num(p.e * (1 - res.stop / 100))}</span>`} · 익절 <span class="up">${num(p.e * (1 + res.tp / 100))}</span>` : ""}`).join("")}</p>
       <p class="note" style="margin:6px 0"><b>감시 중 ${(tl.watch || []).length}개</b>${(tl.watch || []).map(w => `<br>· ${esc(w.name)} ${esc(tm(w.ti))} 돌파 · 터치 ${w.tch}번`).join("")}</p>
       <p class="note" style="margin:6px 0"><b>끝난 모의 ${rec.length}번</b>${rec.length ? ` · 승 ${rec.filter(r => r.pct > 0).length} · 합 ${gp(tot)} (100만씩이면 <b class="${tot > 0 ? "up" : "dn"}">${Math.round(tot * 1e4).toLocaleString("ko-KR")}원</b>)` : " · 아직 없음"}${rec.slice(0, 15).map(r => `<br>· ${esc(r.name)} ${esc(tm(r.tj))} ${esc(r.why)} ${gp(r.pct)}`).join("")}</p></div>`;
   }
