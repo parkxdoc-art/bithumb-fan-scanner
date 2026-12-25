@@ -154,4 +154,15 @@ out.append("")
 out.append("앞 반년에서 '이건 빼자' 고른 구간 → 뒤 반년에서도 좋아지나 (만 원)")
 for gb, k, side, q, th, ga, bad in sorted(picks, key=lambda p: -p[0]):
     out.append(f"· {k} {side} {q * 20}% (기준 {th:.3g}) 빼기: 앞 {ga:+.0f}만 → 뒤 {gb:+.0f}만 · 뺀 뒤 뒤 반년 {st_([x for x in B if not bad(x)])}")
+# 12/25: 조합 빼기 (앞 반년 기준값) + 거래 하나하나를 로그에 남겨서 다음엔 다시 안 돌리고 분석
+import json  # noqa: E402
+COMBO = [("7일 등락 %", "위", 3.13), ("하락 깊이 %", "아래", -12), ("200EMA 대비 %", "위", 2.62), ("50EMA 기울기 %(24봉)", "위", 0.515)]
+out.append("")
+out.append("여러 개 같이 빼기 (뒤 반년 = 고를 때 안 본 기간)")
+for r in range(1, len(COMBO) + 1):
+    cs_ = COMBO[:r]
+    ok = lambda x, cs_=cs_: all((x["f"][k] < th) if sd == "위" else (x["f"][k] >= th) for k, sd, th in cs_)
+    out.append(f"· {' + '.join(k for k, _, _ in cs_)} 빼기: 앞 {st_([x for x in A if ok(x)])} / 뒤 {st_([x for x in B if ok(x)])}")
+for x in T:
+    print("TRADE " + json.dumps(dict(t=x["t"], m=x["m"], p=round(x["pct"], 3), f={k: round(v, 4) for k, v in x["f"].items()}), ensure_ascii=False))
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
