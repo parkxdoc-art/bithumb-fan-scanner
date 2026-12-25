@@ -566,12 +566,14 @@ function renderDay(res){
     if (st === "go") return {text: `✅ 고가 ${num(r.entry)}를 돌파했어요! 아래 카드대로 ${num(lim(r))}원 이하 지정가로 매수해요.`, done: true, ok: true};
     if (st === "wait") return {text: `⏳ 아직 돌파 전이에요 (고가 ${num(r.entry)}, 지금 ${num(r.close)}). 다음 타임에 한 번 더 검색해요.`, done: false};
     if (st === "late") return {text: "⌛ 돌파는 했지만 지정가 시간이 지났어요. 패스해요.", done: true};
+    if (st === "fake") return {text: `↩️ 고가 ${num(r.entry)}를 꼬리로만 찔렀다가 다시 내려왔어요(가짜 돌파). 패스해요.`, done: true};
     return {text: `❌ ${P.triggerBars || 2}시간 안에 고가 ${num(r.entry)}를 못 뚫었어요. 패스해요.`, done: true};
   }, waitAmb.map(r => ({market: r.market, name: r.name, key: r.signalTime, reason: `${r.status} 신호, 고가 ${num(r.entry)} 돌파 대기`})));
   const stTxt = r => { const st = dayState(r, P);
     return st === "go" ? `<p class="note up" style="margin:8px 0 0"><b>✅ 지금 매수: 고가 ${num(r.entry)}를 이미 돌파했어요. 아래 진입가 이하로 지정가를 걸어요.</b></p>`
          : st === "wait" ? `<p class="note" style="margin:8px 0 0;color:var(--amber)"><b>⏳ 애매해요 — 아직 고가 ${num(r.entry)} 돌파 전이에요. 지금 사지 말고 다음 타임(정각 뒤)에 한 번 더 검색해요.</b> ${P.triggerBars || 2}시간 안에 돌파해야 해요.</p>`
          : st === "late" ? `<p class="note dn" style="margin:8px 0 0"><b>⌛ 지정가 시간이 지났어요. 패스해요.</b></p>`
+         : st === "fake" ? `<p class="note dn" style="margin:8px 0 0"><b>↩️ 고가 ${num(r.entry)}를 꼬리로만 찔렀다가 다시 아래로 마감했어요(가짜 돌파). 패스해요.</b></p>`
          : `<p class="note dn" style="margin:8px 0 0"><b>❌ ${P.triggerBars || 2}시간 안에 돌파 못 했어요. 패스해요.</b></p>`; };
   const orderOf = r => r.status && !r.momo && r.stop && r.breakEntry && r.limitEntry
     ? stTxt(r) + orderBox(lim(r), r.stop, tgtOf(r), `고가 돌파 뒤 ${P.limitWait || 3}시간 안에 안 사지면 취소 · 최대 ${P.maxBars || 16}시간 들고 있다가 정리 · 손절은 꼭 체결되게`) + whyBox(dayWhy(r, res)) : "";
@@ -965,6 +967,7 @@ function pumpWhy(r, res){
 function dayState(r, p){
   const tb = p.triggerBars || 2, wait = p.limitWait || 3, n = r.barsAfter || 0;
   const broke = r.highAfter != null && r.highAfter > r.entry;
+  if (broke && r.close != null && r.close < r.entry) return "fake";   // 12/25: 꼬리로 찔렀다가 다시 아래로 마감 = 가짜 돌파
   if (broke) return n <= tb + wait ? "go" : "late";
   if (n === 0) return "wait";
   return n < tb ? "wait" : "fail";

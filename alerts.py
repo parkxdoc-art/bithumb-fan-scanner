@@ -160,6 +160,9 @@ def day_alerts(st, now):
         hi = r.get("highAfter")
         if hi is None or hi <= r["entry"] or n_ > tb + wait:
             continue
+        # 12/25 오후: 고가를 꼬리로만 찔렀다가 다시 아래로 마감했으면(가짜 돌파) 안 보냄 — 스캐너도 같은 기준
+        if r.get("close") is not None and r["close"] < r["entry"]:
+            continue
         if not once(st, f"dayGo|{r['market']}|{r['signalTime']}"):
             continue
         trig = r["entry"]
