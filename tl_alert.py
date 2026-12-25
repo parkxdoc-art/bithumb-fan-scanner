@@ -153,7 +153,7 @@ def process(tl, m, name, cs, btcup, msgs, gate=None, link=None, done=None, maxba
                 msgs.append(f"📐 추세선 모의 · {nm}\n{ic} {out['why']} — 산 값 {fmt(e)}원 → 판 값 {fmt(out['exit'])}원 · "
                             f"<b>{pct:+.2f}%</b> (100만 원이면 {pct * 1e4:+,.0f}원)")
                 if done is not None:
-                    done.append(dict(m=m, t=p["ti"], tj=p["tj"], pct=pct, why=out["why"]))
+                    done.append(dict(m=m, t=p["ti"], tj=p["tj"], pct=pct, why=out["why"], tch=p.get("tch")))
                 rec = tl.setdefault("rec", [])
                 rec.append(dict(m=m, name=name, tj=p["tj"], pct=round(pct, 2), why=out["why"]))
                 tl["rec"] = rec[-200:]
