@@ -165,8 +165,8 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
 
 <section data-p="pumpscan" hidden>
 <div class="card">
-  <p class="note" style="margin-top:0"><b>급등주 최종 규칙 (12/25 저녁 · 4년 확인)</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + <b>24h 거래대금 30억↑</b> + <b>최근 3시간 +1% 이상 오르는 중</b>인 코인을 <b>지정가 종가 -2%</b>(눌릴 때 · 6시간 유지)로 사요. 자기 20일선보다 <b>+10% 넘게 위</b>(과열)면 안 사요. 후보마다 <b>진입가·손절가·익절가와 신호 이유</b>를 보여주고, 애매한 건 다음 타임에 다시 확인해줘요.</p>
-  <p class="note">· 평일 <b>6~23시</b>에 사요 (12/21: 낮 12~15시도 삼 · 주말은 쉼) · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 🔒 <b>+7%까지 오르면</b> 그 뒤엔 <b>+3% 아래로 오면 정리</b> (수익 지키기) · +15%면 익절<br>· ♻️ -5% 손절된 코인이 6시간 안에 처음 산 값 -10%까지 더 빠지면 한 번 더 사요 (비트코인 24시간 -2%↓면 안 삼)<br>· <b>4년</b> 백테스트(그때 거래대금 상위 60위 · 150만×2): 320번, 승률 45%, +368만 원, 해마다 플러스(+21/+71/+136/+139만), 가장 크게 잃은 구간 -84만 원 · 최근 1년 +189만 원 (예전 규칙은 4년 -95만이었어요)</p>
+  <p class="note" style="margin-top:0"><b>급등주 최종 규칙 (12/25 저녁 · 4년 확인)</b> — 거래대금 7일 평균 2배↑ + RSI 60↑ + 경고 없음 + <b>24h 거래대금 30억↑</b> + <b>최근 3시간 +1% 이상 오르는 중</b> + <b>시장 분위기 괜찮음</b>(상위 60개 7일 평균 -6%↓ · 과열 장 · 비트코인 50일선 +8%↑ 아닐 때)인 코인을 <b>지정가 종가 -2%</b>(눌릴 때 · 6시간 유지)로 사요. 자기 20일선보다 <b>+10% 넘게 위</b>(과열)면 안 사요. 후보마다 <b>진입가·손절가·익절가와 신호 이유</b>를 보여주고, 애매한 건 다음 타임에 다시 확인해줘요.</p>
+  <p class="note">· 평일 <b>6~23시</b>에 사요 (12/21: 낮 12~15시도 삼 · 주말은 쉼) · 비트코인 24시간 -2% 이하면 안 사고, 들고 있으면 정리해요<br>· 최근 6시간 거래량이 하루 평균의 0.8배 미만이면(힘 빠지는 중) 안 사요<br>· 미국 CPI·고용보고서·FOMC 발표 24시간 전~6시간 후엔 안 사고, 발표 1시간 전에 들고 있으면 정리해요<br>· 한 번 <b>150만 원</b>, 동시에 <b>2개</b>까지 사요<br>· 🔒 <b>+7%까지 오르면</b> 그 뒤엔 <b>+3% 아래로 오면 정리</b> (수익 지키기) · +15%면 익절<br>· ♻️ -5% 손절된 코인이 6시간 안에 처음 산 값 -10%까지 더 빠지면 한 번 더 사요 (비트코인 24시간 -2%↓면 안 삼)<br>· <b>4년</b> 백테스트(그때 거래대금 상위 60위 · 150만×2): 210번, 승률 49%, +445만 원, 해마다 플러스(+14/+99/+188/+144만), 가장 크게 잃은 구간 -41만 원 · 최근 1년 +192만 원 (예전 규칙은 4년 -95만 · 낙폭 -330만이었어요)</p>
   <details><summary>검색 조건</summary>
     <div class="grid">
       <div><label>거래대금 상위 코인 수</label><input type="number" data-f="topN"></div>
@@ -726,10 +726,12 @@ function renderPumpScan(res){
     + `빗썸 원화 코인 ${P.markets}개 중 24시간 거래대금 <b>${eok(P.minValue)}↑ ${P.checked}개</b>를 검사했어요 (최대 ${P.topN}개)`
     + (P.buyMin ? `<br>그중 실제로 살 수 있는 <b>${eok(P.buyMin)}↑</b> 코인: <b>${P.buyable}개</b>` + (P.buyable < 30 ? ` <span style="color:var(--amber)">· 평소보다 적어요 (시장 거래가 줄어서 후보가 적음 → 신호도 드물어요)</span>` : "") : "")
     + `<br>${P.nFail ? `<span class="dn">⚠️ 시세를 못 받은 코인 ${P.nFail}개 (${esc((P.fail || []).join(", "))}) — 다음 검색 때 다시 봐요</span>` : `✅ 오류 없음 · ${P.ok}개 계산 완료` + (P.short ? ` (새로 상장돼 데이터가 모자란 ${P.short}개는 뺌)` : "")}`
-    + `<br>지금 매수: ${btcOff ? `<span class="dn">쉼 · 비트코인 24시간 ${(res.btc24).toFixed(1)}% (-2%↓)</span>` : wkend ? `<span class="dn">쉼 · 주말</span>` : `<b>가능</b> · 비트코인 24시간 ${res.btc24 == null ? "-" : (res.btc24 >= 0 ? "+" : "") + res.btc24.toFixed(1) + "%"}`}`
+    + (res.mkt ? `<br>시장 분위기: 상위 ${res.mkt.n}개 7일 평균 <b>${res.mkt.alt7 == null ? "-" : (res.mkt.alt7 >= 0 ? "+" : "") + res.mkt.alt7.toFixed(1) + "%"}</b> (${res.mkt.rule.alt7}%↓면 쉼) · 과열 장 <b>${res.mkt.hot7 == null ? "-" : res.mkt.hot7.toFixed(1)}개</b> (${res.mkt.rule.hot7}개↑면 쉼) · 비트 50일선 <b>${res.mkt.btc50 == null ? "-" : (res.mkt.btc50 >= 0 ? "+" : "") + res.mkt.btc50.toFixed(1) + "%"}</b> (+${res.mkt.rule.btc50}%↑면 쉼)`
+       + (res.mkt.block && res.mkt.block.length ? `<br><span class="dn">→ 지금은 시장 분위기 때문에 안 사요 (오류 아님)</span>` : ` <span class="up">→ 괜찮음</span>`) : "")
+    + `<br>지금 매수: ${(res.mkt && res.mkt.block && res.mkt.block.length) ? `<span class="dn">쉼 · 시장 분위기</span>` : btcOff ? `<span class="dn">쉼 · 비트코인 24시간 ${(res.btc24).toFixed(1)}% (-2%↓)</span>` : wkend ? `<span class="dn">쉼 · 주말</span>` : `<b>가능</b> · 비트코인 24시간 ${res.btc24 == null ? "-" : (res.btc24 >= 0 ? "+" : "") + res.btc24.toFixed(1) + "%"}`}`
     + `<br>조건을 다 맞춘 코인이 없으면 후보가 0개예요 (오류가 아니라 조건이 안 맞는 것)</div>` : "";
   out.innerHTML = statusCard + `<div id="pumpHold"></div>` + followCard(fmsgs) + `<div class="card"><b>오늘의 급등 후보 (최대 ${maxShow}개)</b>
-    <p class="note" style="margin:6px 0 0">기준은 딱 하나예요.<br>✅ 거래대금 7일 평균의 <b>2배↑</b><br>✅ RSI <b>60↑</b><br>✅ ⚠️ 경고 <b>없음</b> (7일 +30%↑ · 일봉 과열 · 24시간 +10%↑ 아님)<br>거래대금이 많이 터진 순서로 보여줘요.</p>
+    <p class="note" style="margin:6px 0 0">기준은 딱 하나예요.<br>✅ 거래대금 7일 평균의 <b>2배↑</b><br>✅ RSI <b>60↑</b><br>✅ ⚠️ 경고 <b>없음</b> (7일 +30%↑ · 일봉 과열 · 24시간 +10%↑ · 최근 3시간 +1% 미만 · 시장 분위기 아님)<br>거래대금이 많이 터진 순서로 보여줘요.</p>
     <p class="note" style="margin:6px 0 0">${esc(tm(res.time))} 기준 · 코인 ${res.coins}개 확인 · 비트코인 24시간 ${res.btc24 == null ? "-" : pct(res.btc24)}</p></div>` +
     (() => {
       const btcBad = res.btc24 != null && res.btc24 <= -2, timeWhy = pumpClosedWhy(), unl = isUnlocked("pump");

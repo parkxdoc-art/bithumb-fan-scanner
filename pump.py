@@ -284,6 +284,11 @@ LIVE_WAIT = 3 if dt.scanner.UPBIT else 6
 #   4년 320번 · 승률 45% · +368만 (해마다 +21/+71/+136/+139) · 최대 낙폭 -84만 · 최근 1년 +189만 (업비트는 그대로)
 LIVE_HOT = 15 if dt.scanner.UPBIT else 10        # 일봉 과열: 코인이 자기 20일선보다 이만큼(%) 넘게 위면 안 삼
 LIVE_H3MIN = None if dt.scanner.UPBIT else 1.0   # 최근 3시간 이만큼(%) 이상 오르는 중일 때만 삼
+# 12/25 밤 빗썸: 시장 분위기가 나쁠 때는 신호 자체를 안 냄 (4년: +368만 · 최대 낙폭 -84만 → +445만 · -41만 · 최근 1년 +192만 그대로)
+#   alt7: 지금 거래대금 상위 60개의 7일 평균 등락이 이 값(%) 아래면 안 삼 (시장 전체가 무너지는 주)
+#   hot7: 최근 7일(6시간마다) 그 60개 중 24h +10%↑ 코인 수 평균이 이 값 이상이면 안 삼 (과열 장 · 끝물)
+#   btc50: 비트코인이 50일선(1시간봉 EMA 1200)보다 이 값(%) 넘게 위면 안 삼 (돈이 비트로 몰리는 장)
+LIVE_MKT = None if dt.scanner.UPBIT else dict(alt7=-6, hot7=6, btc50=8)
 LIVE_MINVAL24 = 5e9 if dt.scanner.UPBIT else 3e9   # 신호 때 24h 거래대금: 빗썸 30억↑ · 업비트 50억↑ (12/21)
 # 12/21 업비트 X6: 비트코인 1시간 EMA 위 + 비트코인 20일선 위 + 3시간 6%↑ 이미 오른 건 안 삼 (편향 뺀 백테 118번 · +122만 · 2.23)
 UPBIT_X6 = bool(dt.scanner.UPBIT)
@@ -323,10 +328,11 @@ def live(body=None, progress=lambda d, t, m: None):
     p = live_params(body)
     pool, names, val = dt._pool(dict(dt.DEFAULTS, topN=p["topN"], minValue=p["minValue"]), progress)
     progress(0, len(pool), "비트코인 1시간봉 불러오는 중")
-    btc = dt.fetch("KRW-BTC", 60, 1400)
+    btc = dt.fetch("KRW-BTC", 60, 4000 if LIVE_MKT else 1400)    # 12/25: 50일선(EMA 1200)을 백테스트처럼 정확히 내려고 길게
     bcl = [x["c"] for x in btc]
     be = ema(bcl, 20)
     b480 = ema(bcl, 480)
+    MKC = {}                    # 12/25: 시장 분위기 계산용 (코인 → 최근 1시간봉 종가)
     bends = [x["ts"] + timedelta(hours=1) for x in btc]
 
     def btc_at(t):
@@ -341,6 +347,8 @@ def live(body=None, progress=lambda d, t, m: None):
 
     def one(m):
         cs = dt.fetch(m, 60, 560)
+        if len(cs) >= 200:
+            MKC[m] = [x["c"] for x in cs[-200:]]
         if len(cs) < 200:
             return None
         cl = [x["c"] for x in cs]
@@ -429,6 +437,26 @@ def live(body=None, progress=lambda d, t, m: None):
                 fail.append(futs[fu][4:])
             if r:
                 rows.append(r)
+    # 12/25 밤: 시장 분위기 (빗썸) — 걸리면 모든 후보에 경고를 붙여서 안 삼 (백테스트와 같은 계산)
+    mkt = None
+    if LIVE_MKT and MKC:
+        cs_ = [MKC[m] for m in pool if m in MKC]
+        a7 = [(c[-1] / c[-169] - 1) * 100 for c in cs_ if c[-169]]
+        hot = [sum(1 for c in cs_ if c[-1 - j - 24] and (c[-1 - j] / c[-1 - j - 24] - 1) * 100 >= 10) for j in range(0, 168, 6)]
+        b12 = ema(bcl, 1200)
+        mkt = dict(alt7=round(sum(a7) / len(a7), 2) if a7 else None, hot7=round(sum(hot) / len(hot), 2) if hot else None,
+                   btc50=round((bcl[-1] / b12[-1] - 1) * 100, 2) if len(bcl) > 1300 and b12[-1] else None, n=len(cs_), rule=LIVE_MKT)
+        why = []
+        if mkt["alt7"] is not None and mkt["alt7"] < LIVE_MKT["alt7"]:
+            why.append(f"시장 분위기: 상위 코인 7일 평균 {mkt['alt7']:+.1f}% ({LIVE_MKT['alt7']}% 아래면 안 삼)")
+        if mkt["hot7"] is not None and mkt["hot7"] >= LIVE_MKT["hot7"]:
+            why.append(f"시장 분위기: 과열 장 (최근 7일 하루 +10% 코인 평균 {mkt['hot7']:.1f}개 · {LIVE_MKT['hot7']}개↑면 안 삼)")
+        if mkt["btc50"] is not None and mkt["btc50"] >= LIVE_MKT["btc50"]:
+            why.append(f"시장 분위기: 비트코인이 50일선보다 +{mkt['btc50']:.1f}% 위 (+{LIVE_MKT['btc50']}% 넘으면 안 삼)")
+        mkt["block"] = why
+        if why:
+            for r in rows:
+                r["warn"] = list(r["warn"]) + why
     rows.sort(key=lambda r: (-r["core"], -r["score"], -(r["volRatio"] or 0)))
     b = btc_at(btc[-1]["ts"] + timedelta(hours=1)) if btc else None
     # 12/23: 검색 상태 (몇 개를 왜 검사했는지 · 오류 · 실제로 살 수 있는 30억↑ 코인 수) — 신호가 없을 때 '조건 탓인지 오류인지' 보이게
@@ -439,7 +467,7 @@ def live(body=None, progress=lambda d, t, m: None):
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool), pool=pinfo,
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
                 rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, wait=LIVE_WAIT, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF, lock=LIVE_LOCK,
-                btc20=btc20(btc[-1]["ts"] + timedelta(hours=1)) if btc else None)
+                btc20=btc20(btc[-1]["ts"] + timedelta(hours=1)) if btc else None, mkt=mkt)
 
 
 # ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
@@ -462,7 +490,10 @@ _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나
 _BFIN = dict(_BF, lock=(7, 3))
 _F20 = "20봉고점거리%"
 _RB = dict(stop=5, at=10, wait=6, stop2=5, btc=True)
-BT_VARIANTS = [("⭐ 빗썸 최종 12/25 저녁 (4년 확인 · 과열 10% · 최근 3시간 +1%↑ · ♻️ 손절 뒤 -10% 6시간 안 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+BT_VARIANTS = [("⭐ 빗썸 최종 12/25 밤 (4년 확인 · 과열 10% · 최근 3시간 +1%↑ · 시장 분위기(상위 60 7일 -6%↓ · 과열 장 6개↑ · 비트 50일선 +8%↑ 안 삼) · ♻️ 손절 뒤 -10% 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10, "비트코인50일선거리%": 8}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
+                     mkt=dict(alt7=-6, hot7=6))),
+               ("12/25 저녁 (시장 분위기 조건 없음)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB)),
                ("12/25 오후 (과열 15% · 3시간 조건 없음 · 재매수 없음 · 지정가 -2% · 6시간 유지 · 신호 때 24h 30억↑ · 평일 6~23시(12~15시도) · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6)),
                ("12/21 최종 (지정가 3시간 유지)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None)),

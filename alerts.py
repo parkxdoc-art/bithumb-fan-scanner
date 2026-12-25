@@ -208,12 +208,18 @@ def pump_alerts(st, now):
     if D.get("date") != day:
         D = dict(date=day, scans=0, btcOff=0, sig=0, near={})
     rows = res.get("rows", [])
+    if res.get("mkt"):
+        print("시장 분위기:", {k: res["mkt"].get(k) for k in ("alt7", "hot7", "btc50", "n")}, "→", res["mkt"].get("block") or "괜찮음")
     print(f"급등주 검사: 코인 {len(rows)}개 · 조건 맞음 {sum(1 for r in rows if r.get('core'))}개"
           f" (경고로 빠짐 {sum(1 for r in rows if r.get('core') and r.get('warn'))}) · 비트 24시간 {b24}")
     in_hours = now.isoweekday() < 6 and 6 <= now.hour < 23 and not (UPBIT and 12 <= now.hour < 15)
     if in_hours:
         D["scans"] += 1
         D["btcOff"] += 1 if bad else 0
+        mk_ = res.get("mkt") or {}
+        if mk_.get("block"):
+            D["mktOff"] = D.get("mktOff", 0) + 1
+            D["mktWhy"] = mk_["block"][0][:60]
         for r in rows:
             if r.get("core") and r.get("warn"):
                 D["near"][r.get("symbol") or r["market"]] = str(r.get("warn"))[:40]
@@ -431,7 +437,8 @@ def main():
         near = list(D.get("near", {}).items())[:3]
         msgs.append(f"🌙 <b>{'업비트' if UPBIT else '빗썸'} 급등주 오늘 요약</b> ({D['date'][5:]})\n"
                     f"· 검사 {D['scans']}번 (매시 3분) · 신호 <b>{D.get('sig', 0)}개</b>"
-                    + (f" · 비트코인 -2%↓라 쉰 시간 {D['btcOff']}번" if D.get("btcOff") else "") + "\n"
+                    + (f" · 비트코인 -2%↓라 쉰 시간 {D['btcOff']}번" if D.get("btcOff") else "")
+                    + (f" · 시장 분위기로 쉰 시간 {D['mktOff']}번 ({D.get('mktWhy', '')})" if D.get("mktOff") else "") + "\n"
                     + (f"· 살 수 있는 코인(거래대금 {pump.LIVE_MINVAL24 / 1e8:.0f}억↑) {D['pool']}개" + (" (평소보다 적음 → 신호 드묾)" if D["pool"] < 30 else "") + "\n" if D.get("pool") is not None else "")
                     + (f"· ⚠️ 시세를 못 받은 경우 {D['nFail']}번 (다음 검색 때 다시 봄)\n" if D.get("nFail") else "· 오류 없음\n")
                     + (f"· 조건은 맞았는데 경고로 뺀 코인: " + ", ".join(f"{k}({v})" for k, v in near) + "\n" if near else "")
