@@ -362,14 +362,19 @@ def tl_alerts(st, now):
 
 
 def tl_day(st, day):
+    if UPBIT:
+        return ""                                       # 12/25: 추세선은 빗썸만
     T = st.get("tlday") or {}
     if T.get("date") != day:
         return "\n\n📐 추세선(알림 시험): 오늘 검사 기록 없음 ⚠️"
     tl = st.get("tl") or {}
-    return (f"\n\n📐 추세선(알림 시험): 4시간봉 검사 {T['scans']}번 · 돌파 감시 {T['watch']}개 · 진입 신호 <b>{T['sig']}개</b>"
+    rec = [r for r in tl.get("rec", []) if r.get("tj", "")[:10] >= "2026-12-25"]
+    tot = sum(r["pct"] for r in rec)
+    return (f"\n\n📐 추세선(모의 시험): 4시간봉 검사 {T['scans']}번 (코인 {T.get('coins', '-')}개) · 돌파 감시 {T['watch']}개 · 진입 신호 <b>{T['sig']}개</b>"
             + (f" · 비트 4시간 50EMA 아래라 돌파 안 본 봉 {T['btcOff']}번" if T.get("btcOff") else "")
             + (f"\n· ⚠️ 시세 못 받은 경우 {T['fail']}번" if T.get("fail") else " · 오류 없음")
-            + f"\n· 지금 감시 중 {len(tl.get('watch', []))}개 · 모의 보유 {len(tl.get('pos', []))}개")
+            + f"\n· 지금 감시 중 {len(tl.get('watch', []))}개 · 모의 보유 {len(tl.get('pos', []))}/8칸"
+            + (f"\n· 모의 결과 누적 {len(rec)}번 · 승 {sum(r['pct'] > 0 for r in rec)} · 합 {tot:+.1f}% (한 번 100만이면 {tot * 1e4:+,.0f}원)" if rec else ""))
 
 
 def main():

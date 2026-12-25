@@ -22,6 +22,7 @@ import superpump
 import paper
 import sizing
 import swing
+import tl_alert
 import scanner
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,7 @@ KINDS = {
     "superbt": (superpump.backtest, superpump.params, superpump.DEFAULTS),
     "sizing": (sizing.backtest, sizing.params, sizing.DEFAULTS),
     "swingbt": (swing.backtest, swing.bt_params, swing.BT_DEFAULTS),
+    "tlscan": (tl_alert.scan, tl_alert.scan_params, tl_alert.SCAN_DEFAULTS),
 }
 JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None} for k in KINDS}
 LOCK = threading.Lock()
@@ -64,7 +66,7 @@ def _run(kind, body):
         st.update(done=done, total=total, msg=msg)
     try:
         fn, mk, _ = KINDS[kind]
-        st["result"] = fn(mk(body), progress=prog) if kind in ("swing", "bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt") else fn(mk(body))
+        st["result"] = fn(mk(body), progress=prog) if kind in ("swing", "bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt", "tlscan") else fn(mk(body))
         st.update(msg="완료", error=None)
     except Exception as e:
         st.update(msg="오류", error=str(e))
@@ -93,6 +95,7 @@ def index():
     return Response(_upbit_page(), mimetype="text/html")
 
 
+TL_TAB = '  <button role="tab" data-k="tlscan" aria-selected="false">추세선</button>\n'
 LIVE_LINK = '<p class="sub"><a href="/static/live.html" style="font-weight:700">🤖 실전매매 대시보드 →</a></p>\n'
 
 
@@ -101,6 +104,7 @@ def _upbit_page():
     with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
         h = f.read()
     h = h.replace(LIVE_LINK, "")                         # 실전 대시보드는 빗썸 앱에만
+    h = h.replace(TL_TAB, "")                            # 📐 추세선은 빗썸만 (12/25)
     h = h.replace("com.btckorea.bithumb", "com.dunamu.exchange")
     h = h.replace("https://m.bithumb.com/react/trade/order/${encodeURIComponent(String(sym || \"\").replace(/^KRW-/, \"\"))}-KRW",
                   "https://m.upbit.com/exchange?code=CRIX.UPBIT.KRW-${encodeURIComponent(String(sym || \"\").replace(/^KRW-/, \"\"))}")

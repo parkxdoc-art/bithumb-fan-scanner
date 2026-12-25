@@ -74,6 +74,7 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   <button role="tab" data-k="swing" aria-selected="false">스윙</button>
   <button role="tab" data-k="day" aria-selected="true">단타</button>
   <button role="tab" data-k="pumpscan" aria-selected="false">급등주</button>
+  <button role="tab" data-k="tlscan" aria-selected="false">추세선</button>
   <button role="tab" data-k="box" aria-selected="false">박스</button>
   <button role="tab" data-k="paper" aria-selected="false">모의</button>
   <button role="tab" data-k="cal" aria-selected="false">달력</button>
@@ -177,6 +178,23 @@ td:first-child,th:first-child{text-align:left}th{color:var(--sub);font-weight:60
   </details>
   <div id="pumpGateNote"></div>
   <button class="btn" data-go>급등주 검색</button>
+  <div class="bar"><i></i></div><div class="msg">대기</div>
+</div>
+<div data-out></div>
+</section>
+
+<section data-p="tlscan" hidden>
+<div class="card">
+  <p class="note" style="margin-top:0"><b>📐 추세선 돌파 (4시간봉 · 모의 시험 중)</b> — 고점이 4번 이상 닿은 <b>하락 추세선</b>을 거래량 2배로 돌파 마감 → 2일 안에 선까지 <b>눌렸다가 위로 마감</b>하면 다음 봉 시가에 사요.</p>
+  <p class="note">✅ 24h 거래대금 <b>10억↑</b> · 고점에서 바닥까지 <b>-15% 이내</b>로만 빠진 코인 · 비트코인 4시간봉 50EMA 위<br>· 손절 <b>-3%</b> · 익절 <b>+6%</b> · 10일 지나면 정리 · 모의 <b>8칸</b><br>· 빗썸 2년 백테스트(편향 뺌): 74번 · 승률 57% · +120만 원(한 번 100만) · 앞 1년 +75만 / 뒤 1년 +45만 · 가장 크게 잃은 구간 -17만<br>· 🤖 봇이 4시간봉마다 검사해서 텔레그램으로 보내요 (실제 주문은 안 해요). 여기 검색은 <b>지금 상태 확인용</b>이에요.</p>
+  <details><summary>검색 조건</summary>
+    <div class="grid">
+      <div><label>24h 최소 거래대금(억)</label><input type="number" data-f="minValue" data-unit="1e8"></div>
+      <div><label>돌파 대기: 선까지 몇 % 안</label><input type="number" step="0.5" data-f="near"></div>
+    </div>
+    <button type="button" class="btn2" data-reset style="width:100%">기본값으로 되돌리기</button>
+  </details>
+  <button class="btn" data-go>추세선 검색</button>
   <div class="bar"><i></i></div><div class="msg">대기</div>
 </div>
 <div data-out></div>
@@ -354,7 +372,7 @@ const pct = (v, d = 2) => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(d) +
 const rr = v => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "R";
 const tm = s => s ? String(s).replace("T", " ").slice(5, 16) : "-";
 const sec = k => $(`section[data-p="${k}"]`);
-const view = {swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약", superbt: "요약", sizing: "요약", swingbt: "요약"};
+const view = {tlscan: "목록", swing: "신호", day: "신호", bt: "요약", pump: "요약", pumpscan: "목록", pumpbt: "요약", compare: "요약", superbt: "요약", sizing: "요약", swingbt: "요약"};
 const last = {}, timers = {};
 
 function setTab(k){
@@ -784,7 +802,34 @@ function renderSizing(res){
     table(res.plansC || [], "복리 (번 돈을 다시 넣음)", "판 손익을 통장에 더하고, 다음 매수 금액과 300만 원 한도를 통장에 맞춰 키우거나 줄여요. 예: 통장이 360만 원이 되면 기본 36만 · 좋은 신호 60만 · 한도 360만") +
     table(res.plans, "단리 (금액 고정)", "번 돈은 따로 두고 금액·한도는 그대로예요.");
 }
-const R = {swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt, sizing: renderSizing, swingbt: renderSwingBt};
+function renderTl(res){
+  const out = $("[data-out]", sec("tlscan"));
+  if (!res) { out.innerHTML = ""; return; }
+  const gp = v => v == null ? "-" : `<b class="${v > 0 ? "up" : "dn"}">${pct(v, 2)}</b>`;   // 수익 초록 · 손실 빨강
+  const okFail = res.fail ? `<span class="dn">⚠️ 시세 못 받은 코인 ${res.fail}개 (그 코인은 이번에 못 봄)</span>` : `<span class="up">✅ 오류 없음</span>`;
+  const btc = res.btcUp ? `<span class="up">비트코인 4시간봉 50EMA 위 → 돌파 신호 나올 수 있어요</span>` : `<span class="dn">비트코인 4시간봉 50EMA 아래 → 지금은 새 돌파 신호를 안 내요 (조건 때문, 오류 아님)</span>`;
+  let h = `<div class="card"><b>🔎 검색 상태</b><p class="note" style="margin:6px 0 0">마지막 마감 4시간봉 ${esc(tm(res.bar))} · 거래대금 ${(res.params.minValue / 1e8).toFixed(0)}억↑ 코인 ${res.pool}개 중 ${res.checked}개 확인<br>${okFail}<br>${btc}</p></div>`;
+  const row = (r, extra) => `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><span>${bName(r.name, r.symbol)} <span class="note">${esc(r.symbol)}</span></span><span class="note">현재 ${num(r.close)}</span></div><p class="note" style="margin:6px 0 0">${extra}</p></div>`;
+  const grp = (title, list, f, empty) => `<p class="note" style="margin:12px 0 4px"><b>${title} (${list.length})</b></p>` + (list.length ? list.map(f).join("") : `<div class="card note">${empty}</div>`);
+  h += grp("🟢 지금 진입 자리", res.sig, r => row(r, `방금 마감한 4시간봉에서 선까지 눌렸다 위로 마감했어요 → <b>지금 시장가</b><br>기준 ${num(r.ref)} · 손절 <b class="dn">${num(r.stop)}</b> (-${res.stop}%) · 익절 <b class="up">${num(r.tp)}</b> (+${res.tp}%) · 터치 ${r.tch}번`), "지금 진입 자리 없음 (조건이 안 맞아서예요 · 오류 아님)");
+  h += grp("🕐 최근 진입 신호 (이미 지난 것)", res.recent, r => row(r, `${r.ago}봉(${r.ago * 4}시간) 전 신호 · 그때 기준 ${num(r.ref)} → 손절 ${num(r.stop)} · 익절 ${num(r.tp)} · 지금 사면 늦을 수 있어요`), "최근 2일 안에 지난 신호 없음");
+  h += grp("👀 돌파 감시 중 (눌림 기다림)", res.watch, r => row(r, `${esc(tm(r.t))} 돌파 마감 · 터치 ${r.tch}번 · 거래량 ${Number(r.vr).toFixed(1)}배 · 하락 깊이 ${r.depth ?? "-"}%<br>선 ${num(r.line)} ~ <b>${num(r.zone)}</b>까지 내려왔다가 선 위로 마감하면 진입 신호 · 남은 시간 ${r.left}봉(${r.left * 4}시간)<br><span class="note">선 -1% 아래로 마감하면 가짜 돌파로 취소</span>`), "감시 중인 돌파 없음");
+  h += grp(`📏 돌파 대기 (선까지 ${res.params.near}% 안)`, res.near, r => row(r, `다음 봉 선 가격 <b>${num(r.line)}</b> (지금보다 +${Number(r.gap).toFixed(1)}%) · 터치 ${r.tch}번 · 하락 깊이 ${Number(r.depth).toFixed(1)}%<br>4시간봉 종가가 이 선 위 + 거래량 2배면 👀 감시 시작`), "선 가까이 온 코인 없음");
+  const b = res.bot || {}, tl = b.tl || {};
+  if (!b.savedAt) h += `<div class="card"><b>🤖 봇 모의 기록</b><p class="note dn" style="margin:6px 0 0">봇 기록을 아직 못 불러왔어요 (첫 4시간봉 검사 전이거나 연결 문제)</p></div>`;
+  else {
+    const ls = tl.lastScan || {};
+    const rec = (tl.rec || []).filter(r => (r.tj || "") >= "2026-12-25").slice().reverse();
+    const tot = rec.reduce((a, r) => a + r.pct, 0);
+    h += `<div class="card"><b>🤖 봇 모의 기록</b> <span class="note">(${esc(b.savedAt)} 저장)</span>
+      <p class="note" style="margin:6px 0">마지막 검사 ${esc(ls.at || "-")} (${esc(tm(ls.bar))} 봉) · 코인 ${ls.coins ?? "-"}개 · ${ls.fail ? `<span class="dn">실패 ${ls.fail}</span>` : `<span class="up">오류 없음</span>`}</p>
+      <p class="note" style="margin:6px 0"><b>모의 보유 ${(tl.pos || []).length}/8칸</b>${(tl.pos || []).map(p => `<br>· ${esc(p.name)} ${esc(tm(p.tj))} 신호 · 산 값 ${p.e ? num(p.e) : "다음 봉 시가"}${p.e ? ` · 손절 <span class="dn">${num(p.e * (1 - res.stop / 100))}</span> · 익절 <span class="up">${num(p.e * (1 + res.tp / 100))}</span>` : ""}`).join("")}</p>
+      <p class="note" style="margin:6px 0"><b>감시 중 ${(tl.watch || []).length}개</b>${(tl.watch || []).map(w => `<br>· ${esc(w.name)} ${esc(tm(w.ti))} 돌파 · 터치 ${w.tch}번`).join("")}</p>
+      <p class="note" style="margin:6px 0"><b>끝난 모의 ${rec.length}번</b>${rec.length ? ` · 승 ${rec.filter(r => r.pct > 0).length} · 합 ${gp(tot)} (100만씩이면 <b class="${tot > 0 ? "up" : "dn"}">${Math.round(tot * 1e4).toLocaleString("ko-KR")}원</b>)` : " · 아직 없음"}${rec.slice(0, 15).map(r => `<br>· ${esc(r.name)} ${esc(tm(r.tj))} ${esc(r.why)} ${gp(r.pct)}`).join("")}</p></div>`;
+  }
+  out.innerHTML = h;
+}
+const R = {tlscan: renderTl, swing: renderSwing, day: renderDay, bt: renderBt, pump: renderPump, pumpscan: renderPumpScan, pumpbt: renderPumpBt, compare: renderCompare, superbt: renderSuperBt, sizing: renderSizing, swingbt: renderSwingBt};
 $$("[data-out]").forEach(o => o.addEventListener("click", e => {
   const b = e.target.closest("[data-v]"); if (!b) return;
   const k = o.closest("section").dataset.p; view[k] = b.dataset.v; R[k](last[k]);
@@ -817,7 +862,7 @@ $$("[data-go]").forEach(b => b.addEventListener("click", async () => {
 }));
 
 const DEF = {};
-["swing", "day", "pumpscan", "bt", "pumpbt", "sizing", "swingbt"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
+["swing", "day", "pumpscan", "tlscan", "bt", "pumpbt", "sizing", "swingbt"].forEach(k => fetch("/api/defaults/" + k, {cache: "no-store"}).then(r => r.json()).then(d => {
   DEF[k] = d;
   try {   // 서버 기본값이 바뀌었으면(새 버전) 폰에 저장된 예전 값은 버리고 새 기본값으로
     if (localStorage.getItem("ver_" + k) !== d._ver) {
@@ -1260,7 +1305,8 @@ window.paperDebug = {paperAuto, pAdd, pLoad, renderDay, renderPumpScan, renderSw
 setTimeout(() => { dayGate(); pumpGate(); }, 0);
 let start = "day";
 try { start = localStorage.getItem("scanTab") || "day"; } catch(e) {}
-if (!["swing", "day", "pumpscan", "box", "paper", "bt", "cal"].includes(start)) start = "day";
+if (!["swing", "day", "pumpscan", "tlscan", "box", "paper", "bt", "cal"].includes(start)) start = "day";
+if (start === "tlscan" && !$('[data-k="tlscan"]')) start = "day";
 setTab(start);
 ["swing", "day", "pumpscan"].forEach(k => { if (k !== start) poll(k); });
 }
