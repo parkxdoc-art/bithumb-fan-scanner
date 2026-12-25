@@ -891,7 +891,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
 
     # 12/21: 그 시각 24h 거래대금 순위를 재려고, 코인마다 매시간 24h 거래대금을 저장 (float32 배열)
     from array import array
-    hv = {}
+    hv, hc = {}, {}
 
     def one(m):
         cs = dt.fetch(m, 60, total_bars)
@@ -904,6 +904,7 @@ def backtest(body=None, progress=lambda d, t, m: None):
                 run -= cs[n - 24]["c"] * cs[n - 24]["v"]
             a.append(run)
         hv[m] = (cs[0]["ts"], a)
+        hc[m] = array("f", [x["c"] for x in cs])          # 12/25: 시장 분위기(알트 7일 평균·급등 코인 수) 계산용
         return _bt_coin(cs, p, mid, m, names.get(m, m), btc_at)
 
     with ThreadPoolExecutor(max_workers=3) as ex:
@@ -940,6 +941,37 @@ def backtest(body=None, progress=lambda d, t, m: None):
         outside[vi] = len(per[vi][0]) - len(keep)
         per[vi] = (keep, per[vi][1])
     note += f" · 신호는 그 시각 거래대금 상위 {p['topN']}위 안만 (라이브와 같게)"
+
+    # 12/25 저녁: 시장 분위기 — 그 시각 거래대금 상위 topN 코인들의 7일 평균 등락 · 최근 7일(6시간마다) 24h +10%↑ 코인 수 평균
+    _mk = {}
+
+    def mkt_at(ts):
+        if ts not in _mk:
+            vals = sorted(((v_at(m2, ts), m2) for m2 in hv), reverse=True)[:p["topN"]]
+            S = [m2 for v, m2 in vals if v > 0]
+
+            def cv(m2, back):
+                st0, arr = hv[m2][0], hc[m2]
+                n = int((ts - st0).total_seconds() // 3600) - back
+                return float(arr[n]) if 0 <= n < len(arr) else None
+            a7 = [(c1 / c0 - 1) * 100 for m2 in S for c1, c0 in [(cv(m2, 0), cv(m2, 168))] if c1 and c0]
+            hot = []
+            for j in range(0, 168, 6):
+                hot.append(sum(1 for m2 in S for c1, c0 in [(cv(m2, j), cv(m2, j + 24))] if c1 and c0 and (c1 / c0 - 1) * 100 >= 10))
+            _mk[ts] = (sum(a7) / len(a7) if a7 else 0.0, sum(hot) / len(hot) if hot else 0.0)
+        return _mk[ts]
+    for vi in per:
+        mo_ = BT_VARIANTS[vi][-1] if isinstance(BT_VARIANTS[vi][-1], dict) else {}
+        mk_ = mo_.get("mkt")
+        if not mk_:
+            continue
+        keep = []
+        for t in per[vi][0]:
+            a7, h7 = mkt_at(datetime.fromisoformat(t["signalTime"][:19]))
+            t["alt7"], t["hot7"] = round(a7, 2), round(h7, 2)
+            if a7 >= mk_.get("alt7", -999) and h7 < mk_.get("hot7", 999):
+                keep.append(t)
+        per[vi] = (keep, per[vi][1])
 
     k = int(p["capital"] // p["invest"]) if p["capital"] else 0
     rank = {m: val.get(m, 0) for m in pool}
