@@ -280,6 +280,10 @@ LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 LIVE_BUF = -2.0
 # 12/25 빗썸: 지정가 유지 3시간 → 6시간 (1년: 93번 +212만 → 105번 +258만 · 승률 47% 같음 · 4구간 모두 + · 큰5빼도 +146만). 업비트는 시험 안 해서 3시간 그대로
 LIVE_WAIT = 3 if dt.scanner.UPBIT else 6
+# 12/25 저녁 빗썸 (4년 확인): 1년만 보고 맞춘 규칙이 4년에선 -95만(3년 손해) → '과열 10%' + '최근 3시간 +1%↑' + ♻️ 재매수
+#   4년 320번 · 승률 45% · +368만 (해마다 +21/+71/+136/+139) · 최대 낙폭 -84만 · 최근 1년 +189만 (업비트는 그대로)
+LIVE_HOT = 15 if dt.scanner.UPBIT else 10        # 일봉 과열: 코인이 자기 20일선보다 이만큼(%) 넘게 위면 안 삼
+LIVE_H3MIN = None if dt.scanner.UPBIT else 1.0   # 최근 3시간 이만큼(%) 이상 오르는 중일 때만 삼
 LIVE_MINVAL24 = 5e9 if dt.scanner.UPBIT else 3e9   # 신호 때 24h 거래대금: 빗썸 30억↑ · 업비트 50억↑ (12/21)
 # 12/21 업비트 X6: 비트코인 1시간 EMA 위 + 비트코인 20일선 위 + 3시간 6%↑ 이미 오른 건 안 삼 (편향 뺀 백테 118번 · +122만 · 2.23)
 UPBIT_X6 = bool(dt.scanner.UPBIT)
@@ -355,8 +359,12 @@ def live(body=None, progress=lambda d, t, m: None):
             warn = []
             if f["7일등락%"] is not None and f["7일등락%"] >= 30:
                 warn.append("7일 +30%↑ 이미 많이 오름")
-            if f["일봉EMA20거리%"] is not None and f["일봉EMA20거리%"] >= 15:
-                warn.append("일봉 과열")
+            if f["일봉EMA20거리%"] is not None and f["일봉EMA20거리%"] >= LIVE_HOT:
+                warn.append(f"일봉 과열 (20일선보다 +{f['일봉EMA20거리%']:.0f}% 위 · {LIVE_HOT}%↑는 안 삼)")
+            if LIVE_H3MIN is not None and k >= 3 and cl[k - 3]:
+                h3b = (cl[k] / cl[k - 3] - 1) * 100
+                if h3b < LIVE_H3MIN:
+                    warn.append(f"최근 3시간 {h3b:+.1f}% (+{LIVE_H3MIN:g}% 이상 오르는 중일 때만 삼)")
             if f["24h등락%"] >= 10:
                 warn.append("24시간 +10%↑ 추격 주의")
             mk = macro.near(cs[k]["ts"] + timedelta(hours=1))   # 빗썸·업비트 둘 다 (업비트 12/16: 최대 손실 구간 -41만→-30만)
@@ -453,7 +461,10 @@ _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(
 _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나머지 50% (1차 +15/20/25/30은 최종보다 나빴음)
 _BFIN = dict(_BF, lock=(7, 3))
 _F20 = "20봉고점거리%"
-BT_VARIANTS = [("⭐ 빗썸 최종 12/25 (지정가 -2% · 6시간 유지 · 신호 때 24h 30억↑ · 평일 6~23시(12~15시도) · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6)),
+_RB = dict(stop=5, at=10, wait=6, stop2=5, btc=True)
+BT_VARIANTS = [("⭐ 빗썸 최종 12/25 저녁 (4년 확인 · 과열 10% · 최근 3시간 +1%↑ · ♻️ 손절 뒤 -10% 6시간 안 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB)),
+               ("12/25 오후 (과열 15% · 3시간 조건 없음 · 재매수 없음 · 지정가 -2% · 6시간 유지 · 신호 때 24h 30억↑ · 평일 6~23시(12~15시도) · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6)),
                ("12/21 최종 (지정가 3시간 유지)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None)),
                ("FG (12~15시 쉼 · 오늘 낮 최종)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
                ("이전 최종 12/19 (지정가 +0.5% · 10억↑)", "core_btc24", 5, 15, 0, 72, 12, 3, True, _BFIN),

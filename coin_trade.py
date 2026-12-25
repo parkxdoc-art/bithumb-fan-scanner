@@ -194,12 +194,48 @@ def limit_order(market, side, px, vol, cid):
     raise err
 
 
+def _mark_stop(st, it, now):
+    """12/25: 봇 코인이 -5% 손절로 팔렸다는 기록 (♻️ 재매수는 실제로 손절된 코인만)"""
+    if not it.get("re"):
+        st.setdefault("lastStop", {})[it["market"]] = f"{now:%Y-%m-%d %H:%M}"
+
+
+def cancel_rebuys(st, msgs, why):
+    """♻️ 재매수 기다리는 주문 취소 (비트코인 24시간 -2%↓ 등)"""
+    keep = []
+    for it in st.get("auto", []):
+        if it.get("re") and it.get("state") == "buy":
+            try:
+                if LIVE and it.get("buyId"):
+                    o = get_order(it["buyId"])
+                    if float(o.get("executed_volume") or 0) > 0:     # 조금이라도 사졌으면 그대로 두고 평소처럼 관리
+                        keep.append(it)
+                        continue
+                    if o.get("state") == "wait":
+                        cancel(it["buyId"])
+                msgs.append(f"{TAG} · ♻️ {it['name']}\n✋ {why} → 재매수 주문 취소했어요")
+                continue
+            except Exception as e:
+                msgs.append(f"{TAG} · ♻️ {it['name']}\n⚠️ 재매수 주문 취소 실패 (다음 시간에 다시): {e}")
+        keep.append(it)
+    st["auto"] = keep
+
+
 def on_signal(st, r, buy, now, msgs, big=False, pp=None):
-    """급등주 알림을 보낼 때: 자리가 있으면 지정가 매수 (연습이면 주문했을 거라고만)"""
+    """급등주 알림을 보낼 때: 자리가 있으면 지정가 매수 (연습이면 주문했을 거라고만)
+    12/25: pp['re'] = ♻️ 손절 뒤 재매수 (빗썸 · 봇이 실제로 손절한 코인만 · 그 코인을 지금 안 들고 있을 때만)"""
     a = st.setdefault("auto", [])
-    aid = f"{r['market']}|{r['time']}"
+    aid = f"{r['market']}|{r['time']}" + ("|re" if pp and pp.get("re") else "")
     if any(x["id"] == aid for x in a):
         return
+    re_ = bool(pp and pp.get("re"))
+    if re_:
+        from datetime import datetime as _dt
+        ls = (st.get("lastStop") or {}).get(r["market"])
+        if UP or not ls or now - _dt.strptime(ls, "%Y-%m-%d %H:%M") > timedelta(hours=8):
+            return                                     # 봇이 손절한 기록이 없으면(모의만 손절) 재매수 안 함
+        if any(x["market"] == r["market"] and x["state"] in ("buy", "hold") for x in a):
+            return
     live_n = sum(1 for x in a if x["state"] in ("buy", "hold"))
     nm = f"{r.get('name') or r['market']}"
     if live_n >= MAXPOS:
@@ -209,6 +245,8 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
     amt = BIG if big else AMT
     vol = math.floor(amt / px * 1e8) / 1e8
     it = dict(id=aid, market=r["market"], name=nm, limit=px, vol=vol, amt=round(px * vol), placed=f"{now:%Y-%m-%d %H:%M}", state="buy")
+    if re_:
+        it["re"] = True
     if pp:
         it["pp"] = dict(pp)       # 모의 계산 기록이 지워져도 이걸로 다시 계산 (손절 놓치지 않게)
     try:
@@ -228,7 +266,9 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
             st["seenBuy"] = (st.get("seenBuy") or [])[-200:] + [it["buyId"]]
             it["limit"] = p2
         a.append(it)
-        msgs.append(f"{TAG} · {nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · {WAIT_H}시간 안에 안 사지면 취소" + (" · 💪 강해서 크게" if big and BIG != AMT else "")
+        msgs.append(f"{TAG} · {'♻️ 재매수 · ' if re_ else ''}{nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · {WAIT_H}시간 안에 안 사지면 취소"
+                    + (" · 손절가보다 더 빠진 자리 (처음 산 값 -10%) · 사지면 손절 -5% · 🔒 +7%→+3% · 익절 +15% 그대로" if re_ else "")
+                    + (" · 💪 강해서 크게" if big and BIG != AMT else "")
                     + ("" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
     except Exception as e:
         msgs.append(f"{TAG} · {nm}\n⚠️ 매수 주문 실패: {e}")
@@ -377,6 +417,8 @@ def run(st, now, pres, msgs, quick=False):
                         _fail(it, msgs, info)
                         keep.append(it)
                         continue
+                if s.startswith("손절"):
+                    _mark_stop(st, it, now)
                 msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({s}) · 모의 기준 {u.get('pct', 0):+.2f}%"
                             + (f" · {info}" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
                 continue
@@ -549,6 +591,8 @@ def guard(st, msgs, price_fn=None):
         elif done and LIVE and info == "남은 수량 없음":
             msgs.append(f"{TAG} · {it['name']}\n🎉 익절 지정가가 이미 다 팔려 있었어요 (+{TPS[-1][0]}%)")
         elif done:
+            if why == "손절 -5%":
+                _mark_stop(st, it, now)
             msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 ({why} · 1분 확인) · 지금 {_num(p)}원 = 산 값 대비 {(p / e - 1) * 100:+.2f}%"
                         + (f" · {info}" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
         else:

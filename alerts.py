@@ -264,6 +264,8 @@ AUTO_NEW = []  # 이번 시간 새 급등주 후보 (자동매매 매수용)
 def auto_alerts(st, now):
     """빗썸·업비트 급등주 자동매매 (연습/실전) — 체결·익절·정리 확인, 그다음 새 후보 매수"""
     msgs = []
+    if st.get("btcBad"):                       # 12/25: 비트코인 24시간 -2%↓면 ♻️ 재매수 기다리는 주문 취소 (백테스트와 같게)
+        coin_trade.cancel_rebuys(st, msgs, "비트코인 24시간 -2% 아래")
     coin_trade.run(st, now, PRES, msgs)
     for r, buy, big, pp in AUTO_NEW:
         coin_trade.on_signal(st, r, buy, now, msgs, big, pp)
@@ -323,10 +325,13 @@ def ppaper_alerts(st, now):
         if not UPBIT and t.get("kind") == "pump" and not t.get("re") and base == "손절" and u.get("fill") and u.get("exitTime") and not st.get("btcBad"):
             fill = float(u["fill"])
             st0 = (datetime.fromisoformat(str(u["exitTime"])[:19]) - timedelta(hours=1)).isoformat()   # 손절한 그 시간봉부터 지켜봄
-            keep.append(dict(t, id=t["id"] + "|re", re=True, signalTime=st0, limit=fill * 0.90, wait=7,
-                             filled=False, lockSent=False, halfSent=False))
-            msgs.append(f"🧪 모의 · ♻️ 재매수 후보 · {nm}\n👀 6시간 안에 <b>{n(fill * 0.90)}원</b>(처음 산 값 -10%)까지 더 빠지면 모의로 다시 사 볼게요\n"
-                        f"(시험 중 · 실제 주문은 안 해요 · 다시 사면 손절 -5% · 🔒 +7%→+3% · 익절 +15% 그대로)")
+            rp = dict(t, id=t["id"] + "|re", re=True, signalTime=st0, limit=fill * 0.90, wait=7,
+                      filled=False, lockSent=False, halfSent=False)
+            keep.append(rp)
+            # 12/25 저녁: 4년 백테스트에서도 좋아서 실전도 같은 자리에 지정가 (봇이 실제로 손절한 코인만 · coin_trade.on_signal이 확인)
+            AUTO_NEW.append((dict(market=t["market"], name=t.get("name"), symbol=t.get("symbol"), time=st0), fill * 0.90, False, rp))
+            msgs.append(f"🧪 모의 · ♻️ 재매수 후보 · {nm}\n👀 6시간 안에 <b>{n(fill * 0.90)}원</b>(처음 산 값 -10%)까지 더 빠지면 다시 사요\n"
+                        f"(실전 자동매매도 손절됐으면 같은 자리에 지정가를 걸어요 · 다시 사면 손절 -5% · 🔒 +7%→+3% · 익절 +15% 그대로)")
     st["ppaper"] = keep
     return msgs
 
