@@ -26,6 +26,8 @@ for m in pool:
     ta.process(tl, m, m, cs, btcup, [], done=done)
     T += done
 T.sort(key=lambda x: x["tj"])
+for x in T:
+    print("TRADE", x["tj"], x["m"], round(x["pct"], 3), x.get("why"))
 ws = [x["pct"] * 1e4 for x in T]
 eq = pk = dd = 0
 for w in ws:
