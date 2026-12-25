@@ -150,23 +150,30 @@ def day_alerts(st, now):
     res = dt.scan({})
     p = res.get("params") or {}
     rr, buf, tb = p.get("rr", 1.5), p.get("limitBuffer", 0.5), p.get("triggerBars", 2)
+    wait = p.get("limitWait", 3)
     msgs = []
     for r in res.get("rows", []):
         if not (r.get("status") and not r.get("momo") and r.get("stop") and r.get("signalTime")):
             continue
-        if (r.get("barsAfter") or 0) > 1:      # 최근 마감 봉(1~2시간 안)에서 뜬 신호만 — 돌파 대기 시간 안
+        # 12/25: 고가 돌파 전(⏳ 애매해요)엔 안 보냄 — 마감된 봉이 신호봉 고가를 넘었을 때(스캐너 ✅와 같은 기준)만 보냄
+        n_ = r.get("barsAfter") or 0
+        hi = r.get("highAfter")
+        if hi is None or hi <= r["entry"] or n_ > tb + wait:
             continue
-        if not once(st, f"day|{r['market']}|{r['signalTime']}"):
+        if not once(st, f"dayGo|{r['market']}|{r['signalTime']}"):
             continue
         trig = r["entry"]
         lim = trig * (1 + buf / 100)
         stop = r["stop"]
         tgt = lim + (lim - stop) * rr
+        now_p = r.get("close")
+        where = (f"· 지금가 {n(now_p)}원 — 지정가보다 위라 내려와야 체결돼요\n" if now_p and now_p > lim
+                 else f"· 지금가 {n(now_p)}원\n" if now_p else "")
         msgs.append(
-            f"⚡ <b>단타 신호 · {coin(r)}</b> ({r['symbol']}) — {r['status']}\n"
-            f"신호봉 {str(r['signalTime'])[5:16].replace('T', ' ')}\n"
-            f"· 조건: {tb}시간 안에 고가 <b>{n(trig)}</b>원 돌파하면\n"
+            f"✅ <b>단타 매수 자리 · {coin(r)}</b> ({r['symbol']}) — {r['status']}\n"
+            f"신호봉 {str(r['signalTime'])[5:16].replace('T', ' ')} · 고가 <b>{n(trig)}</b>원 돌파 확인\n"
             f"· 진입가 <b>{n(lim)}</b>원 이하 (지정가)\n"
+            + where +
             f"· 손절가 {n(stop)}원 ({pct(stop, lim)})\n"
             f"· 익절가 {n(tgt)}원 ({pct(tgt, lim)})\n"
             f"비트 1시간 EMA20 대비 {res.get('btcGap', 0) or 0:+.1f}%")
