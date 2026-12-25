@@ -575,7 +575,7 @@ def bt_params(body=None):
                     p[k] = int(float(v))
             except (TypeError, ValueError):
                 pass
-    p["days"] = max(30, min(int(p["days"]), 400))
+    p["days"] = max(30, min(int(p["days"]), 1500))     # 12/25: 4년 확인용으로 1500일까지
     p["topN"] = max(5, min(int(p["topN"]), 120))
     p["limitWait"] = max(1, int(p["limitWait"]))
     return p
