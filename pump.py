@@ -278,6 +278,8 @@ LIVE_DEFAULTS = dict(topN=60, minValue=1e9, minScore=2, maxShow=5)
 # 지정가 = 신호봉 종가 × (1 + LIVE_BUF%). 업비트 백테(2차)에서 '종가 -2% + 볼린저폭 12 미만'만 엄격 기준 통과
 # 12/21 빗썸도 -2%: 편향 뺀 백테(그때 상위 60위 · 코인 260개)에서 '지정가 -2% + 30억↑'(FG)만 숫자를 흔들어도 튼튼
 LIVE_BUF = -2.0
+# 12/25 빗썸: 지정가 유지 3시간 → 6시간 (1년: 93번 +212만 → 105번 +258만 · 승률 47% 같음 · 4구간 모두 + · 큰5빼도 +146만). 업비트는 시험 안 해서 3시간 그대로
+LIVE_WAIT = 3 if dt.scanner.UPBIT else 6
 LIVE_MINVAL24 = 5e9 if dt.scanner.UPBIT else 3e9   # 신호 때 24h 거래대금: 빗썸 30억↑ · 업비트 50억↑ (12/21)
 # 12/21 업비트 X6: 비트코인 1시간 EMA 위 + 비트코인 20일선 위 + 3시간 6%↑ 이미 오른 건 안 삼 (편향 뺀 백테 118번 · +122만 · 2.23)
 UPBIT_X6 = bool(dt.scanner.UPBIT)
@@ -388,14 +390,14 @@ def live(body=None, progress=lambda d, t, m: None):
         k, (f, hits, core, warn) = i, got
         recent = None
         if not (core and not warn):
-            # 지정가는 3시간 유지 → 1~2시간 전 봉에서 신호가 났으면 그 신호가 아직 살아 있음 (텔레그램 알림과 화면을 맞춤)
-            for back in (1, 2):
+            # 지정가는 LIVE_WAIT시간 유지 → 그 안의 전 봉에서 신호가 났으면 그 신호가 아직 살아 있음 (텔레그램 알림과 화면을 맞춤)
+            for back in range(1, LIVE_WAIT):
                 j = i - back
                 g = sig(j) if j > 200 else None
                 if g and g[2] and not g[3]:
                     lim = cl[j] * (1 + LIVE_BUF / 100)
                     k, (f, hits, core, warn) = j, g
-                    recent = dict(hours=back, now=cl[i], left=3 - back,
+                    recent = dict(hours=back, now=cl[i], left=LIVE_WAIT - back,
                                   filled=min(cs[q]["l"] for q in range(j + 1, i + 1)) <= lim)
                     break
         return dict(market=m, symbol=m[4:], name=names.get(m, m), time=cs[k]["t"], close=cl[k], recent=recent,
@@ -428,7 +430,7 @@ def live(body=None, progress=lambda d, t, m: None):
                  top1=allv[0] if allv else 0)
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool), pool=pinfo,
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
-                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF, lock=LIVE_LOCK,
+                rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, wait=LIVE_WAIT, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF, lock=LIVE_LOCK,
                 btc20=btc20(btc[-1]["ts"] + timedelta(hours=1)) if btc else None)
 
 
@@ -451,7 +453,8 @@ _BF = {"minVal": 1e9, "skipH": (12, 15), "exit": "C", "fmin": {"거래량추세(
 _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나머지 50% (1차 +15/20/25/30은 최종보다 나빴음)
 _BFIN = dict(_BF, lock=(7, 3))
 _F20 = "20봉고점거리%"
-BT_VARIANTS = [("⭐ 빗썸 최종 12/21 FG+낮 (지정가 -2% · 신호 때 24h 30억↑ · 평일 6~23시(12~15시도) · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None)),
+BT_VARIANTS = [("⭐ 빗썸 최종 12/25 (지정가 -2% · 6시간 유지 · 신호 때 24h 30억↑ · 평일 6~23시(12~15시도) · 거래량 0.8배↑ · 지표 C · +7% 넘으면 +3% 지키기 · +15% 익절)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6)),
+               ("12/21 최종 (지정가 3시간 유지)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, skipH=None)),
                ("FG (12~15시 쉼 · 오늘 낮 최종)", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9)),
                ("이전 최종 12/19 (지정가 +0.5% · 10억↑)", "core_btc24", 5, 15, 0, 72, 12, 3, True, _BFIN),
                ("IG FG + 3시간 6%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True, dict(_BFIN, buf=-2, minVal=3e9, fmax={"3시간 등락%": 6})),

@@ -5,7 +5,7 @@
   · API 키 권한은 자산조회 · 주문조회 · 주문하기만. 출금하기는 절대 켜지 않음
 
 규칙 (빗썸 급등주 최종본과 같음)
-- 알림 뜬 후보를 지정가(종가 +0.5%)로 3시간 동안 사기 · 한 번 BITHUMB_AMOUNT원(기본 50만) · 동시에 BITHUMB_MAX개(기본 2)
+- 알림 뜬 후보를 지정가(종가 -2%)로 빗썸 6시간 · 업비트 3시간 동안 사기 · 한 번 BITHUMB_AMOUNT원(기본 50만) · 동시에 BITHUMB_MAX개(기본 2)
 - 사지면 바로 +15% 지정가 매도(익절) 걸어두기
 - 그 밖의 정리(손절 -5% · +7% 넘은 뒤 +3% 지키기 · 12시간 +3% 못 감 · 비트 급락 · 지표 전 · 3일)는
   매시간 모의 계산(paper._pump)이 "정리"라고 하면 익절 주문을 취소하고 시장가로 팖
@@ -54,6 +54,7 @@ def _alt_px():
         out.append({"http": p, "https": p})
     return out
 TAG = f"🤖 {NAME} 자동" + ("" if LIVE else "(연습)")
+WAIT_H = 3 if UP else 6     # 12/25 빗썸: 지정가 6시간 유지 (pump.LIVE_WAIT와 같게) · 업비트 3시간
 # 사지면 거래소에 미리 걸어둘 익절 지정가: (몇 %, 수량 비율) — 업비트 +10% 절반 · +15% 나머지 / 빗썸 +15% 전부
 TPS = [(10, 0.5), (15, 0.5)] if UP else [(15, 1.0)]
 
@@ -227,7 +228,7 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
             st["seenBuy"] = (st.get("seenBuy") or [])[-200:] + [it["buyId"]]
             it["limit"] = p2
         a.append(it)
-        msgs.append(f"{TAG} · {nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · 3시간 안에 안 사지면 취소" + (" · 💪 강해서 크게" if big and BIG != AMT else "")
+        msgs.append(f"{TAG} · {nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · {WAIT_H}시간 안에 안 사지면 취소" + (" · 💪 강해서 크게" if big and BIG != AMT else "")
                     + ("" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
     except Exception as e:
         msgs.append(f"{TAG} · {nm}\n⚠️ 매수 주문 실패: {e}")
@@ -272,15 +273,15 @@ def run(st, now, pres, msgs, quick=False):
                     o = get_order(it["buyId"])
                     filled = float(o.get("executed_volume") or 0)
                     from datetime import datetime as _dt
-                    old = now - _dt.strptime(it["placed"], "%Y-%m-%d %H:%M") >= timedelta(hours=2, minutes=50)
+                    old = now - _dt.strptime(it["placed"], "%Y-%m-%d %H:%M") >= timedelta(hours=WAIT_H - 1, minutes=50)
                     wait = o.get("state") == "wait"
                     if filled <= 0:
-                        if wait and not old and s != "미체결 취소":     # 아직 3시간 안 지남 → 계속 기다림
+                        if wait and not old and s != "미체결 취소":     # 아직 지정가 시간 안 지남 → 계속 기다림
                             keep.append(it)
                             continue
                         if wait:
-                            cancel(it["buyId"])                          # 3시간 지남 → 주문 취소 (거래소에 남겨두지 않음)
-                        msgs.append(f"{TAG} · {it['name']}\n✋ 3시간 안에 안 사져서 매수 주문 취소했어요")
+                            cancel(it["buyId"])                          # 시간 지남 → 주문 취소 (거래소에 남겨두지 않음)
+                        msgs.append(f"{TAG} · {it['name']}\n✋ {WAIT_H}시간 안에 안 사져서 매수 주문 취소했어요")
                         continue
                     if wait and not old and s in ("주문 대기", ""):       # 일부만 사졌고 아직 시간 남음 → 더 기다림
                         keep.append(it)
@@ -303,7 +304,7 @@ def run(st, now, pres, msgs, quick=False):
                         keep.append(it)
                         continue
                     if s == "미체결 취소":
-                        msgs.append(f"{TAG} · {it['name']}\n✋ 3시간 안에 안 사져서 매수 취소 (연습)")
+                        msgs.append(f"{TAG} · {it['name']}\n✋ {WAIT_H}시간 안에 안 사져서 매수 취소 (연습)")
                         continue
                     filled = it["vol"]
                 if LIVE and filled * it["limit"] < 5500:       # 5천 원 밑으로 조금만 사지면 거래소 최소 주문이 안 돼서 팔 수가 없음
