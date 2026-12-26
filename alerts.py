@@ -106,6 +106,19 @@ def restore(st):
                     pass
             auto.append(it)
         st["auto"] = auto
+        if "tlauto" in bk:                   # 12/26 추세선 실전 목록도 같이 (이미 익절·취소된 것은 빼고)
+            tla = []
+            for it in bk.get("tlauto", []):
+                ids = [t["id"] for t in it.get("tps", []) if t.get("id")]
+                if it.get("state") == "hold" and ids:
+                    try:
+                        if all(coin_trade.get_order(i).get("state") != "wait" for i in ids):
+                            gone += 1
+                            continue
+                    except Exception:
+                        pass
+                tla.append(it)
+            st["tlauto"] = tla
         st["seenBuy"] = sorted(set(st.get("seenBuy") or []) | set(bk.get("seenBuy") or []))
         st["keyOk"] = True
         return [f"🛟 빗썸 자동매매 기록을 백업({bk['savedAt']})으로 되돌렸어요 · 지켜보는 코인·주문 {len(auto)}개"
@@ -369,6 +382,11 @@ def swing_alerts(st, now):
 # ───────────── 📐 추세선 돌파 (12/24 · 알림 + 모의만) ─────────────
 def tl_alerts(st, now):
     msgs = []
+    try:
+        import tl_trade
+        tl_trade.run(st, now, msgs)          # 12/26: 추세선 실전 — 산 주문 체결·익절 확인 (매시간)
+    except Exception as e:
+        msgs.append(f"⚠️ 📐 추세선 자동매매 확인 오류: {e}")
     try:
         tl_alert.live(st, msgs, link=lambda m, name: coin({"market": m, "name": name}))
     except Exception:

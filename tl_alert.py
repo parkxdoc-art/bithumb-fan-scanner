@@ -144,6 +144,8 @@ def process(tl, m, name, cs, btcup, msgs, gate=None, link=None, done=None, maxba
             if x["c"] < ln * 0.99:
                 msgs.append(f"📐 추세선 · {nm}\n❌ 가짜 돌파 — 종가 {fmt(x['c'])}원이 선({fmt(ln)}원) -1% 아래로 마감해서 감시 끝 (오류 아님)")
             elif x["l"] <= ln * 1.01 and x["c"] >= ln:
+                tl.setdefault("sig", []).append(dict(m=m, name=name, tj=t, ref=x["c"]))     # 12/26 실전 자동매매용 (모의 칸과 상관없이)
+                tl["sig"] = tl["sig"][-50:]
                 held = len(tl.get("pos", []))
                 full = slots and held >= slots
                 if not full:
@@ -155,7 +157,7 @@ def process(tl, m, name, cs, btcup, msgs, gate=None, link=None, done=None, maxba
                             + (f"· 🔒 <b>+{LOCK[0]:g}% 찍으면</b> 그 뒤엔 <b>+{LOCK[1]:g}% 아래로 오면 정리</b> (알림 보내 드려요)\n" if LOCK else "")
                             + f"· 터치 {w['tch']}번 · 돌파 거래량 {w['vr']:.1f}배" + (f" · 하락 깊이 {w['depth']}%" if w.get("depth") is not None else "") + "\n"
                             + (f"· 모의 보유 {held + (0 if full else 1)}/{slots}칸\n" if slots else "")
-                            + "(시험 중 · 봇은 안 사요 · 직접 사면 빗썸 앱 예약 매도로 손절·익절을 걸어 두세요)")
+                            + "(🤖 빗썸 추세선 자동매매가 칸이 있으면 10만 원어치 바로 사고 손절·익절까지 관리해요 · 결과는 아래 메시지로)")
             elif k >= ki + WAITB:
                 msgs.append(f"📐 추세선 · {nm}\n⌛ 돌파 뒤 2일 동안 선까지 안 눌려서 감시 끝 (오류 아님)")
             else:
@@ -284,11 +286,15 @@ def live(st, msgs, link=lambda m, name: name):
     want = set(pool) | {w["m"] for w in tl.get("watch", [])} | {p["m"] for p in tl.get("pos", [])}
     ok = fail = 0
     mine = []
+    last_bar = {}
+    for s_ in tl.get("sig", []):
+        s_["done"] = True                   # 예전 신호는 실전 주문 안 냄 (이번 검사에서 새로 난 것만)
     for m in sorted(want):
         try:
             cs = dt.fetch(m, 240, BARS)
             if len(cs) < W + 30:
                 continue
+            last_bar[m] = cs[-1]["t"]
             nm = names.get(m, m)
             process(tl, m, nm, cs, btcup, mine, gate=None if m in pool else (lambda t, mm: False),   # 거래대금 빠진 코인은 감시·보유만 이어서
                     link=link(m, nm), maxback=3, slots=LIVE["slots"])
@@ -296,6 +302,16 @@ def live(st, msgs, link=lambda m, name: name):
         except Exception as e:
             fail += 1
             print("추세선", m, type(e).__name__, str(e)[:80])
+    # 12/26: 이번 검사에서 방금 마감한 봉의 🟢 진입 신호 → 실전 자동매매 (tl_trade · 빗썸)
+    try:
+        import tl_trade
+        nowk = datetime.now(dt.scanner.KST).replace(tzinfo=None)
+        for sg in [s_ for s_ in tl.get("sig", []) if not s_.get("done")]:
+            sg["done"] = True
+            if sg["tj"] == last_bar.get(sg["m"]):
+                tl_trade.on_entry(st, sg["m"], sg["name"], sg["ref"], nowk, mine, sg["tj"])
+    except Exception as e:
+        mine.append(f"⚠️ 📐 추세선 자동매매 주문 처리 오류: {e}")
     # 12/25 엉아: 👀 감시 시작 · ❌ 가짜 돌파 · ⌛ 기간 끝은 텔레그램으로 안 보냄 (스캐너 추세선 탭·🌙 요약에서 확인) · 🟢 진입·🔒·결과만 보냄
     QUIET = ("👀 하락 추세선", "❌ 가짜 돌파", "⌛ 돌파 뒤")
     msgs.extend(x for x in mine if not any(q in x for q in QUIET))

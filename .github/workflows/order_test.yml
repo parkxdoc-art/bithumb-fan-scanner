@@ -16,6 +16,11 @@ on:
       amount:
         description: "원화 금액 (최소 5,000원)"
         default: "6000"
+      flow:
+        description: "시험할 흐름 (basic = 급등주 주문들 · trendline = 📐 추세선 자동매매 그대로)"
+        type: choice
+        options: [basic, trendline]
+        default: basic
 
 jobs:
   test:
@@ -39,4 +44,5 @@ jobs:
           EXCHANGE: ${{ inputs.exchange }}
           MARKET: ${{ inputs.market }}
           AMOUNT: ${{ inputs.amount }}
-        run: python tools/order_test.py
+        run: |
+          if [ "${{ inputs.flow }}" = "trendline" ]; then python tools/tl_order_test.py; else python tools/order_test.py; fi
