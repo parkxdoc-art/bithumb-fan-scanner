@@ -494,6 +494,12 @@ _RB = dict(stop=5, at=10, wait=6, stop2=5, btc=True)
 BT_VARIANTS = [("⭐ 빗썸 최종 12/26 (8년 확인 · 과열 10% · 최근 3시간 +1%↑ · 시장 분위기(상위 60 7일 -6%↓ · 과열 장 6개↑ 안 삼) · ♻️ 손절 뒤 -10% 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
                      mkt=dict(alt7=-6, hot7=6))),
+               ("12/26 밤 ⭐ + 🔥 가격차 과열 +3%↑ 안 삼 (빗썸만 해외보다 유난히 비쌀 때)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
+                     mkt=dict(alt7=-6, hot7=6), gapmax=3)),
+               ("12/26 밤 ⭐ + 🔥 가격차 과열 +5%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
+                     mkt=dict(alt7=-6, hot7=6), gapmax=5)),
                ("12/25 밤 (+ 비트 50일선 +8%↑ 안 삼)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10, "비트코인50일선거리%": 8}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
                      mkt=dict(alt7=-6, hot7=6))),
@@ -1008,6 +1014,33 @@ def backtest(body=None, progress=lambda d, t, m: None):
             if a7 >= mk_.get("alt7", -999) and h7 < mk_.get("hot7", 999):
                 keep.append(t)
         per[vi] = (keep, per[vi][1])
+
+    # 12/26 밤: 🔥 가격차 과열 필터 — 신호 시각에 빗썸만 해외보다 유난히 비쌌으면 안 삼 (해외에 없는 코인은 그대로 둠)
+    gap_note = ""
+    if any(isinstance(v[-1], dict) and v[-1].get("gapmax") for v in BT_VARIANTS):
+        try:
+            import gap as _gap
+            progress(len(pool), len(pool), "가격차(해외 시세) 확인 중")
+            dl = _gap.DevLookup(p["days"])
+            cut_n = {}
+            for vi in per:
+                g = BT_VARIANTS[vi][-1].get("gapmax") if isinstance(BT_VARIANTS[vi][-1], dict) else None
+                if not g:
+                    continue
+                keep = []
+                for t in per[vi][0]:
+                    d = dl.at(t["market"], t["signalTime"], 60)
+                    t["gapDev"] = None if d is None else round(d, 2)
+                    if d is not None and d >= g:
+                        cut_n[vi] = cut_n.get(vi, 0) + 1
+                        continue
+                    keep.append(t)
+                per[vi] = (keep, per[vi][1])
+            nf = sum(1 for v in dl.cache.values() if not v)
+            gap_note = f" · 가격차 필터: 해외 시세 {len(dl.cache) - nf}개 코인 확인 (해외에 없거나 못 받은 {nf}개는 필터 없이 그대로)"
+        except Exception as e:
+            gap_note = f" · ⚠️ 가격차 필터 오류(필터 없이 계산됨): {str(e)[:60]}"
+    note += gap_note
 
     k = int(p["capital"] // p["invest"]) if p["capital"] else 0
     rank = {m: val.get(m, 0) for m in pool}

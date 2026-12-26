@@ -993,6 +993,20 @@ def backtest(body=None, progress=lambda d, t, m: None):
                     noTop5=sum(ws[:-5]) if len(ws) > 5 else 0,
                     stressWon=sum(ws) - sum(t.get("amount", p["invest"]) for t in ts) * 0.005)
     exit_cmp = [vrow("지금 설정", trades)] + [vrow(vn, var.get(vn, [])) for vn, _ in EXIT_VARIANTS]
+    # 12/26 밤: 🔥 가격차 과열 필터 — 신호 때 빗썸만 해외보다 유난히 비쌌던 매매를 뺀 경우 (같은 매매 목록에서 빼기만 한 근사값)
+    try:
+        import gap as _gap
+        progress(len(pool), len(pool), "가격차(해외 시세) 확인 중")
+        _dl = _gap.DevLookup(p["days"])
+        for t in trades:
+            d = _dl.at(t["market"], t["signalTime"], tf)
+            t["gapDev"] = None if d is None else round(d, 2)
+        for g in (3, 5):
+            exit_cmp.append(vrow(f"지금 설정 + 🔥 가격차 과열 +{g}%↑ 안 삼 (근사)", [t for t in trades if t["gapDev"] is None or t["gapDev"] < g]))
+        hot_tr = [t for t in trades if t["gapDev"] is not None and t["gapDev"] >= 3]
+        exit_cmp.append(vrow("참고: 🔥 가격차 과열 +3%↑ 때 산 매매만", hot_tr))
+    except Exception as e:
+        exit_cmp.append(dict(vrow("", []), name=f"⚠️ 가격차 필터 오류 (필터 없이 계산됨): {str(e)[:60]}"))
     man = lambda w: f"{w / 10000:,.0f}만"
     if p["capital"]:
         exit_cmp.append(vrow(f"참고: 돈 제한 없을 때 ({man(p['invest'])}씩)", raw))

@@ -223,3 +223,44 @@ def backtest(p, progress=None):
     return dict(params=p, base=base, hot=group("hot"), cold=group("cold"), recent=recent,
                 coins=len(pool) - len(skipped) - len(nolist), pool=len(pool), skipped=skipped, nolist=nolist, src=src,
                 secs=round(time.time() - t0), mid=mid)
+
+
+# ───────── 다른 백테스트에서 쓰는 '그 시각 가격차 튐' 조회 (12/26 밤) ─────────
+class DevLookup:
+    """market → {1시간봉 시작 시각: 튐%}. 필요한 코인만 한 번씩 받아 둠. 해외에 없거나 못 받으면 None(= 필터 안 걸림)"""
+
+    def __init__(self, days, base=72):
+        self.days, self.base, self.cache, self.err = days, base, {}, {}
+        rows = daytrade.fetch("KRW-USDT", 60, days * 24 + base + 60)
+        self.usdt = {r["ts"]: r["c"] for r in rows}
+
+    def series(self, market):
+        if market in self.cache:
+            return self.cache[market]
+        out = None
+        try:
+            _, fx = foreign(market[4:], self.days + 5)
+            rows = daytrade.fetch(market, 60, self.days * 24 + self.base + 60)
+            prem, tss = [], []
+            for r in rows:
+                f, u = fx.get(r["ts"]), self.usdt.get(r["ts"])
+                if f and u:
+                    prem.append(r["c"] / (f * u) - 1)
+                    tss.append(r["ts"])
+            out = {}
+            for k in range(self.base, len(prem)):
+                out[tss[k]] = (prem[k] - stx.median(prem[k - self.base:k])) * 100
+        except Exception as e:
+            self.err[market] = str(e)[:60]
+        self.cache[market] = out
+        return out
+
+    def at(self, market, signal_time, tf=60):
+        """신호봉(tf분) 마감 시점에 이미 마감된 마지막 1시간봉의 튐%"""
+        s = self.series(market)
+        if not s:
+            return None
+        st = datetime.fromisoformat(str(signal_time)[:19])
+        end = st + timedelta(minutes=tf)
+        h = end.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
+        return s.get(h)
