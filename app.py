@@ -16,6 +16,7 @@ import requests
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import box
+import gap
 import daytrade
 import pump
 import superpump
@@ -40,6 +41,7 @@ KINDS = {
     "sizing": (sizing.backtest, sizing.params, sizing.DEFAULTS),
     "swingbt": (swing.backtest, swing.bt_params, swing.BT_DEFAULTS),
     "tlscan": (tl_alert.scan, tl_alert.scan_params, tl_alert.SCAN_DEFAULTS),
+    "gapbt": (gap.backtest, gap.params, gap.DEFAULTS),
 }
 JOBS = {k: {"running": False, "done": 0, "total": 0, "msg": "대기", "error": None, "result": None} for k in KINDS}
 LOCK = threading.Lock()
@@ -66,7 +68,7 @@ def _run(kind, body):
         st.update(done=done, total=total, msg=msg)
     try:
         fn, mk, _ = KINDS[kind]
-        st["result"] = fn(mk(body), progress=prog) if kind in ("swing", "bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt", "tlscan") else fn(mk(body))
+        st["result"] = fn(mk(body), progress=prog) if kind in ("swing", "bt", "pump", "pumpscan", "pumpbt", "compare", "superbt", "sizing", "swingbt", "tlscan", "gapbt") else fn(mk(body))
         st.update(msg="완료", error=None)
     except Exception as e:
         st.update(msg="오류", error=str(e))
