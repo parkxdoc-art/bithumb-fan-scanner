@@ -1,7 +1,7 @@
 """내 코인 지키미 (12/26) — 엉아가 직접 산 코인을 봇이 손절·익절·본전 올리기로 대신 관리 (빗썸만)
 
 텔레그램 봇에게 이렇게 보내면 돼요 (1분~10분 안에 답이 와요):
-  관리 ME 46 60          → ME를 손절 46 · 목표 60으로 관리 (목표가에 지정가 매도를 바로 걸어 둠)
+  관리 ME 46 60          → 내용을 먼저 보여 줌 → "확인"을 보내야 실제로 시작 (목표가에 지정가 매도를 걸어 둠) · "취소"면 안 함
   관리 ME 46 60 본전 55   → 55에 닿으면 손절선을 평단으로 올림 (안 쓰면 평단과 목표의 가운데에서 올림)
   관리 ME 46 60 본전 끔   → 본전 올리기 안 씀
   목록                    → 관리 중인 코인 보기
@@ -87,12 +87,26 @@ def handle(st, txt):
     m = re.fullmatch(r"해제\s+([A-Za-z0-9]+)", t)
     if m:
         return release(st, m.group(1).upper())
+    if t in ("확인", "확인함"):
+        pd = st.pop("minePending", None)
+        if not pd:
+            return "🛡️ 확인할 등록이 없어요. 먼저 <code>관리 ME 46 60</code>처럼 보내 주세요"
+        if time.time() - pd["at"] > 1200:
+            return f"🛡️ {pd['sym']} 등록 확인 시간(20분)이 지났어요. 다시 <code>관리 …</code>부터 보내 주세요"
+        return register(st, pd["sym"], pd["stop"], pd["target"], pd["be"], pd["beOff"])
+    if t in ("취소", "등록취소"):
+        pd = st.pop("minePending", None)
+        return f"🛡️ {pd['sym']} 등록을 취소했어요 (주문 안 걸었어요)" if pd else "🛡️ 취소할 등록이 없어요"
     m = re.fullmatch(r"관리\s+([A-Za-z0-9]+)\s+([\d.,]+)\s+([\d.,]+)(?:\s+본전\s*(끔|[\d.,]+))?", t)
     if m:
         f = lambda s: float(s.replace(",", ""))
         be = m.group(4)
-        return register(st, m.group(1).upper(), f(m.group(2)), f(m.group(3)),
-                        None if be in (None, "끔") else f(be), be == "끔")
+        sym, stop, target = m.group(1).upper(), f(m.group(2)), f(m.group(3))
+        bep, off = (None if be in (None, "끔") else f(be)), be == "끔"
+        out = register(st, sym, stop, target, bep, off, dry=True)
+        if out.startswith("🛡️ <b>등록 확인"):
+            st["minePending"] = dict(sym=sym, stop=stop, target=target, be=bep, beOff=off, at=time.time())
+        return out
     if t.startswith(("관리", "해제")):
         return ("🛡️ 명령 모양이 달라요. 이렇게 보내 주세요\n"
                 "<code>관리 ME 46 60</code> → 손절 46 · 목표 60\n<code>관리 ME 46 60 본전 55</code>\n"
@@ -101,7 +115,7 @@ def handle(st, txt):
 
 
 # ───────────── 등록 · 해제 ─────────────
-def register(st, sym, stop, target, be=None, be_off=False):
+def register(st, sym, stop, target, be=None, be_off=False, dry=False):
     market = "KRW-" + sym
     mine = st.setdefault("mine", [])
     if any(x["market"] == market for x in mine):
@@ -125,8 +139,13 @@ def register(st, sym, stop, target, be=None, be_off=False):
         return (f"🛡️ {sym} 팔 수 있는 수량이 없어요 (보유 {ct._num(qty)}개"
                 + (f", 주문에 묶인 {ct._num(locked)}개 — 앱에서 기존 매도 주문을 취소하고 다시 등록해 주세요" if locked else "") + ")")
     qty = int(qty * 1e8) / 1e8
-    o, tp = ct.limit_order(market, "ask", target, qty, f"mine-{sym}")
     be_px = None if be_off else (be or (avg + (target - avg) / 2 if target > avg else None))
+    if dry:
+        prev = dict(market=market, name=name, qty=qty, avg=avg, stop=stop, target=target, be=be_px, beOff=be_off or be_px is None)
+        return ("🛡️ <b>등록 확인</b> — 아직 주문 안 걸었어요\n" + _line(prev) + f"\n지금가 {_n(price)} · 금액 약 {qty * price:,.0f}원\n"
+                f"이대로면 목표가 {_n(target)}에 <b>{ct._num(qty)}개 전부</b> 지정가 매도를 걸고, 손절선 아래로 가면 시장가로 팔아요\n"
+                "👉 맞으면 <code>확인</code>, 아니면 <code>취소</code> (20분 안에)")
+    o, tp = ct.limit_order(market, "ask", target, qty, f"mine-{sym}")
     item = dict(market=market, name=name, qty=qty, avg=avg, stop=stop, stop0=stop, target=tp, be=be_px, beOff=be_off or be_px is None,
                 tps=[dict(id=ct._oid(o))], entry=avg, added=f"{_now():%Y-%m-%d %H:%M}")
     mine.append(item)

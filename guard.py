@@ -24,12 +24,12 @@ def main():
     except Exception as e:
         print("지키미 확인 실패", type(e).__name__, str(e)[:100])
     if not any(it.get("state") in ("hold", "buy") for it in st.get("auto", [])) and not tl_trade.active(st):
-        if msgs or st.get("mine"):
+        if msgs or st.get("mine") or st.get("minePending"):
             alerts.save(st)
         for m in msgs:
             alerts.send(m)
         _backup(msgs)
-        return 0 if st.get("mine") else 3   # 봇 코인도 지키미 코인도 없음 → 워크플로가 10분 쉬었다 다시 봄
+        return 0 if (st.get("mine") or st.get("minePending")) else 3   # 봇 코인도 지키미 코인도 없음 → 워크플로가 10분 쉬었다 다시 봄
     try:
         coin_trade.guard(st, msgs)
         tl_trade.guard(st, msgs)            # 12/26: 📐 추세선 실전 (손절 -3% · +5%→+2% · 10일)
