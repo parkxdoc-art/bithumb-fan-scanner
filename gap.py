@@ -230,7 +230,7 @@ class DevLookup:
     """market → {1시간봉 시작 시각: 튐%}. 필요한 코인만 한 번씩 받아 둠. 해외에 없거나 못 받으면 None(= 필터 안 걸림)"""
 
     def __init__(self, days, base=72):
-        self.days, self.base, self.cache, self.err = days, base, {}, {}
+        self.days, self.base, self.cache, self.err, self.close = days, base, {}, {}, {}
         rows = daytrade.fetch("KRW-USDT", 60, days * 24 + base + 60)
         self.usdt = {r["ts"]: r["c"] for r in rows}
 
@@ -241,6 +241,7 @@ class DevLookup:
         try:
             _, fx = foreign(market[4:], self.days + 5)
             rows = daytrade.fetch(market, 60, self.days * 24 + self.base + 60)
+            self.close[market] = {r["ts"]: r["c"] for r in rows}
             prem, tss = [], []
             for r in rows:
                 f, u = fx.get(r["ts"]), self.usdt.get(r["ts"])
@@ -264,3 +265,28 @@ class DevLookup:
         end = st + timedelta(minutes=tf)
         h = end.replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
         return s.get(h)
+
+
+def overheat_exit(trades, dl, th, fee_pct, slip_pct):
+    """들고 있는 동안 1시간봉 마감 때 가격차 튐이 th% 이상이면 그 봉 종가에 바로 판 것으로 바꿔 계산 (원래 팔기 전에만)"""
+    fee, slip = fee_pct / 100, slip_pct / 100
+    out, changed = [], 0
+    for t in trades:
+        s, cl = dl.series(t["market"]), dl.close.get(t["market"])
+        nt = t
+        if s and cl:
+            h = datetime.fromisoformat(t["entryTime"][:19])
+            end = datetime.fromisoformat(t["exitTime"][:19])
+            while h < end:
+                d = s.get(h)
+                if d is not None and d >= th and h in cl:
+                    c = cl[h] * (1 - slip)
+                    pct = (c * (1 - fee) / (t["entry"] * (1 + fee)) - 1) * 100
+                    nt = dict(t, exit=c, exitTime=(h + timedelta(hours=1)).isoformat(), pct=pct,
+                              won=t.get("amount", 0) * pct / 100, why="🔥과열팔기",
+                              bars=int((h - datetime.fromisoformat(t["entryTime"][:19])).total_seconds() // 3600) + 1)
+                    changed += 1
+                    break
+                h += timedelta(hours=1)
+        out.append(nt)
+    return out, changed

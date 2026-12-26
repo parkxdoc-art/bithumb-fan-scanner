@@ -494,12 +494,6 @@ _RB = dict(stop=5, at=10, wait=6, stop2=5, btc=True)
 BT_VARIANTS = [("⭐ 빗썸 최종 12/26 (8년 확인 · 과열 10% · 최근 3시간 +1%↑ · 시장 분위기(상위 60 7일 -6%↓ · 과열 장 6개↑ 안 삼) · ♻️ 손절 뒤 -10% 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
                      mkt=dict(alt7=-6, hot7=6))),
-               ("12/26 밤 ⭐ + 🔥 가격차 과열 +3%↑ 안 삼 (빗썸만 해외보다 유난히 비쌀 때)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
-                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
-                     mkt=dict(alt7=-6, hot7=6), gapmax=3)),
-               ("12/26 밤 ⭐ + 🔥 가격차 과열 +5%↑ 안 삼", "core_btc24", 5, 15, 0, 72, 12, 3, True,
-                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
-                     mkt=dict(alt7=-6, hot7=6), gapmax=5)),
                ("12/25 밤 (+ 비트 50일선 +8%↑ 안 삼)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10, "비트코인50일선거리%": 8}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
                      mkt=dict(alt7=-6, hot7=6))),
@@ -1049,11 +1043,10 @@ def backtest(body=None, progress=lambda d, t, m: None):
     qs[-1] = "9999"
     quarter_edges = list(zip(qs, qs[1:]))
     variants, all_trades = [], {}
-    for vi, (vname, *_r) in enumerate(BT_VARIANTS):
-        ts = dt.cap_open(per[vi][0], k, rank)
-        ts.sort(key=lambda t: t["entryTime"])
+
+    def vrow(vname, ts, misses):
         sm = dt.summarize(ts) if ts else {}
-        variants.append(dict(name=vname, trades=len(ts), misses=per[vi][1],
+        return dict(name=vname, trades=len(ts), misses=misses,
                              winRate=sm.get("winRate", 0), totalWon=sm.get("totalWon", 0),
                              maxDDWon=sm.get("maxDDWon", 0), pfWon=sm.get("pfWon"),
                              avgWon=sm.get("avgWon", 0),
@@ -1067,7 +1060,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
                              # 가장 크게 번 5번을 빼도 남는 손익 (큰 급등 몇 번 덕분인지 확인)
                              noTop5=sum(sorted(t["won"] for t in ts)[:-5]) if len(ts) > 5 else 0,
                              # 실제 체결이 0.25%씩 더 나쁘게 됐다면 (사고팔 때 각각)
-                             stressWon=sum(t["won"] for t in ts) - sum(t.get("amount", p["invest"]) for t in ts) * 0.005))
+                             stressWon=sum(t["won"] for t in ts) - sum(t.get("amount", p["invest"]) for t in ts) * 0.005)
+    for vi, (vname, *_r) in enumerate(BT_VARIANTS):
+        ts = dt.cap_open(per[vi][0], k, rank)
+        ts.sort(key=lambda t: t["entryTime"])
+        variants.append(vrow(vname, ts, per[vi][1]))
         all_trades[vi] = ts
     # 앞·뒤 절반 모두 플러스인 것 중 '약한 쪽 절반'이 가장 큰 변형 (한쪽만 좋은 건 우연일 수 있어서)
     main = [i for i, v in enumerate(BT_VARIANTS) if not v[0].startswith("참고")]
@@ -1077,6 +1074,16 @@ def backtest(body=None, progress=lambda d, t, m: None):
     real = next((i for i, v in enumerate(BT_VARIANTS) if isinstance(v[-1], dict) and v[-1].get("minVal")), best)
     if (body or {}).get("only"):
         real = next((i for i, v in enumerate(BT_VARIANTS) if v[0].startswith(body["only"])), real)
+    # 12/26 밤: 🔥 산 뒤 가격차 과열이 오면 바로 팔기 — 지금 최종(⭐) 매매에서 파는 때만 바꿔 계산
+    if not dt.scanner.UPBIT:
+        try:
+            import gap as _gap
+            dl2 = _gap.DevLookup(p["days"])
+            for th in (3, 5):
+                ts2, n2 = _gap.overheat_exit(all_trades[0], dl2, th, p["feePct"], p["slipPct"])
+                variants.append(vrow(f"참고: ⭐ + 🔥 산 뒤 가격차 +{th}%↑ 튀면 바로 팔기 ({n2}번 바뀜)", ts2, 0))
+        except Exception as e:
+            variants.append(dict(vrow("", [], 0), name=f"참고: ⚠️ 과열 팔기 계산 오류 (계산 못 함): {str(e)[:60]}"))
     return dict(params=p, coins=len(pool), poolNote=note, mid=mid.strftime("%Y-%m-%d") if mid else None,
                 lossStudy=dict(loss_study(all_trades[real]), name=variants[real]["name"]),
                 tradesName=variants[real]["name"],
