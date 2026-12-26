@@ -21,11 +21,11 @@ def prog(d, t, m):
         print(f"{d}/{t} {m} {int(time.time() - t0)}초", flush=True)
 
 
-res = fn(mk({"days": 2920, "allTrades": True}), progress=prog)
+res = pump.backtest({"days": 2920, "allTrades": True}, progress=prog)
 k = int(res["params"]["capital"] // res["params"]["invest"])
 out = [f"[빗썸] 🚀 급등주 8년 (코인 {res['coins']}개 · 150만×2칸) · {res.get('poolNote', '')[:80]}"]
 for vi, v in enumerate(res["variants"]):
-    ts = pump.dt.cap_open(res["allTrades"][vi], k)
+    ts = res["allTrades"][vi]
     yrs = {}
     for t in ts:
         y = t["entryTime"][:4]
