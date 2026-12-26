@@ -1,14 +1,35 @@
 """정각 사이 (들고 있으면 1분마다, 없으면 10분마다): 자동매매로 들고 있는 코인의 손절·지키는 선만 확인 (매수·나머지 판단은 매시간 alerts.py)"""
 import alerts
 import coin_trade
+import mine
 import tl_trade
+
+
+def _backup(msgs):
+    """지키미 등록·해제·매도가 있었으면 잠금 백업도 바로 새로 (기록이 날아가도 지키미 목록을 되살리게)"""
+    if coin_trade.LIVE and not coin_trade.UP and any(k in m for m in msgs for k in ("관리 시작", "관리 해제", "관리 끝", "관리를 끝냈", "손절선을 평단")):
+        try:
+            import live_record
+            live_record.main()
+        except Exception as e:
+            print("백업 건너뜀", type(e).__name__)
 
 
 def main():
     st = alerts.load()
-    if not any(it.get("state") in ("hold", "buy") for it in st.get("auto", [])) and not tl_trade.active(st):
-        return 3          # 들고 있는 코인 없음 → 워크플로가 10분 쉬었다 다시 봄
     msgs = []
+    try:                  # 12/26: 내 코인 지키미 — 텔레그램 명령(관리·목록·해제) 읽기 + 등록한 코인 손절·본전·목표 확인
+        mine.commands(st, msgs)
+        mine.guard(st, msgs)
+    except Exception as e:
+        print("지키미 확인 실패", type(e).__name__, str(e)[:100])
+    if not any(it.get("state") in ("hold", "buy") for it in st.get("auto", [])) and not tl_trade.active(st):
+        if msgs or st.get("mine"):
+            alerts.save(st)
+        for m in msgs:
+            alerts.send(m)
+        _backup(msgs)
+        return 0 if st.get("mine") else 3   # 봇 코인도 지키미 코인도 없음 → 워크플로가 10분 쉬었다 다시 봄
     try:
         coin_trade.guard(st, msgs)
         tl_trade.guard(st, msgs)            # 12/26: 📐 추세선 실전 (손절 -3% · +5%→+2% · 10일)
@@ -22,7 +43,7 @@ def main():
     alerts.save(st)
     for m in msgs:
         alerts.send(m + f"\n\n<a href=\"{alerts.APP}\">스캐너 열기</a>")
-    if coin_trade.LIVE and not coin_trade.UP and any(k in m for m in msgs for k in ("💸", "✅ 매수 체결", "🎉")):
+    if coin_trade.LIVE and not coin_trade.UP and any(k in m for m in msgs for k in ("💸", "✅ 매수 체결", "🎉", "관리 시작", "관리 해제", "관리 끝", "관리를 끝냈")):
         try:                      # 12/22: 사고팔았으면 바로 잠금 백업도 새로 (다음 실행이 예전 기록을 불러와도 정확히 되살리게)
             import live_record
             live_record.main()

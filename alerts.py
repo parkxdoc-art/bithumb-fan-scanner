@@ -119,6 +119,17 @@ def restore(st):
                         pass
                 tla.append(it)
             st["tlauto"] = tla
+        if "mine" in bk:                     # 12/26 내 코인 지키미 목록도 (목표가 주문이 이미 끝났거나 취소됐으면 뺌)
+            mn = []
+            for it in bk.get("mine", []):
+                try:
+                    if coin_trade.get_order(it["tps"][0]["id"]).get("state") != "wait":
+                        gone += 1
+                        continue
+                except Exception:
+                    pass
+                mn.append(it)
+            st["mine"] = mn
         st["seenBuy"] = sorted(set(st.get("seenBuy") or []) | set(bk.get("seenBuy") or []))
         st["keyOk"] = True
         return [f"🛟 빗썸 자동매매 기록을 백업({bk['savedAt']})으로 되돌렸어요 · 지켜보는 코인·주문 {len(auto)}개"
@@ -431,6 +442,13 @@ def main():
             st["recRun"] = os.environ.get("GITHUB_RUN_ID", "")
         except Exception as e:
             print("주문 맞추기 실패", type(e).__name__)
+    try:                  # 12/26: 내 코인 지키미 (정각에도 한 번)
+        import mine
+        mine.commands(st, msgs)
+        mine.guard(st, msgs)
+    except Exception as e:
+        traceback.print_exc()
+        errs.append(f"지키미: {str(e)[:80]}")
     for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts), ("추세선", tl_alerts)):
         try:
             msgs += fn(st, now)
