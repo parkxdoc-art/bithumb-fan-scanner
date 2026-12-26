@@ -15,6 +15,7 @@
   · 봇 자동매매가 들고 있는 코인과 같은 코인은 등록 안 함 (수량이 섞이지 않게)
   · 거래소 요청(Fixie)은 등록·해제·팔 때·목표가 근처 체결 확인 때만 씀 (평소 시세 확인은 공개 시세)
 """
+import os
 import re
 import time
 from datetime import datetime, timedelta
@@ -23,6 +24,8 @@ import alerts
 import coin_trade as ct
 
 FEE_PAD = 0.003
+# 스위치: GitHub Secrets에 MINE_ON = 1 이 있을 때만 켜짐. 없거나 다른 값이면 명령도 안 읽고 아무것도 안 함
+ON = os.environ.get("MINE_ON", "").strip() == "1"
 
 
 def _now():
@@ -54,7 +57,7 @@ def _names():
 # ───────────── 텔레그램 명령 읽기 ─────────────
 def commands(st, msgs):
     """getUpdates를 '확인'(offset) 없이 읽고, 처리한 메시지 번호는 기록에 남겨 같은 명령을 두 번 하지 않게"""
-    if ct.UP or not alerts.TOKEN or not alerts.CHAT:
+    if not ON or ct.UP or not alerts.TOKEN or not alerts.CHAT:
         return
     got = alerts.tg("getUpdates", timeout=0, allowed_updates='["message"]')
     if not got.get("ok"):
@@ -177,7 +180,7 @@ def release(st, sym):
 # ───────────── 1분마다 지키기 ─────────────
 def guard(st, msgs, price_fn=None):
     mine = st.get("mine", [])
-    if not mine:
+    if not ON or not mine:
         return
     now = _now()
     px = (price_fn or ct._prices)(sorted({m["market"] for m in mine}))

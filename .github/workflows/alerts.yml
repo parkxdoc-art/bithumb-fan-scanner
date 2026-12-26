@@ -63,6 +63,7 @@ jobs:
           BITHUMB_ACCESS_KEY: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_ACCESS_KEY || '' }}
           BITHUMB_SECRET_KEY: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_SECRET_KEY || '' }}
           BITHUMB_LIVE: ${{ matrix.exchange == 'bithumb' && secrets.BITHUMB_LIVE || '' }}
+          MINE_ON: ${{ matrix.exchange == 'bithumb' && secrets.MINE_ON || '' }}   # 12/26 내 코인 지키미 스위치 (GitHub Secrets에 MINE_ON = 1 이어야 켜짐, 없으면 꺼짐)
           BITHUMB_PROXY: ${{ matrix.exchange != 'krx' && secrets.BITHUMB_PROXY || '' }}
           UPBIT_ACCESS_KEY: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_ACCESS_KEY || '' }}
           UPBIT_SECRET_KEY: ${{ matrix.exchange == 'upbit' && secrets.UPBIT_SECRET_KEY || '' }}
