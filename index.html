@@ -832,10 +832,12 @@ function gapHtml(res){
   const P = res.params || {}, f1 = v => v == null ? "-" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
   const col = v => v == null ? "" : (v > 0 ? "up" : v < 0 ? "dn" : "");
   const cell = s => s && s.n ? `<b class="${col(s.avg)}">${f1(s.avg)}</b><br><small>가운데 ${f1(s.med)} · 오름 ${s.win.toFixed(0)}% · ${s.n}번</small>` : "-";
-  const row = (lab, g, b) => `<tr><td><b>${lab}</b></td>${[4, 12, 24].map(h => `<td>${cell(g["r" + h])}</td>`).join("")}</tr>`;
-  const tbl = `<div style="overflow-x:auto"><table class="tbl" style="width:100%;font-size:13px;border-collapse:collapse">
-    <tr><th style="text-align:left">신호 뒤 빗썸 가격</th><th>4시간</th><th>12시간</th><th>24시간</th></tr>
-    ${row("아무 때나 (비교 기준)", res.base)}${row("🔥 과열 (빗썸만 비쌈)", res.hot)}${row("🧊 할인 (빗썸만 쌈)", res.cold)}</table></div>`;
+  const blk = h => `<div style="margin:10px 0 4px"><b>신호 뒤 ${h}시간</b></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:13px">
+      <div class="stat"><span>아무 때나</span>${cell(res.base["r" + h])}</div>
+      <div class="stat"><span>🔥 과열</span>${cell(res.hot["r" + h])}</div>
+      <div class="stat"><span>🧊 할인</span>${cell(res.cold["r" + h])}</div></div>`;
+  const tbl = [4, 12, 24].map(blk).join("");
   const half = (lab, g) => g.n ? `<p class="note">${lab} 24시간 — 앞 반: <b class="${col(g["앞"].avg)}">${g["앞"].n ? f1(g["앞"].avg) : "-"}</b> (${g["앞"].n || 0}번) · 뒤 반: <b class="${col(g["뒤"].avg)}">${g["뒤"].n ? f1(g["뒤"].avg) : "-"}</b> (${g["뒤"].n || 0}번) ${g["앞"].n && g["뒤"].n && Math.sign(g["앞"].avg) === Math.sign(g["뒤"].avg) ? "✅ 두 반 같은 방향" : "⚠️ 두 반 방향이 달라요(우연일 수 있음)"}</p>` : `<p class="note">${lab}: 신호 없음 (기준 ${P.th}%에 닿은 적이 없어요 · 오류 아님)</p>`;
   const tr = g => g.n ? `<p class="note">🧊 할인 신호에 샀다면 (다음 봉 시가 · 익절 +${P.tp}% · 손절 -${P.sl}% · 최대 ${P.hold}시간 · 왕복 비용 ${P.cost}%): ${g.n}번 · 평균 <b class="${col(g.trade.avg)}">${f1(g.trade.avg)}</b> · 이긴 비율 ${g.trade.win.toFixed(0)}% · 한 번 ${num(P.amount)}원이면 합계 <b class="${col(g.tradeWon)}">${g.tradeWon >= 0 ? "+" : ""}${num(Math.round(g.tradeWon))}원</b> (익절 ${g.why["익절"]} · 손절 ${g.why["손절"]} · 시간 ${g.why["시간"]})</p>` : "";
   const hot = res.hot.n ? `<p class="note">🔥 과열 뒤 24시간 안에 -3% 이상 빠진 비율: <b>${res.hot.drop24.toFixed(0)}%</b></p>` : "";
@@ -844,6 +846,7 @@ function gapHtml(res){
   return `<div class="card"><b>결과</b> <small class="note">${res.days || P.days}일 · 코인 ${res.coins}/${res.pool}개 (${esc(src)}) · ${res.secs}초</small>
     ${tbl}${half("🔥 과열", res.hot)}${half("🧊 할인", res.cold)}${hot}${tr(res.cold)}
     <p class="note">읽는 법: 과열 줄이 비교 기준보다 <b class="dn">확실히 낮으면</b> → 과열은 고점 경고로 쓸 수 있어요. 할인 줄이 <b class="up">확실히 높으면</b> → 할인은 매수 후보가 돼요. 차이가 0.3%p도 안 되면 의미 없다고 봐요.</p>
+    ${res.nolist && res.nolist.length ? `<p class="note">ℹ️ 해외(게이트·OKX)에 없는 코인 ${res.nolist.length}개는 뺐어요 (오류 아님): ${esc(res.nolist.join(", "))}</p>` : ""}
     ${res.skipped && res.skipped.length ? `<p class="note dn">⚠️ 해외 시세를 못 받아서 뺀 코인 ${res.skipped.length}개 (오류): ${esc(res.skipped.slice(0, 8).join(", "))}${res.skipped.length > 8 ? " …" : ""}</p>` : ""}
   </div>
   ${rec ? `<div class="card"><b>최근 신호</b><div style="overflow-x:auto"><table style="width:100%;font-size:13px"><tr><th style="text-align:left">코인</th><th>시각</th><th>튐</th><th>24시간 뒤</th></tr>${rec}</table></div></div>` : ""}`;

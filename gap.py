@@ -165,7 +165,7 @@ def backtest(p, progress=None):
     usdt = {r["ts"]: r["c"] for r in daytrade.fetch("KRW-USDT", 60, bars)}
     if len(usdt) < 100:
         raise RuntimeError("빗썸 USDT 원화 시세를 못 받았어요")
-    events, base_all, skipped, src = [], {h: [] for h in HS}, [], {}
+    events, base_all, skipped, src, nolist = [], {h: [] for h in HS}, [], {}, []
 
     def one(m):
         sym = m[4:]
@@ -189,10 +189,14 @@ def backtest(p, progress=None):
                 for h in HS:
                     base_all[h] += allr[h]
             except Exception as e:
-                skipped.append(f"{names.get(m, m)}({str(e)[:50]})")
+                msg = str(e)
+                if "gate 400" in msg and "51001" in msg:      # 두 곳 다 '그런 코인 없음' → 해외 미상장 (오류 아님)
+                    nolist.append(names.get(m, m))
+                else:
+                    skipped.append(f"{names.get(m, m)}({msg[:50]})")
             if progress:
                 progress(done, len(pool), f"{done}/{len(pool)} · 신호 {len(events)}개")
-    if not events and len(skipped) == len(pool):
+    if not events and len(skipped) + len(nolist) == len(pool):
         raise RuntimeError("해외 거래소 시세를 하나도 못 받았어요 (오류) — " + "; ".join(skipped[:3]))
     # 앞·뒤 반 나누기 (시간 기준)
     ts = sorted(e["t"] for e in events)
@@ -217,5 +221,5 @@ def backtest(p, progress=None):
     base = {f"r{h}": _stats(base_all[h]) for h in HS}
     recent = sorted(events, key=lambda e: e["t"], reverse=True)[:30]
     return dict(params=p, base=base, hot=group("hot"), cold=group("cold"), recent=recent,
-                coins=len(pool) - len(skipped), pool=len(pool), skipped=skipped, src=src,
+                coins=len(pool) - len(skipped) - len(nolist), pool=len(pool), skipped=skipped, nolist=nolist, src=src,
                 secs=round(time.time() - t0), mid=mid)
