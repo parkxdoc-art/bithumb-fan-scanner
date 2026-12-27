@@ -29,7 +29,7 @@ def main():
         for m in msgs:
             alerts.send(m)
         _backup(msgs)
-        return 0 if mine.ON and (st.get("mine") or st.get("minePending")) else 3   # 봇 코인도 지키미 코인도 없음 → 워크플로가 10분 쉬었다 다시 봄
+        return 0 if mine.ON else 3   # 지키미가 켜져 있으면 1분마다 (명령에 빨리 답하게) · 꺼져 있고 봇 코인도 없으면 10분 쉼
     try:
         coin_trade.guard(st, msgs)
         tl_trade.guard(st, msgs)            # 12/26: 📐 추세선 실전 (손절 -3% · +5%→+2% · 10일)
