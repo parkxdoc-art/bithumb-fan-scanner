@@ -119,6 +119,19 @@ def restore(st):
                         pass
                 tla.append(it)
             st["tlauto"] = tla
+        if "dayauto" in bk:                  # 12/27 단타 실전 목록도 (이미 익절·취소된 것은 빼고)
+            dla = []
+            for it in bk.get("dayauto", []):
+                ids = [t["id"] for t in it.get("tps", []) if t.get("id")]
+                if it.get("state") == "hold" and ids:
+                    try:
+                        if all(coin_trade.get_order(i).get("state") != "wait" for i in ids):
+                            gone += 1
+                            continue
+                    except Exception:
+                        pass
+                dla.append(it)
+            st["dayauto"] = dla
         if "mine" in bk:                     # 12/26 내 코인 지키미 목록도 (목표가 주문이 이미 끝났거나 취소됐으면 뺌)
             mn = []
             for it in bk.get("mine", []):
@@ -176,8 +189,14 @@ def find_chat():
 
 # ───────────── 단타 ─────────────
 def day_alerts(st, now):
+    pre = []
+    try:                                       # 12/27: ⚡ 단타 실전 — 산 주문 체결·익절 확인 (매시간, 주말·밤에도)
+        import day_trade
+        day_trade.run(st, now, pre)
+    except Exception as e:
+        pre.append(f"⚠️ ⚡ 단타 자동매매 확인 오류: {e}")
     if now.isoweekday() >= 6 or not (6 <= now.hour < 20):
-        return []
+        return pre
     res = dt.scan({})
     p = res.get("params") or {}
     rr, buf, tb = p.get("rr", 1.5), p.get("limitBuffer", 0.5), p.get("triggerBars", 2)
@@ -211,7 +230,12 @@ def day_alerts(st, now):
             f"· 손절가 {n(stop)}원 ({pct(stop, lim)})\n"
             f"· 익절가 {n(tgt)}원 ({pct(tgt, lim)})\n"
             f"비트 1시간 EMA20 대비 {res.get('btcGap', 0) or 0:+.1f}%")
-    return msgs
+        try:                                   # 12/27: ⚡ 단타 실전 매수 (같은 신호 · 한 번 10만 · 원화 있는 만큼)
+            import day_trade
+            day_trade.on_entry(st, r, lim, stop, tgt, now, msgs)
+        except Exception as e:
+            msgs.append(f"⚠️ ⚡ 단타 자동매수 오류: {e}")
+    return pre + msgs
 
 
 # ───────────── 급등주 ─────────────

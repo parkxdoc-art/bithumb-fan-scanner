@@ -3,6 +3,7 @@ import alerts
 import coin_trade
 import mine
 import tl_trade
+import day_trade
 
 
 def _backup(msgs):
@@ -23,7 +24,7 @@ def main():
         mine.guard(st, msgs)
     except Exception as e:
         print("지키미 확인 실패", type(e).__name__, str(e)[:100])
-    if not any(it.get("state") in ("hold", "buy") for it in st.get("auto", [])) and not tl_trade.active(st):
+    if not any(it.get("state") in ("hold", "buy") for it in st.get("auto", [])) and not tl_trade.active(st) and not day_trade.active(st):
         if msgs or st.get("mine") or st.get("minePending"):
             alerts.save(st)
         for m in msgs:
@@ -33,6 +34,7 @@ def main():
     try:
         coin_trade.guard(st, msgs)
         tl_trade.guard(st, msgs)            # 12/26: 📐 추세선 실전 (손절 -3% · +5%→+2% · 10일)
+        day_trade.guard(st, msgs)           # 12/27: ⚡ 단타 실전 (손절가 · 16시간)
         st["guardErr"] = 0
     except Exception as e:
         print("1분 확인 실패", type(e).__name__)

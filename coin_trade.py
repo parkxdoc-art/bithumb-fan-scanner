@@ -608,13 +608,13 @@ def reconcile(st, msgs):
         return
     import real
     from datetime import datetime as _dt
-    known = set(st.get("seenBuy") or []) | {it.get("buyId") for it in st.get("auto", []) + st.get("tlauto", [])}
+    known = set(st.get("seenBuy") or []) | {it.get("buyId") for it in st.get("auto", []) + st.get("tlauto", []) + st.get("dayauto", [])}
     lst = real._get("/v1/orders", "states[]=wait&states[]=done&states[]=cancel&limit=100&order_by=desc")
     now = _dt.now(KST).replace(tzinfo=None)
     for o in lst:
         oid = _oid(o)
         cid = str(o.get("client_order_id") or "")
-        if o.get("side") != "bid" or not (cid.startswith("pump-") or cid.startswith("tl-")) or oid in known:
+        if o.get("side") != "bid" or not (cid.startswith("pump-") or cid.startswith("tl-") or cid.startswith("day-")) or oid in known:
             continue
         try:
             made = _dt.fromisoformat(str(o.get("created_at"))[:19])
@@ -637,6 +637,8 @@ def reconcile(st, msgs):
         if bal < q * 0.99:            # 이미 판 것 (기록만 없어진 경우) → 건드리지 않음
             continue
         px = float(o.get("price") or 0)
-        st.setdefault("tlauto" if cid.startswith("tl-") else "auto", []).append(dict(id=f"{nm}|rec-{oid[:8]}", market=nm, name=nm, limit=px, vol=q, amt=round(px * q),
-                                                                                    placed=f"{made:%Y-%m-%d %H:%M}", state="buy", buyId=oid))
+        rec = dict(id=f"{nm}|rec-{oid[:8]}", market=nm, name=nm, limit=px, vol=q, amt=round(px * q), placed=f"{made:%Y-%m-%d %H:%M}", state="buy", buyId=oid)
+        if cid.startswith("day-"):           # 단타: 손절·익절가 기록이 없으니 산 값 -3% / +4.5%로
+            rec.update(stopPx=px * 0.97, tgtPx=px * 1.045)
+        st.setdefault("tlauto" if cid.startswith("tl-") else "dayauto" if cid.startswith("day-") else "auto", []).append(rec)
         msgs.append(f"🛟 {TAG} · {nm}\n기록에 없던 매수 체결({_num(q)}개)을 찾아서 봇 목록에 다시 넣었어요 → 익절 주문 걸고 손절 지켜봐요")

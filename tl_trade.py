@@ -47,8 +47,8 @@ def on_entry(st, m, name, ref, now, msgs, tj):
     if len(active(st)) >= MAXN:
         msgs.append(f"{TAG} · {name}\n⏸️ 이미 {MAXN}개 들고 있어서 이번 신호는 안 사요 (모의 기록은 계속)")
         return
-    if any(x["market"] == m and x.get("state") in ("buy", "hold") for x in st.get("auto", [])):
-        msgs.append(f"{TAG} · {name}\n⏭️ 급등주 자동매매가 같은 코인을 들고 있어서 안 사요")
+    if any(x["market"] == m and x.get("state") in ("buy", "hold") for x in st.get("auto", []) + st.get("dayauto", [])):
+        msgs.append(f"{TAG} · {name}\n⏭️ 급등주·단타 자동매매가 같은 코인을 들고 있어서 안 사요")
         return
     try:
         p = ct._prices([m]).get(m) or ref
