@@ -473,7 +473,8 @@ def main():
     except Exception as e:
         traceback.print_exc()
         errs.append(f"지키미: {str(e)[:80]}")
-    for name, fn in (("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts), ("단타", day_alerts), ("스윙", swing_alerts), ("추세선", tl_alerts)):
+    # 12/27 엉아: 돈이 모자라면 승률 높은 순으로 삼 → 같은 시각에 신호가 겹치면 스윙(79%) → 단타(67%) → 추세선(62%) → 급등주(50%) 순서로 주문
+    for name, fn in (("스윙", swing_alerts), ("단타", day_alerts), ("추세선", tl_alerts), ("급등주 모의", ppaper_alerts), ("급등주", pump_alerts), ("자동매매", auto_alerts)):
         try:
             msgs += fn(st, now)
         except Exception as e:
