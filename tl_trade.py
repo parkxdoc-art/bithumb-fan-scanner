@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 import coin_trade as ct
 
-AMT = float(os.environ.get("BITHUMB_TL_AMOUNT") or 100000)
+AMT = float(os.environ.get("BITHUMB_TL_AMOUNT") or 50000)     # 12/28: 10만 → 5만 (그 돈을 스윙에)
 MAXN = int(os.environ.get("BITHUMB_TL_MAX") or 5)       # 12/28: 3 → 5칸 (합친 백테스트에서 3칸이 좋은 신호를 버림)
 STOP, LOCK_AT, LOCK_TO, TP = 3.0, 5.0, 2.0, 10.0
 HOLD_H = 240                        # 10일

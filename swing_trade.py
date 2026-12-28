@@ -8,7 +8,7 @@
   · 산 뒤 +8% 넘으면 손절선을 산 값(+0.3%, 수수료)으로 올림 (본절)
   · 산 뒤 최고가에서 -15% 내려오면 정리
   · 20일째 되면 정리
-- 한 번 BITHUMB_SWING_AMOUNT원 (기본 10만) · 원화가 있는 만큼 (단타·추세선·급등주와 같은 돈 · 승률 순서로 맨 먼저 삼)
+- 한 번 BITHUMB_SWING_AMOUNT원 (기본 20만) · 원화가 있는 만큼 (단타·추세선·급등주와 같은 돈 · 승률 순서로 맨 먼저 삼)
 - 다른 봇이 들고 있는 코인, 엉아가 가진 코인은 안 삼
 - 끄려면 GitHub Secrets에 BITHUMB_SWING_LIVE=0
 """
@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 
 import coin_trade as ct
 
-AMT = float(os.environ.get("BITHUMB_SWING_AMOUNT") or 100000)
+AMT = float(os.environ.get("BITHUMB_SWING_AMOUNT") or 200000)    # 12/28: 20만 (합친 백테스트 60만 통장 +38.9만 → +47.4만)
 MAXN = int(os.environ.get("BITHUMB_SWING_MAX") or 99)
 HOLD_D = 20
 BE = 8.0          # +8% 넘으면 본절
