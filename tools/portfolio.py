@@ -159,12 +159,13 @@ out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승�
        "따로 돌린 결과: " + " · ".join(f"{k} {len(v)}번 {sum(x['pct'] > 0 for x in v) / max(len(v), 1) * 100:.0f}%" for k, v in S.items())]
 CAP5 = dict(CAP, 추세선=5)
 NEW = ["스윙", "급등주", "단타", "추세선"]
+A2 = dict(AMT, 스윙=200000, 추세선=50000)
 for cash0 in (600000, 1000000):
     w = f"{cash0 // 10000}만"
     out.append(f"\n========== 통장 {w} ==========")
-    out += report(f"① 지금 (스윙 10 · 단타 10 · 추세 10 · 급등 15만 · 순서 스윙→단타→추세→급등) · {w}", cash0, AMT, CAP5, ORDER)
-    out += report(f"② ⭐ 엉아안 (스윙 20 · 급등 15 · 단타 10 · 추세 5만 · 순서 스윙→급등→단타→추세) · {w}", cash0, dict(AMT, 스윙=200000, 추세선=50000), CAP5, ORDER, order=NEW)
-    out += report(f"③ 스윙 15 · 추세 5만 · 엉아 순서 · {w}", cash0, dict(AMT, 스윙=150000, 추세선=50000), CAP5, ORDER, order=NEW)
-    out += report(f"④ 스윙 20 · 추세 5만 · 지금 순서 · {w}", cash0, dict(AMT, 스윙=200000, 추세선=50000), CAP5, ORDER)
-    out += report(f"⑤ 스윙 20 · 추세 10만 그대로 · 엉아 순서 · {w}", cash0, dict(AMT, 스윙=200000), CAP5, ORDER, order=NEW)
+    out += report(f"⭐ 지금 실전 4개 (스윙 20 · 급등 15 · 단타 10 · 추세 5만) · {w}", cash0, A2, CAP5, NEW, order=NEW)
+    out += report(f"추세선 빼기 · {w}", cash0, A2, CAP5, ["스윙", "급등주", "단타"], order=NEW)
+    out += report(f"급등주 빼기 · {w}", cash0, A2, CAP5, ["스윙", "단타", "추세선"], order=NEW)
+    out += report(f"단타 빼기 · {w}", cash0, A2, CAP5, ["스윙", "급등주", "추세선"], order=NEW)
+    out += report(f"스윙 빼기 · {w}", cash0, A2, CAP5, ["급등주", "단타", "추세선"], order=NEW)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
