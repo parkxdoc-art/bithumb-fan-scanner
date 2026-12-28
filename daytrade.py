@@ -48,6 +48,9 @@ DEFAULTS = dict(
     fibLook=0,        # 피보나치 눌림: 최근 몇 봉 안의 상승 파동으로 계산 (0이면 끔)
     fibMin=0.382,     # 고점에서 이 비율 이상 되돌린 자리부터
     fibMax=0.618,     # 이 비율까지만 (예: 0.382~0.618 구간에서만 매수)
+    dipLook=0,        # 12/28: 신호 전 최근 몇 봉 상승 파동에서 한 번이라도 이만큼 눌렸어야 삼 (0이면 끔)
+    dipMin=0.382,     # 가장 깊게 내려온 곳이 이 피보 이상 (예: 0.382 = 거의 안 눌리고 바로 뜬 신호는 안 삼)
+    dipMax=9.0,       # 이 피보보다 더 깊게 빠졌으면 안 삼 (9 = 끔)
     fibTarget=0,      # 목표가를 최근 몇 봉 고점(피보 1.0)으로 (0이면 끔, 손절폭 1.5배 그대로)
     useSma5D=False,   # True: 5일 평균선(1시간봉 120개) 위에 있고 그 선이 오르는 중일 때만
     minVolRatio=0.0,  # 눌림 신호: 그 코인 24h 거래대금 ÷ 7일 평균이 이 배수 이상일 때만 (0이면 끔)
@@ -328,6 +331,19 @@ def fib_ret(cs, i, look):
     return (hi - cs[i]["c"]) / (hi - lo)
 
 
+def dip_ret(cs, i, look):
+    """12/28: 최근 look봉 상승 파동(저점→고점) 뒤 지금까지 가장 깊게 내려왔던 곳 (0=고점, 1=저점)"""
+    a = max(0, i - look)
+    hk = max(range(a, i + 1), key=lambda k: cs[k]["h"])
+    if hk == a:
+        return None
+    lo = min(cs[k]["l"] for k in range(a, hk + 1))
+    hi = cs[hk]["h"]
+    if hi <= lo:
+        return None
+    return (hi - min(cs[k]["l"] for k in range(hk, i + 1))) / (hi - lo)
+
+
 def swing_high(cs, i, look):
     a = max(0, i - look)
     return max(cs[k]["h"] for k in range(a, i)) if i > a else None
@@ -466,6 +482,10 @@ def signals(cs, p, btc_ok, coin_d=None, btc_d=None, btc_gap=None, btc_chg=None, 
         if kind and p["fibLook"] > 0:
             r = fib_ret(cs, i, p["fibLook"])
             if r is None or not (p["fibMin"] <= r <= p["fibMax"]):
+                kind = None
+        if kind and p.get("dipLook", 0) > 0:
+            d = dip_ret(cs, i, p["dipLook"])
+            if d is None or not (p["dipMin"] <= d <= p["dipMax"]):
                 kind = None
         if kind and p["useSma5D"]:
             k5 = 120 * 60 // p["tf"]
@@ -782,7 +802,7 @@ UPBIT_DAY_VARIANTS = [
 ]
 if scanner.UPBIT:
     EXIT_VARIANTS = UPBIT_DAY_VARIANTS
-SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening", "skipFrom", "skipTo", "midBtc")
+SIGNAL_KEYS = ("minVolRatio", "altVolRatio", "useMomo", "momoVol", "momoRsi", "momoTrend", "useBreak", "useFan", "useVwap", "fibLook", "fibMin", "fibMax", "dipLook", "dipMin", "dipMax", "useSma5D", "minBtcGap", "maxRsBtc", "maxDGap", "maxH4Gap", "minVolTrend", "hourFrom", "hourTo", "weekendOff", "skipEvening", "skipFrom", "skipTo", "midBtc")
 
 
 def size_trade(t, gap, p):
