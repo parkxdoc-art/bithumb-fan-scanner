@@ -80,7 +80,7 @@ print("추세선", len(S["추세선"]), f"{(time.time() - t0) / 60:.0f}분", flu
 ORDER = ["스윙", "단타", "추세선", "급등주"]
 
 
-def sim(cash0, amt, cap, use):
+def sim(cash0, amt, cap, use, comp=False):
     ev = []
     for k in use:
         for x in S[k]:
@@ -88,6 +88,7 @@ def sim(cash0, amt, cap, use):
             ev.append((x["b"], 0 if x["b"] > x["a"] else 2, ORDER.index(k), k, x))   # 같은 봉에서 사고 판 건 산 다음에 팔기
     ev.sort(key=lambda e: (e[0], e[1], e[2]))
     cash, held, open_n, live = cash0, {}, {k: 0 for k in ORDER}, set()
+    inv, size = 0.0, {}          # 들고 있는 것 산 금액 합 · 매매별 금액 (복리: 통장 전체 × 처음 비율)
     taken, skip, mon, by = [], {k: dict(cash=0, slot=0, coin=0) for k in ORDER}, {}, {k: [0, 0, 0.0] for k in ORDER}
     for t, kind, _, k, x in ev:
         if kind == 1:
@@ -99,10 +100,13 @@ def sim(cash0, amt, cap, use):
             if open_n[k] >= cap[k]:
                 skip[k]["slot"] += 1
                 continue
-            if cash < amt[k]:
+            a_ = (cash + inv) * amt[k] / cash0 if comp else amt[k]
+            if cash < a_:
                 skip[k]["cash"] += 1
                 continue
-            cash -= amt[k]
+            cash -= a_
+            inv += a_
+            size[id(x)] = a_
             held[x["m"]] = id(x)
             open_n[k] += 1
             live.add(id(x))
@@ -110,8 +114,10 @@ def sim(cash0, amt, cap, use):
             if id(x) not in live:
                 continue
             live.discard(id(x))
-            won = amt[k] * x["pct"] / 100
-            cash += amt[k] + won
+            a_ = size.pop(id(x))
+            inv -= a_
+            won = a_ * x["pct"] / 100
+            cash += a_ + won
             held.pop(x["m"], None)
             open_n[k] -= 1
             taken.append((t, k, won, x["pct"]))
@@ -128,8 +134,8 @@ def sim(cash0, amt, cap, use):
     return taken, skip, mon, by, cum, dd
 
 
-def report(title, cash0, amt, cap, use):
-    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use)
+def report(title, cash0, amt, cap, use, comp=False):
+    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use, comp)
     w = [x for x in taken if x[2] > 0]
     out = [f"\n■ {title}",
            f"매매 {len(taken)}번 · 승률 {len(w) / max(len(taken), 1) * 100:.0f}% · 1년 손익 {cum / 10000:+.1f}만 ({cum / cash0 * 100:+.1f}%) · 최대 손실 구간 {dd / 10000:.1f}만"]
@@ -151,8 +157,8 @@ NOCAP = {k: 999 for k in ORDER}
 out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승률 순서 · 같은 코인 한 번만)",
        "따로 돌린 결과: " + " · ".join(f"{k} {len(v)}번 {sum(x['pct'] > 0 for x in v) / max(len(v), 1) * 100:.0f}%" for k, v in S.items())]
 CAP5 = dict(CAP, 추세선=5)
-out += report("① 지금 실전 (스윙 없음 · 추세선 3칸)", 600000, AMT, CAP, ["단타", "추세선", "급등주"])
-out += report("② ⭐ 새 실전: 스윙 10만 + 추세선 5칸", 600000, AMT, CAP5, ORDER)
-out += report("③ 스윙 10만 + 추세선 3칸 (비교)", 600000, AMT, CAP, ORDER)
-out += report("④ ②를 100만 통장으로", 1000000, AMT, CAP5, ORDER)
+out += report("① 단순 (한 번 금액 고정) · 60만", 600000, AMT, CAP5, ORDER)
+out += report("② 복리 (번 만큼 한 번 금액도 커짐 · 통장의 1/6, 급등주 1/4) · 60만", 600000, AMT, CAP5, ORDER, True)
+out += report("③ 단순 · 100만", 1000000, AMT, CAP5, ORDER)
+out += report("④ 복리 · 100만 (통장의 1/10, 급등주 15%)", 1000000, AMT, CAP5, ORDER, True)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
