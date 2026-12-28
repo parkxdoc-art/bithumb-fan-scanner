@@ -85,12 +85,14 @@ def sim(cash0, amt, cap, use):
     for k in use:
         for x in S[k]:
             ev.append((x["a"], 1, ORDER.index(k), k, x))
-            ev.append((x["b"], 0, ORDER.index(k), k, x))
+            ev.append((x["b"], 0 if x["b"] > x["a"] else 2, ORDER.index(k), k, x))   # 같은 봉에서 사고 판 건 산 다음에 팔기
     ev.sort(key=lambda e: (e[0], e[1], e[2]))
-    cash, held, open_n = cash0, {}, {k: 0 for k in ORDER}
+    cash, held, open_n, live = cash0, {}, {k: 0 for k in ORDER}, set()
     taken, skip, mon, by = [], {k: dict(cash=0, slot=0, coin=0) for k in ORDER}, {}, {k: [0, 0, 0.0] for k in ORDER}
     for t, kind, _, k, x in ev:
         if kind == 1:
+            if id(x) in live:
+                continue
             if x["m"] in held:
                 skip[k]["coin"] += 1
                 continue
@@ -103,10 +105,11 @@ def sim(cash0, amt, cap, use):
             cash -= amt[k]
             held[x["m"]] = id(x)
             open_n[k] += 1
-            x["_in"] = True
+            live.add(id(x))
         else:
-            if not x.pop("_in", False):
+            if id(x) not in live:
                 continue
+            live.discard(id(x))
             won = amt[k] * x["pct"] / 100
             cash += amt[k] + won
             held.pop(x["m"], None)
