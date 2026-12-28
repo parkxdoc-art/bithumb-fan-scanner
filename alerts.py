@@ -132,6 +132,10 @@ def restore(st):
                         pass
                 dla.append(it)
             st["dayauto"] = dla
+        if "swauto" in bk:                   # 12/28 스윙 실전 목록도 (익절 주문이 없으니 그대로)
+            st["swauto"] = bk.get("swauto", [])
+            if bk.get("swrec"):
+                st["swrec"] = bk["swrec"]
         if "mine" in bk:                     # 12/26 내 코인 지키미 목록도 (목표가 주문이 이미 끝났거나 취소됐으면 뺌)
             mn = []
             for it in bk.get("mine", []):
@@ -392,6 +396,16 @@ def ppaper_alerts(st, now):
 
 # ───────────── 스윙 ─────────────
 def swing_alerts(st, now):
+    pre = []
+    try:                                       # 12/28: 📈 스윙 실전 — 산 주문 체결 확인 · 기한 지나면 취소 (매시간)
+        import swing_trade
+        swing_trade.run(st, now, pre)
+    except Exception as e:
+        pre.append(f"⚠️ 📈 스윙 자동매매 확인 오류: {e}")
+    return pre + _swing_alerts(st, now)
+
+
+def _swing_alerts(st, now):
     res = swing.live(swing.live_params({}))
     key = f"swingday|{res.get('lastClosed')}"
     first = once(st, key)          # 새 일봉 마감 뒤 첫 실행
@@ -410,7 +424,13 @@ def swing_alerts(st, now):
             + f"· 익절가 없음 — 산 뒤 {n(r['limit'] * (1 + swing.RULE['be'] / 100))}원(+{swing.RULE['be']:g}%) 넘으면 손절선을 산 가격으로, 최고가 -15% 또는 20일째 정리\n"
             + (f"· 업비트 확인 규칙: {r.get('crossTime')} 20일선 회복 → 다음 날 더 올라 마감 확인됨\n" if swing.RULE.get("confirm") else "")
             + f"거래량 {r['volRatio']:.1f}배 · 20일선 {r['gap20']:+.1f}% · 7일 {r['chg7']:+.1f}%\n"
-            f"산 뒤 스캐너 스윙 탭에서 <b>✅ 실제로 샀어요</b>를 눌러 두세요 (정리 알림)")
+            + ("🤖 자동매매가 지정가로 사요 (아래 메시지 확인)" if not UPBIT else "산 뒤 스캐너 스윙 탭에서 <b>✅ 실제로 샀어요</b>를 눌러 두세요 (정리 알림)"))
+        if not UPBIT:
+            try:
+                import swing_trade
+                swing_trade.on_signal(st, r, now, msgs)
+            except Exception as e:
+                msgs.append(f"⚠️ 📈 스윙 자동매매 주문 오류: {e}")
     return msgs
 
 

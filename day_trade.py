@@ -37,7 +37,7 @@ def active(st):
 
 
 def _busy(st, m):
-    for key in ("auto", "tlauto", "dayauto"):
+    for key in ("auto", "tlauto", "dayauto", "swauto"):
         if any(x.get("market") == m and x.get("state") in ("buy", "hold") for x in st.get(key, [])):
             return key
     if any(x.get("market") == m for x in st.get("mine", [])):
@@ -59,7 +59,7 @@ def on_entry(st, r, lim, stop, tgt, now, msgs):
         return
     b = _busy(st, m)
     if b:
-        msgs.append(f"{TAG} · {name}\n⏭️ {dict(auto='급등주 자동매매', tlauto='추세선 자동매매', dayauto='단타 자동매매', mine='지키미')[b]}가 같은 코인을 관리 중이라 안 사요")
+        msgs.append(f"{TAG} · {name}\n⏭️ {dict(auto='급등주 자동매매', tlauto='추세선 자동매매', dayauto='단타 자동매매', swauto='스윙 자동매매', mine='지키미')[b]}가 같은 코인을 관리 중이라 안 사요")
         return
     px = ct.down(lim)
     vol = math.floor(AMT / px * 1e8) / 1e8

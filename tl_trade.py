@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 import coin_trade as ct
 
 AMT = float(os.environ.get("BITHUMB_TL_AMOUNT") or 100000)
-MAXN = int(os.environ.get("BITHUMB_TL_MAX") or 3)
+MAXN = int(os.environ.get("BITHUMB_TL_MAX") or 5)       # 12/28: 3 → 5칸 (합친 백테스트에서 3칸이 좋은 신호를 버림)
 STOP, LOCK_AT, LOCK_TO, TP = 3.0, 5.0, 2.0, 10.0
 HOLD_H = 240                        # 10일
 BUY_H = 4                           # 산다고 건 주문 유지 시간
@@ -47,7 +47,7 @@ def on_entry(st, m, name, ref, now, msgs, tj):
     if len(active(st)) >= MAXN:
         msgs.append(f"{TAG} · {name}\n⏸️ 이미 {MAXN}개 들고 있어서 이번 신호는 안 사요 (모의 기록은 계속)")
         return
-    if any(x["market"] == m and x.get("state") in ("buy", "hold") for x in st.get("auto", []) + st.get("dayauto", [])):
+    if any(x["market"] == m and x.get("state") in ("buy", "hold") for x in st.get("auto", []) + st.get("dayauto", []) + st.get("swauto", [])):
         msgs.append(f"{TAG} · {name}\n⏭️ 급등주·단타 자동매매가 같은 코인을 들고 있어서 안 사요")
         return
     try:

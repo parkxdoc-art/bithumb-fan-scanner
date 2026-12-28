@@ -236,8 +236,12 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
             return                                     # 봇이 손절한 기록이 없으면(모의만 손절) 재매수 안 함
         if any(x["market"] == r["market"] and x["state"] in ("buy", "hold") for x in a):
             return
-    live_n = sum(1 for x in a if x["state"] in ("buy", "hold"))
     nm = f"{r.get('name') or r['market']}"
+    for key, lab in (("dayauto", "단타"), ("tlauto", "추세선"), ("swauto", "스윙")):   # 12/28: 다른 봇이 사려고 걸어둔 코인도 안 삼
+        if any(x.get("market") == r["market"] and x.get("state") in ("buy", "hold") for x in st.get(key, [])):
+            msgs.append(f"{TAG} · {nm}\n⏭️ {lab} 자동매매가 같은 코인을 관리 중이라 안 사요")
+            return
+    live_n = sum(1 for x in a if x["state"] in ("buy", "hold"))
     if live_n >= MAXPOS:
         msgs.append(f"{TAG} · {nm}\n⏸️ 이미 {MAXPOS}개 들고 있어서 이번 후보는 안 사요")
         return
@@ -608,13 +612,13 @@ def reconcile(st, msgs):
         return
     import real
     from datetime import datetime as _dt
-    known = set(st.get("seenBuy") or []) | {it.get("buyId") for it in st.get("auto", []) + st.get("tlauto", []) + st.get("dayauto", [])}
+    known = set(st.get("seenBuy") or []) | {it.get("buyId") for it in st.get("auto", []) + st.get("tlauto", []) + st.get("dayauto", []) + st.get("swauto", [])}
     lst = real._get("/v1/orders", "states[]=wait&states[]=done&states[]=cancel&limit=100&order_by=desc")
     now = _dt.now(KST).replace(tzinfo=None)
     for o in lst:
         oid = _oid(o)
         cid = str(o.get("client_order_id") or "")
-        if o.get("side") != "bid" or not (cid.startswith("pump-") or cid.startswith("tl-") or cid.startswith("day-")) or oid in known:
+        if o.get("side") != "bid" or not (cid.startswith("pump-") or cid.startswith("tl-") or cid.startswith("day-") or cid.startswith("sw-")) or oid in known:
             continue
         try:
             made = _dt.fromisoformat(str(o.get("created_at"))[:19])
@@ -640,5 +644,7 @@ def reconcile(st, msgs):
         rec = dict(id=f"{nm}|rec-{oid[:8]}", market=nm, name=nm, limit=px, vol=q, amt=round(px * q), placed=f"{made:%Y-%m-%d %H:%M}", state="buy", buyId=oid)
         if cid.startswith("day-"):           # 단타: 손절·익절가 기록이 없으니 산 값 -3% / +4.5%로
             rec.update(stopPx=px * 0.97, tgtPx=px * 1.045)
-        st.setdefault("tlauto" if cid.startswith("tl-") else "dayauto" if cid.startswith("day-") else "auto", []).append(rec)
+        if cid.startswith("sw-"):            # 12/28 스윙: 손절 기록이 없으니 산 값 -10%로 · 매수 기한은 지금(바로 체결 확인)
+            rec.update(stopPx=px * 0.9, tps=[], until=f"{made:%Y-%m-%d %H:%M}")
+        st.setdefault("tlauto" if cid.startswith("tl-") else "dayauto" if cid.startswith("day-") else "swauto" if cid.startswith("sw-") else "auto", []).append(rec)
         msgs.append(f"🛟 {TAG} · {nm}\n기록에 없던 매수 체결({_num(q)}개)을 찾아서 봇 목록에 다시 넣었어요 → 익절 주문 걸고 손절 지켜봐요")

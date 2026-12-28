@@ -126,7 +126,7 @@ def register(st, sym, stop, target, be=None, be_off=False, dry=False):
     mine = st.setdefault("mine", [])
     if any(x["market"] == market for x in mine):
         return f"🛡️ {sym}는 이미 관리 중이에요. 바꾸려면 먼저 <code>해제 {sym}</code> 하고 다시 등록해 주세요"
-    if any(it.get("market") == market and it.get("state") in ("hold", "buy") for it in st.get("auto", []) + st.get("tlauto", []) + st.get("dayauto", [])):
+    if any(it.get("market") == market and it.get("state") in ("hold", "buy") for it in st.get("auto", []) + st.get("tlauto", []) + st.get("dayauto", []) + st.get("swauto", [])):
         return f"🛡️ {sym}는 봇 자동매매가 들고 있는 코인이라 등록 안 해요 (수량이 섞이지 않게)"
     price = ct._prices([market]).get(market)
     if not price:
