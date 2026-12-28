@@ -150,8 +150,9 @@ CAP = dict(스윙=99, 단타=99, 추세선=3, 급등주=2)
 NOCAP = {k: 999 for k in ORDER}
 out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승률 순서 · 같은 코인 한 번만)",
        "따로 돌린 결과: " + " · ".join(f"{k} {len(v)}번 {sum(x['pct'] > 0 for x in v) / max(len(v), 1) * 100:.0f}%" for k, v in S.items())]
-out += report("① 지금 실전 (60만 · 단타 10만 · 추세선 10만×3 · 급등주 15만×2 · 스윙 없음)", 600000, AMT, CAP, ["단타", "추세선", "급등주"])
-out += report("② ① + 스윙 10만 (맨 먼저)", 600000, AMT, CAP, ORDER)
-out += report("③ ②를 100만 통장으로", 1000000, AMT, CAP, ORDER)
-out += report("④ 참고: 돈·칸 제한 없음 (전부 10만)", 10 ** 9, {k: 100000 for k in ORDER}, NOCAP, ORDER)
+CAP5 = dict(CAP, 추세선=5)
+out += report("① 지금 실전 (스윙 없음 · 추세선 3칸)", 600000, AMT, CAP, ["단타", "추세선", "급등주"])
+out += report("② ⭐ 새 실전: 스윙 10만 + 추세선 5칸", 600000, AMT, CAP5, ORDER)
+out += report("③ 스윙 10만 + 추세선 3칸 (비교)", 600000, AMT, CAP, ORDER)
+out += report("④ ②를 100만 통장으로", 1000000, AMT, CAP5, ORDER)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
