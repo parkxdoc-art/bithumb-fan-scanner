@@ -935,8 +935,9 @@ const UNLOCK_MIN = 30;
 function isUnlocked(kind){ try { return Number(localStorage.getItem("unlock_" + kind) || 0) > Date.now(); } catch(e) { return false; } }
 function setUnlock(kind, on){ try { localStorage.setItem("unlock_" + kind, on ? String(Date.now() + UNLOCK_MIN * 60000) : "0"); } catch(e) {} }
 function unlockLeft(kind){ try { return Math.max(0, Math.ceil((Number(localStorage.getItem("unlock_" + kind) || 0) - Date.now()) / 60000)); } catch(e) { return 0; } }
-// 단타: 평일 6~19시 / 급등주: 평일 6~23시 (업비트는 12~15시 쉼 · PUMP_MIDREST)
-function dayOpen(){ const d = new Date(), hr = d.getHours(), wd = d.getDay(); return wd >= 1 && wd <= 5 && hr >= 6 && hr < 19; }
+// 단타: 평일 6~23시 (12/28 빗썸, 업비트는 6~19시 · DAY_TO) / 급등주: 평일 6~23시 (업비트는 12~15시 쉼 · PUMP_MIDREST)
+const DAY_TO = 23;
+function dayOpen(){ const d = new Date(), hr = d.getHours(), wd = d.getDay(); return wd >= 1 && wd <= 5 && hr >= 6 && hr < DAY_TO; }
 function pumpClosedWhy(){ const d = new Date(), hr = d.getHours(), wd = d.getDay();
   if (wd === 0 || wd === 6) return "<b>주말</b>은 쉬어요.";
   if (PUMP_MIDREST && hr >= 12 && hr < 15) return "낮 <b>12~15시</b>는 쉬는 시간이에요 (1년 백테스트에서 승률 30%로 가장 약했어요).";
@@ -947,13 +948,13 @@ function dayGate(){
   const b = $("[data-go]", s), note = $("#dayGateNote");
   if (dayOpen()) { if (!b.textContent.startsWith("단타 검색 시작")) b.textContent = "단타 검색 시작"; if (note) note.innerHTML = ""; return; }
   const d = new Date(), wd = d.getDay(), hr = d.getHours();
-  const next = (wd >= 1 && wd <= 4 && hr >= 19) || (wd >= 1 && wd <= 5 && hr < 6) ? (hr < 6 ? "오늘 아침 6시" : "내일 아침 6시") : "월요일 아침 6시";
+  const next = (wd >= 1 && wd <= 4 && hr >= DAY_TO) || (wd >= 1 && wd <= 5 && hr < 6) ? (hr < 6 ? "오늘 아침 6시" : "내일 아침 6시") : "월요일 아침 6시";
   if (isUnlocked("day")) {
     if (!b.disabled) b.textContent = "단타 검색 (🔓 규칙 밖 시간)";
     note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--amber)"><b>🔓 해제 중 (${unlockLeft("day")}분 남음)</b> — 규칙 밖 시간이라 1년 백테스트에서 성적이 약했던 시간이에요. 신호가 떠도 참고만 하는 걸 추천해요. 모의매수에는 안 담아요.</p><button type="button" class="btn2" data-relock="day" style="width:100%">🔒 다시 잠그기</button>`;
   } else {
     b.disabled = true; b.textContent = "🚫 지금은 단타 쉬는 시간";
-    note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--warn)"><b>단타는 평일 아침 6시 ~ 저녁 7시에만</b> 검색해요. 저녁 7시 이후·새벽·주말은 1년 백테스트에서 10만 원당 평균 손실이라 뺀 시간이에요.<br>다음 검색 가능: <b>${next}</b> · 밤에는 급등주 탭(15~23시)을 쓰세요.</p><button type="button" class="btn2" data-unlock="day" style="width:100%">🔓 해제 (${UNLOCK_MIN}분 동안 검색 가능)</button>`;
+    note.innerHTML = `<p class="note" style="margin:8px 0 0;color:var(--warn)"><b>단타는 평일 아침 6시 ~ ${DAY_TO === 23 ? "밤 11시" : "저녁 7시"}에만</b> 검색해요. 그 밖의 시간·주말은 1년 백테스트에서 성적이 약해서 뺀 시간이에요.<br>다음 검색 가능: <b>${next}</b></p><button type="button" class="btn2" data-unlock="day" style="width:100%">🔓 해제 (${UNLOCK_MIN}분 동안 검색 가능)</button>`;
   }
 }
 
@@ -1073,7 +1074,7 @@ function dayWhy(r, res){
   if (r.rvol) l.push(`거래량 최근 평균의 ${r.rvol.toFixed(1)}배`);
   if (r.rsi != null) l.push(`RSI ${r.rsi.toFixed(0)}`);
   if (r.vwapDist != null) l.push(`VWAP보다 ${pct(r.vwapDist)}`);
-  l.push("1년 백테스트: 78번, +61만 원, 가장 크게 잃은 구간 -3.9만 원");
+  l.push(DAY_TO === 23 ? "1년 백테스트(12/28): 86번, 승률 67%, +77만 원, 가장 크게 잃은 구간 -3.0만 원 (한 번 50만)" : "1년 백테스트: 78번, +61만 원, 가장 크게 잃은 구간 -3.9만 원");
   return l;
 }
 

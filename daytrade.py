@@ -99,6 +99,9 @@ DEFAULTS = dict(
 if scanner.UPBIT:
     # 업비트 1년: 낮 12~16시는 비트코인 1시간 강도 2%↑일 때만 → 80번 60% +42만 → 67번 70% +53만, 손실 구간 -7.1만 → -4.8만
     DEFAULTS.update(skipFrom=12, skipTo=16, midBtc=2.0)
+else:
+    # 12/28 빗썸 1년: 저녁 7~11시도 삼 + 24시간 폭 4% → 2% → 63번 +59.2만 (낙폭 -4.2만) → 86번 승률 67% +77.0만 (낙폭 -3.0만), 4구간 모두 +
+    DEFAULTS.update(hourTo=23, minRange24=2.0)
 
 
 def params(body=None):

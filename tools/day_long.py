@@ -1,0 +1,26 @@
+"""12/28 엉아: 단타 새 규칙(저녁 7~11시 + 폭 2%) vs 예전 규칙 — 2년 · 3년으로 길게"""
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import app  # noqa: E402
+
+t0 = time.time()
+fn, mk, _ = app.KINDS["bt"]
+OLD = dict(hourTo=19, minRange24=4.0)
+out = ["[빗썸] 단타 길게 확인 (한 번 50만 · 통과: 4구간 모두 + · 큰 수익 5번 빼도 + · 30번↑)",
+       "기간 · 규칙 | 매매 | 승률 | 총 손익 | 최대 손실 구간 | 4구간 | 큰 수익 5번 빼면 | 체결 나쁘면"]
+m = lambda w: f"{w / 10000:+.1f}만"
+for days in (730, 1095):
+    for name, ov in (("예전 규칙", OLD), ("⭐ 새 규칙 (저녁 7~11시 + 폭 2%)", {})):
+        try:
+            r = fn(mk(dict(ov, days=days)), progress=lambda d, t, mm: None)
+            x = r["exitCompare"][0]
+            ok = all(q > 0 for q in x["quarters"]) and x["noTop5"] > 0 and x["trades"] >= 30
+            out.append(f"{'✅' if ok else '❌'} {days // 365}년 · {name} | {x['trades']} | {x['winRate']:.0f}% | {m(x['totalWon'])} | -{abs(x['maxDDWon']) / 10000:.1f}만 | "
+                       f"{' / '.join(m(q) for q in x['quarters'])} | {m(x['noTop5'])} | {m(x['stressWon'])} · 코인 {r.get('coins')}")
+        except Exception as e:
+            out.append(f"⚠️ {days}일 {name}: {str(e)[:80]}")
+        print(out[-1], f"{(time.time() - t0) / 60:.0f}분", flush=True)
+print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")

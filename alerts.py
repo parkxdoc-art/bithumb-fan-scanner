@@ -195,7 +195,7 @@ def day_alerts(st, now):
         day_trade.run(st, now, pre)
     except Exception as e:
         pre.append(f"⚠️ ⚡ 단타 자동매매 확인 오류: {e}")
-    if now.isoweekday() >= 6 or not (6 <= now.hour < 20):
+    if now.isoweekday() >= 6 or not (6 <= now.hour < dt.DEFAULTS["hourTo"] + 1):   # 12/28 빗썸: 밤 11시 전 알림까지 (업비트는 저녁 7시 전)
         return pre
     res = dt.scan({})
     p = res.get("params") or {}
