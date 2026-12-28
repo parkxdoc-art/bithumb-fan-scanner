@@ -80,12 +80,13 @@ print("추세선", len(S["추세선"]), f"{(time.time() - t0) / 60:.0f}분", flu
 ORDER = ["스윙", "단타", "추세선", "급등주"]
 
 
-def sim(cash0, amt, cap, use, comp=False):
+def sim(cash0, amt, cap, use, comp=False, order=None):
+    order = order or ORDER
     ev = []
     for k in use:
         for x in S[k]:
-            ev.append((x["a"], 1, ORDER.index(k), k, x))
-            ev.append((x["b"], 0 if x["b"] > x["a"] else 2, ORDER.index(k), k, x))   # 같은 봉에서 사고 판 건 산 다음에 팔기
+            ev.append((x["a"], 1, order.index(k), k, x))
+            ev.append((x["b"], 0 if x["b"] > x["a"] else 2, order.index(k), k, x))   # 같은 봉에서 사고 판 건 산 다음에 팔기
     ev.sort(key=lambda e: (e[0], e[1], e[2]))
     cash, held, open_n, live = cash0, {}, {k: 0 for k in ORDER}, set()
     inv, size = 0.0, {}          # 들고 있는 것 산 금액 합 · 매매별 금액 (복리: 통장 전체 × 처음 비율)
@@ -134,8 +135,8 @@ def sim(cash0, amt, cap, use, comp=False):
     return taken, skip, mon, by, cum, dd
 
 
-def report(title, cash0, amt, cap, use, comp=False):
-    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use, comp)
+def report(title, cash0, amt, cap, use, comp=False, order=None):
+    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use, comp, order)
     w = [x for x in taken if x[2] > 0]
     out = [f"\n■ {title}",
            f"매매 {len(taken)}번 · 승률 {len(w) / max(len(taken), 1) * 100:.0f}% · 1년 손익 {cum / 10000:+.1f}만 ({cum / cash0 * 100:+.1f}%) · 최대 손실 구간 {dd / 10000:.1f}만"]
@@ -157,8 +158,13 @@ NOCAP = {k: 999 for k in ORDER}
 out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승률 순서 · 같은 코인 한 번만)",
        "따로 돌린 결과: " + " · ".join(f"{k} {len(v)}번 {sum(x['pct'] > 0 for x in v) / max(len(v), 1) * 100:.0f}%" for k, v in S.items())]
 CAP5 = dict(CAP, 추세선=5)
-out += report("① 단순 (한 번 금액 고정) · 60만", 600000, AMT, CAP5, ORDER)
-out += report("② 복리 (번 만큼 한 번 금액도 커짐 · 통장의 1/6, 급등주 1/4) · 60만", 600000, AMT, CAP5, ORDER, True)
-out += report("③ 단순 · 100만", 1000000, AMT, CAP5, ORDER)
-out += report("④ 복리 · 100만 (통장의 1/10, 급등주 15%)", 1000000, AMT, CAP5, ORDER, True)
+NEW = ["스윙", "급등주", "단타", "추세선"]
+for cash0 in (600000, 1000000):
+    w = f"{cash0 // 10000}만"
+    out.append(f"\n========== 통장 {w} ==========")
+    out += report(f"① 지금 (스윙 10 · 단타 10 · 추세 10 · 급등 15만 · 순서 스윙→단타→추세→급등) · {w}", cash0, AMT, CAP5, ORDER)
+    out += report(f"② ⭐ 엉아안 (스윙 20 · 급등 15 · 단타 10 · 추세 5만 · 순서 스윙→급등→단타→추세) · {w}", cash0, dict(AMT, 스윙=200000, 추세선=50000), CAP5, ORDER, order=NEW)
+    out += report(f"③ 스윙 15 · 추세 5만 · 엉아 순서 · {w}", cash0, dict(AMT, 스윙=150000, 추세선=50000), CAP5, ORDER, order=NEW)
+    out += report(f"④ 스윙 20 · 추세 5만 · 지금 순서 · {w}", cash0, dict(AMT, 스윙=200000, 추세선=50000), CAP5, ORDER)
+    out += report(f"⑤ 스윙 20 · 추세 10만 그대로 · 엉아 순서 · {w}", cash0, dict(AMT, 스윙=200000), CAP5, ORDER, order=NEW)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
