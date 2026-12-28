@@ -24,6 +24,12 @@ TAG = "[국장] "
 def send(text):
     r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", timeout=20,
                       data=dict(chat_id=CHAT, text=TAG + text, parse_mode="HTML", disable_web_page_preview="true")).json()
+    if not r.get("ok") and "parse entities" in str(r.get("description", "")):
+        # 12/28: 오류 내용에 '<'가 들어 있으면 텔레그램이 거절함 → 꾸밈 없이 글자 그대로 다시 보냄 (오류 알림이 사라지지 않게)
+        import re
+        plain = re.sub(r"</?(b|i|u|s|a)( [^>]*)?>", "", TAG + text)
+        r = requests.post(f"https://api.telegram.org/bot{TOKEN}/sendMessage", timeout=20,
+                          data=dict(chat_id=CHAT, text=plain, disable_web_page_preview="true")).json()
     if not r.get("ok"):
         print("텔레그램 전송 실패:", r)
 
