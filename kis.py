@@ -72,7 +72,15 @@ def balance():
     tr = "VTTC8434R" if MODE == "paper" else "TTTC8434R"
     p = dict(CANO=CANO, ACNT_PRDT_CD=PRDT, AFHR_FLPR_YN="N", OFL_YN="", INQR_DVSN="02", UNPR_DVSN="01",
              FUND_STTL_ICLD_YN="N", FNCG_AMT_AUTO_RDPT_YN="N", PRCS_DVSN="00", CTX_AREA_FK100="", CTX_AREA_NK100="")
-    r = requests.get(f"{BASE}/uapi/domestic-stock/v1/trading/inquire-balance", headers=_h(tr), params=p, timeout=20)
+    # 12/28: 모의 서버가 장 시작 직후 가끔 연결이 안 됨(ConnectTimeout) → 조회만 3번까지 다시 해봄 (주문은 다시 안 보냄)
+    for k in range(3):
+        try:
+            r = requests.get(f"{BASE}/uapi/domestic-stock/v1/trading/inquire-balance", headers=_h(tr), params=p, timeout=(8, 20))
+            break
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+            if k == 2:
+                raise
+            time.sleep(5)
     j = r.json()
     if j.get("rt_cd") != "0":
         raise RuntimeError(f"잔고 조회 실패 ({j.get('msg_cd')}): {j.get('msg1')}")
