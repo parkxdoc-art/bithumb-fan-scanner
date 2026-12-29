@@ -14,7 +14,7 @@ import pump  # noqa: E402
 
 t0 = time.time()
 COST = 0.18
-SETS = [(60, 365), (15, 120)]
+SETS = [(15, 365)]   # 12/29 3차: 15분봉 1년으로 확인
 K = 3
 
 
@@ -55,7 +55,7 @@ def btc_ok(t):
 
 
 pool, names, _, _ = pump.hist_pool(dict(days=365, topN=60, minValue=1e9), lambda *a: None, cap=80)
-out = [f"[빗썸] SMC 겹침 매매 (코인 {len(pool)}개 · 비용 {COST}%)  통과: 3구간 모두 + · 큰 수익 5번 빼도 + · 30번↑"]
+out = [f"[빗썸] SMC 겹침 매매 (코인 {len(pool)}개 · 비용 {COST}%)  통과: 4구간 모두 + · 큰 수익 5번 빼도 + · 30번↑"]
 for unit, days in SETS:
     R = defaultdict(list)
     for m in pool:
@@ -153,13 +153,15 @@ for unit, days in SETS:
                         v2 = exit_(cs, ck + 1, e2, st, tg, same=False) - COST
                         for tg_tag in tags:
                             R[(tg_tag, "확인 뒤", tg_name)].append((c["t"], v2))
-    out.append(f"\n■ {unit}분봉 · {days}일 (매매 · 승률 · 한 번 평균 · 3구간 합 · 큰 수익 5번 빼면)")
+    out.append(f"\n■ {unit}분봉 · {days}일 (매매 · 승률 · 한 번 평균 · 4구간 합 · 큰 수익 5번 빼면)")
     for key in sorted(R):
         ts = sorted(R[key])
         if len(ts) < 8:
             continue
         vs = [v for _, v in ts]
-        q = [sum(vs[i * len(vs) // 3:(i + 1) * len(vs) // 3]) for i in range(3)]
+        if "비트" not in key[0]:
+            continue
+        q = [sum(vs[i * len(vs) // 4:(i + 1) * len(vs) // 4]) for i in range(4)]
         sv = sorted(vs)
         ok = all(x > 0 for x in q) and sum(sv[:-5]) > 0 and len(vs) >= 30
         out.append(f"{'✅' if ok else '❌'} {key[0]} · {key[1]} · {key[2]} | {len(vs)}번 · {sum(v > 0 for v in vs) / len(vs) * 100:.0f}% · "
