@@ -160,12 +160,45 @@ out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승�
 CAP5 = dict(CAP, 추세선=5)
 NEW = ["스윙", "급등주", "단타", "추세선"]
 A2 = dict(AMT, 스윙=200000, 추세선=50000)
-for cash0 in (600000, 1000000):
-    w = f"{cash0 // 10000}만"
-    out.append(f"\n========== 통장 {w} ==========")
-    out += report(f"⭐ 지금 실전 4개 (스윙 20 · 급등 15 · 단타 10 · 추세 5만) · {w}", cash0, A2, CAP5, NEW, order=NEW)
-    out += report(f"추세선 빼기 · {w}", cash0, A2, CAP5, ["스윙", "급등주", "단타"], order=NEW)
-    out += report(f"급등주 빼기 · {w}", cash0, A2, CAP5, ["스윙", "단타", "추세선"], order=NEW)
-    out += report(f"단타 빼기 · {w}", cash0, A2, CAP5, ["스윙", "급등주", "추세선"], order=NEW)
-    out += report(f"스윙 빼기 · {w}", cash0, A2, CAP5, ["급등주", "단타", "추세선"], order=NEW)
+# 12/29: 살 때 비트 일봉이 20일선보다 몇 % 위였나 · 코인 24시간 거래대금 → 필터 시험
+from scanner import ema as _ema
+from datetime import datetime as _D, timedelta as _T
+_bd = dt.fetch_days("KRW-BTC", 420)
+_c = [x["c"] for x in _bd]
+_e = _ema(_c, 20)
+B20 = {x["t"][:10]: (_c[k] / _e[k] - 1) * 100 for k, x in enumerate(_bd) if k >= 20}
+VAL = {}
+for k, v in S.items():
+    for x in v:
+        d = (_D.fromisoformat(x["a"][:10]) - _T(days=1)).strftime("%Y-%m-%d")
+        x["b20"] = B20.get(d, 0)
+        m = x["m"]
+        if m not in VAL:
+            try:
+                cs = dt.fetch(m, 60, 400 * 24)
+                VAL[m] = {c["t"][:13]: c["c"] * c["v"] for c in cs}
+            except Exception:
+                VAL[m] = {}
+        t0_ = _D.fromisoformat(x["a"][:13] + ":00:00")
+        x["val"] = sum(VAL[m].get((t0_ - _T(hours=h)).isoformat()[:13], 0) for h in range(1, 25)) / 1e8
+ALL = {k: list(v) for k, v in S.items()}
+
+
+def run_f(title, fb20=None, fval=None, only=None):
+    for k in S:
+        S[k] = [x for x in ALL[k] if (only and k not in only) or
+                ((fb20 is None or x["b20"] >= fb20) and (fval is None or fval[0] <= x["val"] < fval[1]))]
+    r = report(title, 600000, A2, CAP5, NEW, order=NEW)
+    for k in S:
+        S[k] = list(ALL[k])
+    return r
+
+
+out += run_f("⭐ 지금 실전 (필터 없음) · 60만")
+out += run_f("① 4개 모두 비트 20일선 +2%↑일 때만", fb20=2)
+out += run_f("② 4개 모두 거래대금 30~300억만", fval=(30, 300))
+out += run_f("③ ① + ②", fb20=2, fval=(30, 300))
+out += run_f("④ 비트 +2%↑ 단타·추세선만", fb20=2, only=["단타", "추세선"])
+out += run_f("⑤ 거래대금 30억↑ 단타·추세선·스윙만", fval=(30, 1e9), only=["단타", "추세선", "스윙"])
+out += run_f("⑥ 비트 20일선 0%↑ (위이기만 하면)", fb20=0)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
