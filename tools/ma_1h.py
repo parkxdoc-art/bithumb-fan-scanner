@@ -1,4 +1,4 @@
-"""12/30 엉아: 비트 1시간봉 5 > 25 > 75 정배열 + 5선 이탈 뒤 회복 · 손절 25선(손절폭 1%↑) — 승률 올리기 실험
+"""12/30 엉아 (2차: 큰 코인 10개로 늘려서 횟수↑ · 같은 필터): 비트 1시간봉 5 > 25 > 75 정배열 + 5선 이탈 뒤 회복 · 손절 25선(손절폭 1%↑) — 승률 올리기 실험
 필터를 하나씩 더해서 승률·한 번 평균·4구간이 어떻게 바뀌나 · 비용 왕복 0.2% · 9년"""
 import os
 import sys
@@ -10,22 +10,22 @@ import daytrade as dt  # noqa: E402
 from scanner import sma  # noqa: E402
 
 t0 = time.time()
-H = dt.fetch("KRW-BTC", 60, 9 * 365 * 24 + 300)
-D = dt.fetch_days("KRW-BTC", 9 * 365 + 120)
-H4 = dt.fetch("KRW-BTC", 240, 9 * 365 * 6 + 300)
-cl = [x["c"] for x in H]
-vo = [x["v"] for x in H]
-M5, M25, M75 = sma(cl, 5), sma(cl, 25), sma(cl, 75)
-V20 = sma(vo, 20)
-R14 = dt.rsi_series(cl, 14)
-dc = [x["c"] for x in D]
-d5, d25, d75 = sma(dc, 5), sma(dc, 25), sma(dc, 75)
-DAY = {x["t"][:10]: dict(al=d75[k] is not None and d5[k] > d25[k] > d75[k], up25=d25[k] is not None and dc[k] > d25[k]) for k, x in enumerate(D)}
-h4c = [x["c"] for x in H4]
-h5, h25, h75 = sma(h4c, 5), sma(h4c, 25), sma(h4c, 75)
-H4AL = {}
-for k, x in enumerate(H4):
-    H4AL[x["t"][:13]] = h75[k] is not None and h5[k] > h25[k] > h75[k]
+def load(mk):
+    global H, D, H4, cl, vo, M5, M25, M75, V20, R14, DAY, H4AL
+    H = dt.fetch(mk, 60, 9 * 365 * 24 + 300)
+    D = dt.fetch_days(mk, 9 * 365 + 120)
+    H4 = dt.fetch(mk, 240, 9 * 365 * 6 + 300)
+    cl = [x["c"] for x in H]
+    vo = [x["v"] for x in H]
+    M5, M25, M75 = sma(cl, 5), sma(cl, 25), sma(cl, 75)
+    V20 = sma(vo, 20)
+    R14 = dt.rsi_series(cl, 14)
+    dc = [x["c"] for x in D]
+    d5, d25, d75 = sma(dc, 5), sma(dc, 25), sma(dc, 75)
+    DAY = {x["t"][:10]: dict(al=d75[k] is not None and d5[k] > d25[k] > d75[k], up25=d25[k] is not None and dc[k] > d25[k]) for k, x in enumerate(D)}
+    h4c = [x["c"] for x in H4]
+    h5, h25, h75 = sma(h4c, 5), sma(h4c, 25), sma(h4c, 75)
+    H4AL = {x["t"][:13]: (h75[k] is not None and h5[k] > h25[k] > h75[k]) for k, x in enumerate(H4)}
 
 
 def h4_at(t):
@@ -112,25 +112,27 @@ def line(name, tr):
             f"4구간 {' / '.join(f'{x:+.0f}' for x in q)} | 통장 전부 {(eq - 1) * 100:+.0f}% · 낙폭 {mdd * 100:.0f}%")
 
 
-V = [("⭐ 기본 (1:2 · 손절폭 1%↑)", {}, 2.0, None),
-     ("+ 일봉도 5>25>75 정배열", dict(dayal=True), 2.0, None),
-     ("+ 일봉 종가 25일선 위", dict(day25=True), 2.0, None),
-     ("+ 4시간봉도 정배열", dict(h4=True), 2.0, None),
-     ("+ 회복봉 거래량 1.5배↑", dict(vol=1.5), 2.0, None),
-     ("+ RSI 50↑", dict(rsi=50), 2.0, None),
-     ("+ 회복봉 양봉 · 윗부분 마감", dict(bull=True), 2.0, None),
-     ("+ 새벽 0~6시 빼기", dict(night=True), 2.0, None),
-     ("+ 눌림이 25선 근처까지 왔던 것만", dict(touch25=True), 2.0, None),
-     ("+ 손절폭 1~3%만", dict(maxr=3.0), 2.0, None),
-     ("+ 1R 가면 본전으로 (승률↑)", {}, 2.0, 1.0),
-     ("1:1.5", {}, 1.5, None),
-     ("1:1", {}, 1.0, None),
-     ("+ 일봉 정배열 + 4시간 정배열", dict(dayal=True, h4=True), 2.0, None),
-     ("+ 일봉 정배열 + 4시간 정배열 · 1:1.5", dict(dayal=True, h4=True), 1.5, None),
-     ("+ 일봉 25일선 위 + 4시간 정배열", dict(day25=True, h4=True), 2.0, None),
-     ("+ 일봉 정배열 + 거래량 1.5배", dict(dayal=True, vol=1.5), 2.0, None),
-     ("+ 일봉 정배열 + 1R 본전", dict(dayal=True), 2.0, 1.0)]
-out = [f"[빗썸] 비트 1시간봉 5>25>75 정배열 눌림 회복 — 승률 올리기 ({H[80]['t'][:10]} ~ {H[-1]['t'][:10]} · 비용 0.2%)"]
-for name, f, rr, be in V:
-    out.append(line(name, run(rr=rr, f=f, be=be)))
+COINS = ["KRW-BTC", "KRW-ETH", "KRW-XRP", "KRW-SOL", "KRW-DOGE", "KRW-ADA", "KRW-TRX", "KRW-LINK", "KRW-BCH", "KRW-AVAX"]
+V = [("기본 (1:2 · 손절폭 1%↑)", {}, 2.0, None),
+     ("일봉 25일선 위 + 4시간 정배열", dict(day25=True, h4=True), 2.0, None),
+     ("일봉 정배열 + 1R 본전", dict(dayal=True), 2.0, 1.0),
+     ("일봉 25일선 위 + 4시간 정배열 + 1R 본전", dict(day25=True, h4=True), 2.0, 1.0)]
+out = ["[빗썸] 큰 코인 10개 1시간봉 5>25>75 정배열 눌림 회복 (코인마다 9년 또는 상장 뒤부터 · 비용 0.2%)"]
+ALLT = {v[0]: [] for v in V}
+for mk in COINS:
+    try:
+        load(mk)
+    except Exception as e:
+        out.append(f"{mk}: 불러오기 실패 {e}")
+        continue
+    out.append(f"\n■ {mk[4:]} ({H[80]['t'][:10]} ~)")
+    for name, f, rr, be in V:
+        tr = run(rr=rr, f=f, be=be)
+        ALLT[name] += tr
+        out.append(line(name, tr))
+out.append("\n■ 10개 합치면 (시간 순)")
+for name, *_ in V:
+    tr = sorted(ALLT[name], key=lambda x: x["t"])
+    yrs = sorted({x["t"][:4] for x in tr})
+    out.append(line(name, tr).split(" | 통장")[0] + " | 해마다 매매 수 " + " ".join(f"{y[2:]}:{sum(1 for x in tr if x['t'][:4] == y)}" for y in yrs))
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
