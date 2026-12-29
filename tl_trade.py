@@ -185,6 +185,15 @@ def guard(st, msgs, price_fn=None):
             line, why = p * 2, "10일 정리"
         if p >= e * (1 + TP / 100) * 1.005 and not (it.get("tps") or [{}])[0].get("id"):
             line, why = p * 2, f"+{TP:g}% 익절 (지정가가 없어서 시장가)"
+        if ct.LIVE and why.endswith("지키기") and not it.get("closing"):   # 12/29: +3%까지 내려오면 +2% 지정가 · 그 아래면 바로 시장가
+            r, avg = ct._lock_floor(it, p, e, now, msgs, lp=line, trig=e * (1 + (LOCK_TO + 1) / 100), tag=TAG, label=why)
+            if r == "keep":
+                keep.append(it)
+                continue
+            if r == "done":
+                _done(st, it, (avg / e - 1) * 100)
+                continue
+            line, why = p * 2, f"{why} 선 아래로 빠져서 시장가"
         if p > line and not it.get("closing"):
             keep.append(it)
             continue

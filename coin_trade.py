@@ -564,30 +564,33 @@ def _place_lock(it, lp):
     return True
 
 
-def _lock_floor(it, p, e, now, msgs):
-    """돌려줌: keep(그대로 둠) / done(지정가로 다 팔림) / market(시장가로 정리해야 함)"""
+def _lock_floor(it, p, e, now, msgs, lp=None, trig=None, tag=None, label="+3% 지키기"):
+    """돌려줌: (keep 그대로 둠 / done 지정가로 다 팔림 / market 시장가로 정리해야 함, 판 평균값)
+    12/29: 급등주 +3% · 추세선 +2% · 스윙 본절·최고가 -15% 선에서 같이 씀 (lp=지정가로 팔 값, trig=이 값까지 내려오면 지정가를 걺)"""
     from datetime import datetime as _dt
-    lp = e * 1.03
+    lp = lp or e * 1.03
+    trig = trig or e * 1.04
+    tag = tag or TAG
     if not it.get("lockId"):
-        if p > e * 1.04:                 # 아직 +4% 위 → 1분(가까우면 10초)마다 지켜보기만
-            return "keep"
-        if p < lp:                       # 12/29 엉아: 이미 +3% 아래로 훅 빠졌으면 기다리지 않고 바로 시장가
-            return "market"
+        if p > trig:                     # 아직 위 → 1분(가까우면 10초)마다 지켜보기만
+            return "keep", None
+        if p < lp:                       # 12/29 엉아: 이미 지키는 선 아래로 훅 빠졌으면 기다리지 않고 바로 시장가
+            return "market", None
         try:
             if not _place_lock(it, lp):
-                return "market"
+                return "market", None
         except Exception as ex:
-            msgs.append(f"{TAG} · {it['name']}\n⚠️ +3% 지정가 매도를 못 걸어서 시장가로 정리해요 ({str(ex)[:80]})")
-            return "market"
+            msgs.append(f"{tag} · {it['name']}\n⚠️ {label} 지정가 매도를 못 걸어서 시장가로 정리해요 ({str(ex)[:80]})")
+            return "market", None
         it["lockAt"] = it["lockChk"] = f"{now:%Y-%m-%d %H:%M:%S}"
-        msgs.append(f"{TAG} · {it['name']}\n🔒 +7% 찍고 내려와서 +3% {_num(it['lockPx'])}원에 지정가 매도를 걸었어요 "
-                    f"(지금 {_num(p)}원 · +3% 아래로 빠지면 바로 시장가로 정리)")
-        return "keep"
+        msgs.append(f"{tag} · {it['name']}\n🔒 {label}: {_num(it['lockPx'])}원에 지정가 매도를 걸었어요 "
+                    f"(지금 {_num(p)}원 · 그 아래로 빠지면 바로 시장가로 정리)")
+        return "keep", None
     t0 = _dt.strptime(it["lockAt"], "%Y-%m-%d %H:%M:%S")
     tc = _dt.strptime(it.get("lockChk") or it["lockAt"], "%Y-%m-%d %H:%M:%S")
     fall = p < lp or now - t0 >= timedelta(minutes=10)     # 12/29 엉아: +3% 아래로 빠지면 바로 시장가 (급등주는 훅 빠짐)
     if not fall and now - tc < timedelta(seconds=20):
-        return "keep"
+        return "keep", None
     it["lockChk"] = f"{now:%Y-%m-%d %H:%M:%S}"
     o = get_order(it["lockId"])
     ex = float(o.get("executed_volume") or 0)
@@ -597,9 +600,9 @@ def _lock_floor(it, p, e, now, msgs):
             avg = funds / ex if funds and ex else float(it["lockPx"])
         except Exception:
             avg = float(it["lockPx"])
-        msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 (+3% 지키기 · 지정가) · {_num(ex)}개 × 평균 {_num(avg)}원 = 산 값 대비 {(avg / e - 1) * 100:+.2f}%")
-        return "done"
-    return "market" if fall else "keep"
+        msgs.append(f"{tag} · {it['name']}\n💸 정리 매도 ({label} · 지정가) · {_num(ex)}개 × 평균 {_num(avg)}원 = 산 값 대비 {(avg / e - 1) * 100:+.2f}%")
+        return "done", avg
+    return ("market" if fall else "keep"), None
 
 
 def _fail(it, msgs, why):
@@ -658,7 +661,7 @@ def guard(st, msgs, price_fn=None):
             elif hrs >= 12 and it["peakPx"] < e * 1.03 and 6 <= now.hour < 23:
                 line, why = p * 2, "12시간 +3% 못 감"
         if LIVE and not UP and why == "+3% 지키기" and not it.get("closing"):   # 12/29: 시장가 대신 +3% 지정가를 먼저
-            r = _lock_floor(it, p, e, now, msgs)
+            r, _avg = _lock_floor(it, p, e, now, msgs)
             if r == "keep":
                 keep.append(it)
                 continue

@@ -196,6 +196,15 @@ def guard(st, msgs, price_fn=None):
         line, why = line_of(it)
         if now - _t(it["filledAt"]) >= timedelta(days=HOLD_D):
             line, why = p * 2, f"{HOLD_D}일째 정리"
+        if ct.LIVE and why in ("본절", f"최고가 -{TRAIL:g}%") and not it.get("closing"):   # 12/29: 선 1% 위까지 오면 선 가격에 지정가 · 그 아래면 바로 시장가
+            r, avg = ct._lock_floor(it, p, e, now, msgs, lp=line, trig=line * 1.01, tag=TAG, label=why)
+            if r == "keep":
+                keep.append(it)
+                continue
+            if r == "done":
+                _done(st, it, (avg / e - 1) * 100)
+                continue
+            line, why = p * 2, f"{why} 선 아래로 빠져서 시장가"
         if p > line and not it.get("closing"):
             keep.append(it)
             continue
