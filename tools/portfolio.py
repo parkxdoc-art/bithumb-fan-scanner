@@ -194,11 +194,24 @@ def run_f(title, fb20=None, fval=None, only=None):
     return r
 
 
-out += run_f("⭐ 지금 실전 (필터 없음) · 60만")
-out += run_f("① 4개 모두 비트 20일선 +2%↑일 때만", fb20=2)
-out += run_f("② 4개 모두 거래대금 30~300억만", fval=(30, 300))
-out += run_f("③ ① + ②", fb20=2, fval=(30, 300))
-out += run_f("④ 비트 +2%↑ 단타·추세선만", fb20=2, only=["단타", "추세선"])
-out += run_f("⑤ 거래대금 30억↑ 단타·추세선·스윙만", fval=(30, 1e9), only=["단타", "추세선", "스윙"])
-out += run_f("⑥ 비트 20일선 0%↑ (위이기만 하면)", fb20=0)
+# 12/30: ₿ 비트 장악형 (일봉 20일선 위 · 1시간 200 SMA 위 · 상승 장악형 · 손절 일봉 저점 · 1:3) 를 5번째로 넣으면?
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import btc_engulf as be  # noqa: E402
+start_ = min(x["a"] for v in ALL.values() for x in v)
+BT = {}
+for lab, kw in (("오늘 저점", dict(stop="today")), ("전날 저점", dict(stop="yday"))):
+    tr = []
+    be.test(**kw, trades=tr)
+    BT[lab] = [x for x in tr if x["a"] >= start_]
+    out.append(f"₿ 비트 장악형 ({lab}) 1년 단독: {len(BT[lab])}번 · 승률 {sum(x['pct'] > 0 for x in BT[lab]) / max(len(BT[lab]), 1) * 100:.0f}% · 매매마다 % 합 {sum(x['pct'] for x in BT[lab]):+.0f}%")
+ORDER.append("비트")
+CAP5["비트"] = 1
+for lab in BT:
+    for amt_b, pri in ((200000, ["스윙", "비트", "급등주", "단타", "추세선"]), (100000, ["스윙", "비트", "급등주", "단타", "추세선"]), (200000, ["스윙", "급등주", "단타", "추세선", "비트"])):
+        S["비트"] = BT[lab]
+        out += report(f"4개 + ₿ 비트 장악형 ({lab} · {amt_b // 10000}만 · {'2번째' if pri[1] == '비트' else '맨 뒤'}로 삼) · 60만", 600000, dict(A2, 비트=amt_b), CAP5, pri, order=pri)
+        out += report(f"4개 + ₿ 비트 장악형 ({lab} · {amt_b // 10000}만) · 100만", 1000000, dict(A2, 비트=amt_b), CAP5, pri, order=pri) if pri[1] == "비트" and amt_b == 200000 else []
+S.pop("비트", None)
+out += report("⭐ 지금 4개만 · 60만", 600000, A2, CAP5, NEW, order=NEW)
+out += report("⭐ 지금 4개만 · 100만", 1000000, A2, CAP5, NEW, order=NEW)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
