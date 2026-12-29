@@ -5,6 +5,7 @@
 - 매시간: 새로 체결된 종목 등록(🚀는 익절 매도 걸기) · 손절가 아래면 시장가 매도 · 팔린 종목 정리 보고
 - 15시대: 2일 RSI 70↑ 또는 5일째 → 조건부지정가 매도(장중 안 팔리면 종가 동시호가에 팔림) · 내일 살 종목 정하기
 """
+import html
 import os
 import time
 import traceback
@@ -504,7 +505,7 @@ def run(st, now, r=None):
             out.append(f"💼 예수금 {_w(summ['cash'])}원 · 들고 가요 {len([p for p in pos.values() if not p.get('selling')])}종목" + (f"\n{held_txt}" if held_txt else ""))
     except Exception as e:
         traceback.print_exc()
-        out.append(f"⚠️ 자동매매 오류: {str(e)[:150]}")
+        out.append(f"⚠️ 자동매매 오류: {html.escape(str(e)[:150])}")
     _report(out, now)
 
 

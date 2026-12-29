@@ -4,6 +4,7 @@
 - 8시대(장 시작 전): 나스닥 조건이 있는 전략이 있을 때만 간밤 나스닥 확인 (지금 쓰는 📈+🚀에는 없음)
 - 같은 날 같은 알림은 한 번만 (alerts_state_krx.json)
 """
+import html
 import json
 import os
 import sys
@@ -212,7 +213,7 @@ def main():
             kis_trade.run(st, now, r)
         except Exception as e:
             traceback.print_exc()
-            send(f"⚠️ 한투 자동매매 오류: {str(e)[:120]}")
+            send(f"⚠️ 한투 자동매매 오류: {html.escape(str(e)[:120])}")
         save(st)              # 12/22: 주문 낸 기록은 바로 저장 (뒤에서 멈춰도 남게)
     # 12/22: 16시대 — 장 마감 종가로 한투 내일 계획 다시 정하기 (백테스트·📊 모의처럼 종가 기준 지정가) · 하루 한 번
     if krx.is_trading_day(now) and now.hour == 16 and st.get("replan") != f"{now:%Y-%m-%d}":
