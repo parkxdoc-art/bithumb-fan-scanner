@@ -166,10 +166,19 @@ def register(st, sym, stop, target, be=None, be_off=False, dry=False, half=None)
                 f"이대로면 {plan}, 손절선 아래로 가면 시장가로 팔아요\n"
                 "👉 맞으면 <code>확인</code>, 아니면 <code>취소</code> (20분 안에)" + f"\n다음부터 확인 없이 하려면 끝에 <code>바로</code>: <code>관리 {sym} {_n(stop)} {_n(target)}{(" 반 " + _n(half)) if half else ""} 바로</code>")
     tps, hpx = [], None
+    ts = int(time.time())                 # 12/29: 주문 이름이 겹치면 빗썸이 거절함(해제 뒤 다시 등록할 때) → 시각을 붙여 매번 다르게
     if half:
-        oh, hpx = ct.limit_order(market, "ask", half, hq, f"mineh-{sym}")
+        oh, hpx = ct.limit_order(market, "ask", half, hq, f"mineh-{sym}-{ts}")
         tps.append(dict(id=ct._oid(oh), half=True))
-    o, tp = ct.limit_order(market, "ask", target, qty - hq if half else qty, f"mine-{sym}")
+    try:
+        o, tp = ct.limit_order(market, "ask", target, qty - hq if half else qty, f"mine-{sym}-{ts}")
+    except Exception:
+        if half:                          # 목표가 주문이 실패하면 절반 주문도 취소 (주문이 혼자 남지 않게)
+            try:
+                ct.cancel(tps[0]["id"])
+            except Exception:
+                pass
+        raise
     tps.append(dict(id=ct._oid(o)))
     item = dict(market=market, name=name, qty=qty, avg=avg, stop=stop, stop0=stop, target=tp, be=be_px, beOff=be_off or be_px is None,
                 tps=tps, entry=avg, added=f"{_now():%Y-%m-%d %H:%M}", half=hpx)
