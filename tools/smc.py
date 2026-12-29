@@ -1,4 +1,4 @@
-"""12/29 엉아: SMC(스마트 머니) 겹침 매매 — 구조 돌파(BOS) 뒤 되돌림에서 피보 0.618~0.786 · FVG(가격 공백) · 상승 추세선이 겹칠 때만 삼
+"""12/29 엉아 (2차: + 비트 상승 · 거래량 터진 파동): SMC(스마트 머니) 겹침 매매 — 구조 돌파(BOS) 뒤 되돌림에서 피보 0.618~0.786 · FVG(가격 공백) · 상승 추세선이 겹칠 때만 삼
 - 고점/저점: 앞뒤 3봉 중 가장 높은/낮은 봉 · BOS: 종가가 직전 고점 위 마감 · 파동: BOS 전 최근 저점 → BOS 뒤 고점(확정)
 - FVG: 파동 안에서 봉[k-1] 고가 < 봉[k+1] 저가 (그 사이 빈 구간) · 추세선: 파동 저점과 그 전 더 낮은 저점을 이은 선
 - 진입: 지정가(구간 윗선) 닿으면 삼 / 또는 확인형: 구간 닿은 뒤 양봉이 0.618 위로 마감하면 다음 봉 시가
@@ -34,6 +34,24 @@ def exit_(cs, k0, e, st, tg, H=48, same=True):
         if c["h"] >= tg:
             return tg / e * 100 - 100
     return cs[min(n - 1, k0 + H - 1)]["c"] / e * 100 - 100
+
+
+from datetime import datetime, timedelta
+from scanner import ema
+bd = dt.fetch_days("KRW-BTC", 420)
+_bc = [x["c"] for x in bd]
+_be = ema(_bc, 20)
+BTCD = {x["t"][:10]: _bc[k] > _be[k] for k, x in enumerate(bd) if k >= 20}
+b1 = dt.fetch("KRW-BTC", 60, 365 * 24 + 100)
+_c1 = [x["c"] for x in b1]
+_e1 = ema(_c1, 20)
+BTCH = {x["t"][:13]: _c1[k] > _e1[k] for k, x in enumerate(b1) if k >= 20}
+
+
+def btc_ok(t):
+    d = (datetime.fromisoformat(t[:10]) - timedelta(days=1)).strftime("%Y-%m-%d")
+    h = (datetime.fromisoformat(t[:13] + ":00:00") - timedelta(hours=1)).isoformat()[:13]
+    return BTCD.get(d, False) and BTCH.get(h, False)
 
 
 pool, names, _, _ = pump.hist_pool(dict(days=365, topN=60, minValue=1e9), lambda *a: None, cap=80)
@@ -81,6 +99,13 @@ for unit, days in SETS:
                 a0 = l0[-1]
                 slope = (L - cs[a0]["l"]) / (lk - a0)
                 line = lambda k, a0=a0, s=slope: cs[a0]["l"] + s * (k - a0)
+            vols = [x["v"] for x in cs]
+            vbig = False
+            for k in range(max(lk, 20), hi_k + 1):
+                av = sum(vols[k - 20:k]) / 20
+                if av > 0 and vols[k] >= av * 3:
+                    vbig = True
+                    break
             st = L * 0.995
             tg0, tg1 = H, H + (H - L) * 0.272
             touched = None
@@ -105,6 +130,15 @@ for unit, days in SETS:
                 tags.append("C 피보 + 추세선")
             if has_fvg and near_tl:
                 tags.append("D 피보 + FVG + 추세선 (셋 다)")
+            bok = btc_ok(c["t"])
+            base = [x for x in tags if not x.startswith("A")]
+            for x in base:
+                if bok:
+                    tags.append(x + " + 비트 상승")
+                if vbig:
+                    tags.append(x + " + 거래량 3배")
+                if bok and vbig:
+                    tags.append(x + " + 비트 + 거래량")
             top = min(f618, fvg[1]) if has_fvg else f618
             e_lim = min(c["o"], top)
             # 확인형: 닿은 뒤 6봉 안에 양봉이 0.618 위로 마감 → 다음 봉 시가
@@ -113,7 +147,7 @@ for unit, days in SETS:
                 v1 = exit_(cs, j + 1, e_lim, st, tg) - COST
                 for tg_tag in tags:
                     R[(tg_tag, "지정가", tg_name)].append((c["t"], v1))
-                if ck is not None and ck + 1 < n:
+                if False and ck is not None and ck + 1 < n:
                     e2 = cs[ck + 1]["o"]
                     if st < e2 < tg:
                         v2 = exit_(cs, ck + 1, e2, st, tg, same=False) - COST
