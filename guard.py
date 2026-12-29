@@ -1,4 +1,6 @@
 """정각 사이 (들고 있으면 1분마다, 없으면 10분마다): 자동매매로 들고 있는 코인의 손절·지키는 선만 확인 (매수·나머지 판단은 매시간 alerts.py)"""
+import time
+
 import alerts
 import coin_trade
 import mine
@@ -15,6 +17,43 @@ def _backup(msgs):
             live_record.main()
         except Exception as e:
             print("백업 건너뜀", type(e).__name__)
+
+
+def _near(st):
+    """12/29: 들고 있는 코인 중 정리선(손절·지키는 선) 1.5% 위 안쪽까지 온 게 있나 — 있으면 10초마다 다시 확인"""
+    lines = []
+    for it in st.get("auto", []):
+        if it.get("state") == "hold" and it.get("entry"):
+            e = float(it["entry"])
+            pk = max(float(it.get("peakPx") or e), e)
+            lines.append((it["market"], e * 1.04 if (not coin_trade.UP and pk >= e * 1.07) else e * 0.95))
+            if it.get("lockId"):
+                lines.append((it["market"], 9e18))      # +3% 지정가 걸어둔 중 → 계속 빨리
+    for it in st.get("tlauto", []):
+        if it.get("state") == "hold" and it.get("entry"):
+            e = float(it["entry"])
+            pk = max(float(it.get("peakPx") or e), e)
+            lines.append((it["market"], e * (1 + tl_trade.LOCK_TO / 100) if pk >= e * (1 + tl_trade.LOCK_AT / 100) else e * (1 - tl_trade.STOP / 100)))
+    for it in st.get("dayauto", []):
+        if it.get("state") == "hold" and it.get("stopPx"):
+            lines.append((it["market"], float(it["stopPx"])))
+    for it in st.get("swauto", []):
+        if it.get("state") == "hold" and it.get("entry"):
+            lines.append((it["market"], swing_trade.line_of(it)[0]))
+    if not lines:
+        return False
+    try:
+        px = coin_trade._prices(sorted({m for m, _ in lines}))
+    except Exception:
+        return False
+    return any(px.get(m) and px[m] <= ln * 1.015 for m, ln in lines)
+
+
+def _pass(st, msgs):
+    coin_trade.guard(st, msgs)
+    tl_trade.guard(st, msgs)            # 12/26: 📐 추세선 실전 (손절 -3% · +5%→+2% · 10일)
+    day_trade.guard(st, msgs)           # 12/27: ⚡ 단타 실전 (손절가 · 16시간)
+    swing_trade.guard(st, msgs)         # 12/28: 📈 스윙 실전 (손절 · +8% 본절 · 최고가 -15% · 20일)
 
 
 def main():
@@ -34,10 +73,13 @@ def main():
         _backup(msgs)
         return 0 if mine.ON else 3   # 지키미가 켜져 있으면 1분마다 (명령에 빨리 답하게) · 꺼져 있고 봇 코인도 없으면 10분 쉼
     try:
-        coin_trade.guard(st, msgs)
-        tl_trade.guard(st, msgs)            # 12/26: 📐 추세선 실전 (손절 -3% · +5%→+2% · 10일)
-        day_trade.guard(st, msgs)           # 12/27: ⚡ 단타 실전 (손절가 · 16시간)
-        swing_trade.guard(st, msgs)         # 12/28: 📈 스윙 실전 (손절 · +8% 본절 · 최고가 -15% · 20일)
+        _pass(st, msgs)
+        # 12/29 엉아: 정리선 근처면 1분 기다리지 않고 10초마다 5번 더 확인 (급하게 빠질 때 덜 밀려서 팔리게)
+        for _ in range(5):
+            if not _near(st):
+                break
+            time.sleep(10)
+            _pass(st, msgs)
         st["guardErr"] = 0
     except Exception as e:
         print("1분 확인 실패", type(e).__name__)

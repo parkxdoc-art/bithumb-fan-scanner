@@ -526,6 +526,80 @@ def close_pos(it, price=None):
     return True, ex, f"{_num(ex)}개 매도 완료"
 
 
+def _place_lock(it, lp):
+    """12/29 엉아: +7% 찍고 내려오면 +3% 가격에 지정가 매도를 미리 걸어둠 (시장가로 팔다 아래로 밀리는 것 막기)
+    익절(+15%) 지정가를 먼저 취소 → 코인이 풀리면 → 남은 봇 수량을 +3% 지정가로 · 이 주문도 tps에 넣어서 close_pos가 취소·계산하게"""
+    sold = 0.0
+    for t in it.get("tps", []):
+        if not t.get("id") or t.get("gone"):
+            continue
+        o = get_order(t["id"])
+        if o.get("state") == "wait":
+            cancel(t["id"])
+            t["byBot"] = True
+            for _ in range(5):
+                time.sleep(1)
+                o = get_order(t["id"])
+                if o.get("state") != "wait":
+                    break
+        sold += float(o.get("executed_volume") or 0)
+        t["done"] = o.get("state") != "wait"
+    need = float(it.get("qty") or 0) - sold - float(it.get("soldMkt") or 0)
+    if need * lp < 5000:
+        return False
+    coin = it["market"].split("-")[1]
+    bal = 0.0
+    for _ in range(6):
+        bal = float((accounts().get(coin) or {}).get("balance") or 0)
+        if bal >= need * 0.999:
+            break
+        time.sleep(1)
+    q = math.floor(min(bal, need) * 1e8) / 1e8
+    if q * lp < 5000:
+        return False
+    tk = tick(lp)
+    o, p2 = limit_order(it["market"], "ask", math.ceil(lp / tk - 1e-9) * tk, q, f"lock-{int(time.time())}")
+    it.setdefault("tps", []).append(dict(pct=3, px=p2, q=q, id=_oid(o), lock=True))
+    it.update(lockId=_oid(o), lockPx=p2, lockQ=q)
+    return True
+
+
+def _lock_floor(it, p, e, now, msgs):
+    """돌려줌: keep(그대로 둠) / done(지정가로 다 팔림) / market(시장가로 정리해야 함)"""
+    from datetime import datetime as _dt
+    lp = e * 1.03
+    if not it.get("lockId"):
+        if p > e * 1.04:                 # 아직 +4% 위 → 1분(가까우면 10초)마다 지켜보기만
+            return "keep"
+        try:
+            if not _place_lock(it, lp):
+                return "market"
+        except Exception as ex:
+            msgs.append(f"{TAG} · {it['name']}\n⚠️ +3% 지정가 매도를 못 걸어서 시장가로 정리해요 ({str(ex)[:80]})")
+            return "market"
+        it["lockAt"] = it["lockChk"] = f"{now:%Y-%m-%d %H:%M:%S}"
+        msgs.append(f"{TAG} · {it['name']}\n🔒 +7% 찍고 내려와서 +3% {_num(it['lockPx'])}원에 지정가 매도를 걸었어요 "
+                    f"(지금 {_num(p)}원 · 10분 안에 안 팔리거나 산 값 근처까지 빠지면 시장가로 정리)")
+        return "keep"
+    t0 = _dt.strptime(it["lockAt"], "%Y-%m-%d %H:%M:%S")
+    tc = _dt.strptime(it.get("lockChk") or it["lockAt"], "%Y-%m-%d %H:%M:%S")
+    fall = p < e * 1.005 or now - t0 >= timedelta(minutes=10)
+    if not fall and now - tc < timedelta(seconds=50):
+        return "keep"
+    it["lockChk"] = f"{now:%Y-%m-%d %H:%M:%S}"
+    o = get_order(it["lockId"])
+    ex = float(o.get("executed_volume") or 0)
+    if o.get("state") == "done" or ex >= float(it["lockQ"]) * 0.999:
+        try:
+            funds = float(o.get("executed_funds") or 0) or sum(float(x.get("funds") or 0) for x in o.get("trades") or [])
+            avg = funds / ex if funds and ex else float(it["lockPx"])
+        except Exception:
+            avg = float(it["lockPx"])
+        msgs.append(f"{TAG} · {it['name']}\n💸 정리 매도 (+3% 지키기 · 지정가) · {_num(ex)}개 × 평균 {_num(avg)}원 = 산 값 대비 {(avg / e - 1) * 100:+.2f}%")
+        return "done"
+    return "market" if fall else "keep"
+
+
 def _fail(it, msgs, why):
     """정리 매도 실패: 처음·3번째·이후 30번마다 알림 (1분마다 같은 알림이 쏟아지지 않게)"""
     it["sellFail"] = int(it.get("sellFail") or 0) + 1
@@ -581,6 +655,14 @@ def guard(st, msgs, price_fn=None):
                 line, why = p * 2, "3일 정리"
             elif hrs >= 12 and it["peakPx"] < e * 1.03 and 6 <= now.hour < 23:
                 line, why = p * 2, "12시간 +3% 못 감"
+        if LIVE and not UP and why == "+3% 지키기" and not it.get("closing"):   # 12/29: 시장가 대신 +3% 지정가를 먼저
+            r = _lock_floor(it, p, e, now, msgs)
+            if r == "keep":
+                keep.append(it)
+                continue
+            if r == "done":
+                continue
+            line, why = p * 2, "+3% 지정가가 안 팔려서 시장가"
         if p > line and not it.get("closing"):
             keep.append(it)
             continue
