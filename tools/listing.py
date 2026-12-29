@@ -46,7 +46,9 @@ def notices(days=365):
 
 
 def bars(market, unit, to, count):
-    raw = scanner._get(f"/candles/minutes/{unit}", {"market": market, "count": count, "to": to.strftime("%Y-%m-%dT%H:%M:%S") + "+09:00"})
+    raw = scanner._get(f"/candles/minutes/{unit}", {"market": market, "count": count, "to": to.strftime("%Y-%m-%d %H:%M:%S")})   # 빗썸: KST 'yyyy-MM-dd HH:mm:ss'
+    if not isinstance(raw, list):
+        raise RuntimeError(str(raw)[:80])
     return [dict(o=float(x["opening_price"]), h=float(x["high_price"]), l=float(x["low_price"]), c=float(x["trade_price"]),
                  t=datetime.fromisoformat(x["candle_date_time_kst"][:19])) for x in reversed(raw)]
 
