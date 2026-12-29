@@ -61,35 +61,21 @@ def summ(name, tr, unit=1.0):
             f"4구간 {' / '.join(f'{x:+.0f}' for x in q)} | 큰 수익 5번 빼면 {sum(sv[:-5]):+.0f}%")
 
 
-out = ["[빗썸] 이평선 정배열(5 > 25 > 75) + 5일선 이탈 뒤 회복 매수 · 손절 25일선 · 익절 1:2  (통과: 4구간 모두 + · 큰 수익 5번 빼도 + · 30번↑)"]
-VB = (("⭐ 5>25>75 · 1:2", dict(mas=[5, 25, 75])), ("5>25>75 · 1:3", dict(mas=[5, 25, 75], rr=3.0)),
-      ("5>25>75 · 1:1.5", dict(mas=[5, 25, 75], rr=1.5)), ("5>25>75 · 최근 3일 안 이탈", dict(mas=[5, 25, 75], look=3)))
-D = dt.fetch_days("KRW-BTC", 9 * 365 + 120)
-H4 = dt.fetch("KRW-BTC", 240, 9 * 365 * 6 + 600)
-for lab, cs_, cost, hold in (("① 비트코인 일봉 9년", D, 0.2, 30), ("② 비트코인 4시간봉 9년 (5·25·75봉)", H4, 0.2, 180)):
+out = ["[빗썸] 비트코인 5 > 25 > 75 정배열 + 5선 이탈 뒤 회복 · 손절 25선 · 1시간봉 / 15분봉 (통과: 4구간 모두 + · 큰 수익 5번 빼도 + · 30번↑) · 비용 왕복 0.2%"]
+VB = (("⭐ 1:2", dict(mas=[5, 25, 75])), ("1:3", dict(mas=[5, 25, 75], rr=3.0)), ("1:1.5", dict(mas=[5, 25, 75], rr=1.5)),
+      ("최근 3봉 안 이탈 · 1:2", dict(mas=[5, 25, 75], look=3)))
+H1 = dt.fetch("KRW-BTC", 60, 9 * 365 * 24 + 300)
+M15 = dt.fetch("KRW-BTC", 15, 3 * 365 * 96 + 300)
+for lab, cs_, hold in (("① 1시간봉 9년", H1, 24 * 7), ("② 15분봉 3년", M15, 96 * 3)):
     out.append(f"\n■ {lab} ({cs_[76]['t'][:10]} ~ {cs_[-1]['t'][:10]})")
     for name, kw in VB:
-        tr = trades(cs_, cost=cost, hold=hold, **kw)
-        eq = 1.0
-        for x in tr:
-            eq *= 1 + x["pct"] / 100
-        out.append(summ(name, tr) + f" | 통장 전부 넣으면 {(eq - 1) * 100:+.0f}%")
-out.append(f"참고: 비트 그냥 들고 있기 {(D[-1]['c'] / D[76]['c'] - 1) * 100:+.0f}%")
-pool, names, _, note = pump.hist_pool(dict(days=730, topN=150, minValue=1e9), lambda *a: None, cap=200)
-for lab, unit, days, hold in (("③ 빗썸 알트 일봉 2년", "D", 730, 30), ("④ 빗썸 알트 4시간봉 1년", 240, 365, 180)):
-    out.append(f"\n■ {lab} (코인 {len(pool)}개)")
-    for name, kw in VB + (("5>25>75 · 그날 거래대금 30억↑", dict(mas=[5, 25, 75], minval=3e9 if unit == "D" else 3e9 / 6)),):
-        allt = []
-        for m in pool:
-            if m == "KRW-BTC":
-                continue
-            try:
-                cs = dt.fetch_days(m, days + 90) if unit == "D" else dt.fetch(m, 240, days * 6 + 100)
-            except Exception:
-                continue
-            if len(cs) < 150:
-                continue
-            allt += trades(cs, cost=0.6, hold=hold, **kw)
-        allt.sort(key=lambda x: x["t"])
-        out.append(summ(name, allt))
+        for mr, ml in ((0, ""), (1.0, " · 손절폭 1%↑만")):
+            tr = [x for x in trades(cs_, cost=0.2, hold=hold, **kw) if x["risk"] >= mr]
+            eq, pk, dd = 1.0, 1.0, 0.0
+            for x in tr:
+                eq *= 1 + x["pct"] / 100
+                pk = max(pk, eq)
+                dd = min(dd, eq / pk - 1)
+            out.append(summ(name + ml, tr) + f" | 통장 전부 넣으면 {(eq - 1) * 100:+.0f}% · 가장 크게 빠진 폭 {dd * 100:.0f}%")
+    out.append(f"참고: 그 기간 그냥 들고 있기 {(cs_[-1]['c'] / cs_[76]['c'] - 1) * 100:+.0f}%")
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
