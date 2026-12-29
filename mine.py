@@ -5,6 +5,7 @@
   관리 ME 46 60 본전 55   → 55에 닿으면 손절선을 평단으로 올림 (안 쓰면 평단과 목표의 가운데에서 올림)
   관리 ME 46 60 본전 끔   → 본전 올리기 안 씀
   관리 ME 46 60 바로      → 확인 없이 바로 시작 (손절·목표가 주문 바로 걸기)
+  관리 ME 46 60 반 53     → 12/29: 53에 절반 팔고(지정가) → 팔리면 나머지는 손절선을 평단으로 올려 본전 지키며 60까지
   목록                    → 관리 중인 코인 보기
   해제 ME                 → 관리 그만 (목표가 매도 주문만 취소, 코인은 그대로)
 
@@ -43,6 +44,8 @@ def _pct(a, b):
 
 def _line(m):
     be = ("끔" if m.get("beOff") else ("✅ 올림 (손절=평단)" if m.get("beDone") else f"{_n(m['be'])} 닿으면 평단으로"))
+    if m.get("half"):
+        be = ("✅ 절반 팔림 → 나머지 손절=평단" if m.get("halfDone") else f"{_n(m['half'])}에 절반 팔면 나머지는 평단으로")
     return (f"<b>{m['name']}</b> ({m['market'][4:]}) · {ct._num(m['qty'])}개 · 평단 {_n(m['avg'])}\n"
             f"  손절 {_n(m['stop'])} ({_pct(m['stop'], m['avg'])}) · 목표 {_n(m['target'])} ({_pct(m['target'], m['avg'])}) · 본전 {be}")
 
@@ -97,31 +100,33 @@ def handle(st, txt):
             return "🛡️ 확인할 등록이 없어요. 먼저 <code>관리 ME 46 60</code>처럼 보내 주세요"
         if time.time() - pd["at"] > 1200:
             return f"🛡️ {pd['sym']} 등록 확인 시간(20분)이 지났어요. 다시 <code>관리 …</code>부터 보내 주세요"
-        return register(st, pd["sym"], pd["stop"], pd["target"], pd["be"], pd["beOff"])
+        return register(st, pd["sym"], pd["stop"], pd["target"], pd["be"], pd["beOff"], half=pd.get("half"))
     if t in ("취소", "등록취소"):
         pd = st.pop("minePending", None)
         return f"🛡️ {pd['sym']} 등록을 취소했어요 (주문 안 걸었어요)" if pd else "🛡️ 취소할 등록이 없어요"
-    m = re.fullmatch(r"관리\s+([A-Za-z0-9]+)\s+([\d.,]+)\s+([\d.,]+)(?:\s+본전\s*(끔|[\d.,]+))?(\s+바로)?", t)
+    m = re.fullmatch(r"관리\s+([A-Za-z0-9]+)\s+([\d.,]+)\s+([\d.,]+)(?:\s+반\s*([\d.,]+))?(?:\s+본전\s*(끔|[\d.,]+))?(\s+바로)?", t)
     if m:
         f = lambda s: float(s.replace(",", ""))
-        be = m.group(4)
+        be = m.group(5)
         sym, stop, target = m.group(1).upper(), f(m.group(2)), f(m.group(3))
+        half = f(m.group(4)) if m.group(4) else None
         bep, off = (None if be in (None, "끔") else f(be)), be == "끔"
-        if m.group(5):                      # 끝에 '바로'를 붙이면 확인 없이 바로 시작
-            return register(st, sym, stop, target, bep, off)
-        out = register(st, sym, stop, target, bep, off, dry=True)
+        if m.group(6):                      # 끝에 '바로'를 붙이면 확인 없이 바로 시작
+            return register(st, sym, stop, target, bep, off, half=half)
+        out = register(st, sym, stop, target, bep, off, dry=True, half=half)
         if out.startswith("🛡️ <b>등록 확인"):
-            st["minePending"] = dict(sym=sym, stop=stop, target=target, be=bep, beOff=off, at=time.time())
+            st["minePending"] = dict(sym=sym, stop=stop, target=target, be=bep, beOff=off, half=half, at=time.time())
         return out
     if t.startswith(("관리", "해제")):
         return ("🛡️ 명령 모양이 달라요. 이렇게 보내 주세요\n"
                 "<code>관리 ME 46 60</code> → 손절 46 · 목표 60\n<code>관리 ME 46 60 본전 55</code>\n"
+                "<code>관리 ME 46 60 반 53</code> → 53에 절반 팔고 나머지는 본전 지키며 60까지\n"
                 "<code>목록</code> · <code>해제 ME</code>")
     return None
 
 
 # ───────────── 등록 · 해제 ─────────────
-def register(st, sym, stop, target, be=None, be_off=False, dry=False):
+def register(st, sym, stop, target, be=None, be_off=False, dry=False, half=None):
     market = "KRW-" + sym
     mine = st.setdefault("mine", [])
     if any(x["market"] == market for x in mine):
@@ -145,18 +150,33 @@ def register(st, sym, stop, target, be=None, be_off=False, dry=False):
         return (f"🛡️ {sym} 팔 수 있는 수량이 없어요 (보유 {ct._num(qty)}개"
                 + (f", 주문에 묶인 {ct._num(locked)}개 — 앱에서 기존 매도 주문을 취소하고 다시 등록해 주세요" if locked else "") + ")")
     qty = int(qty * 1e8) / 1e8
+    if half is not None:                  # 12/29: 절반 익절 뒤 본전 — 본전 올리기는 '절반 팔림'으로 대신함
+        if not (price < half < target):
+            return f"🛡️ 절반 팔 가격은 지금가 {_n(price)}보다 높고 목표 {_n(target)}보다 낮아야 해요"
+        hq = int(qty / 2 * 1e8) / 1e8
+        if hq * half < 5500 or (qty - hq) * target < 5500:
+            return f"🛡️ 절반씩 나누면 최소 주문(5천 원)보다 작아져요 (보유 약 {qty * price:,.0f}원)"
+        be, be_off = None, True
     be_px = None if be_off else (be or (avg + (target - avg) / 2 if target > avg else None))
     if dry:
-        prev = dict(market=market, name=name, qty=qty, avg=avg, stop=stop, target=target, be=be_px, beOff=be_off or be_px is None)
+        prev = dict(market=market, name=name, qty=qty, avg=avg, stop=stop, target=target, be=be_px, beOff=be_off or be_px is None, half=half)
+        plan = (f"<b>{_n(half)}에 {ct._num(hq)}개(절반)</b> · <b>{_n(target)}에 나머지 {ct._num(qty - hq)}개</b> 지정가 매도를 걸고, 절반이 팔리면 나머지 손절선을 평단으로 올려요"
+                if half else f"목표가 {_n(target)}에 <b>{ct._num(qty)}개 전부</b> 지정가 매도를 걸고")
         return ("🛡️ <b>등록 확인</b> — 아직 주문 안 걸었어요\n" + _line(prev) + f"\n지금가 {_n(price)} · 금액 약 {qty * price:,.0f}원\n"
-                f"이대로면 목표가 {_n(target)}에 <b>{ct._num(qty)}개 전부</b> 지정가 매도를 걸고, 손절선 아래로 가면 시장가로 팔아요\n"
-                "👉 맞으면 <code>확인</code>, 아니면 <code>취소</code> (20분 안에)" + f"\n다음부터 확인 없이 하려면 끝에 <code>바로</code>: <code>관리 {sym} {_n(stop)} {_n(target)} 바로</code>")
-    o, tp = ct.limit_order(market, "ask", target, qty, f"mine-{sym}")
+                f"이대로면 {plan}, 손절선 아래로 가면 시장가로 팔아요\n"
+                "👉 맞으면 <code>확인</code>, 아니면 <code>취소</code> (20분 안에)" + f"\n다음부터 확인 없이 하려면 끝에 <code>바로</code>: <code>관리 {sym} {_n(stop)} {_n(target)}{(" 반 " + _n(half)) if half else ""} 바로</code>")
+    tps, hpx = [], None
+    if half:
+        oh, hpx = ct.limit_order(market, "ask", half, hq, f"mineh-{sym}")
+        tps.append(dict(id=ct._oid(oh), half=True))
+    o, tp = ct.limit_order(market, "ask", target, qty - hq if half else qty, f"mine-{sym}")
+    tps.append(dict(id=ct._oid(o)))
     item = dict(market=market, name=name, qty=qty, avg=avg, stop=stop, stop0=stop, target=tp, be=be_px, beOff=be_off or be_px is None,
-                tps=[dict(id=ct._oid(o))], entry=avg, added=f"{_now():%Y-%m-%d %H:%M}")
+                tps=tps, entry=avg, added=f"{_now():%Y-%m-%d %H:%M}", half=hpx)
     mine.append(item)
-    return ("🛡️ <b>관리 시작</b>\n" + _line(item) + f"\n지금가 {_n(price)} · 목표가 {_n(tp)}에 지정가 매도 걸었어요\n"
-            "손절선 아래로 내려가면 1분 안에 시장가로 팔아요")
+    return ("🛡️ <b>관리 시작</b>\n" + _line(item) + f"\n지금가 {_n(price)} · "
+            + (f"{_n(hpx)}에 절반 · {_n(tp)}에 나머지 지정가 매도 걸었어요\n" if half else f"목표가 {_n(tp)}에 지정가 매도 걸었어요\n")
+            + "손절선 아래로 내려가면 1분 안에 시장가로 팔아요")
 
 
 def release(st, sym):
@@ -200,13 +220,28 @@ def guard(st, msgs, price_fn=None):
             if new < p:
                 it["stop"] = new
                 msgs.append(f"🛡️ {it['name']} {_n(it['be'])} 닿음 → 손절선을 평단 {_n(new)}으로 올렸어요 (이제 최소 본전)")
+        # 12/29 절반 가격 근처: 5분마다 체결 확인 → 팔렸으면 나머지 손절선을 평단으로
+        if it.get("half") and not it.get("halfDone") and p >= it["half"] * 0.995:
+            last = it.get("hchk") or ""
+            if not last or now - datetime.strptime(last, "%Y-%m-%d %H:%M") >= timedelta(minutes=5):
+                it["hchk"] = f"{now:%Y-%m-%d %H:%M}"
+                try:
+                    o = ct.get_order(it["tps"][0]["id"])
+                    if o.get("state") == "done":
+                        it["halfDone"] = it["beDone"] = True
+                        new = max(it["stop"], it["avg"] * (1 + FEE_PAD))
+                        if new < p:
+                            it["stop"] = new
+                        msgs.append(f"💰 {it['name']} 절반 {_n(it['half'])}에 팔렸어요 ({_pct(it['half'], it['avg'])}) → 나머지 손절선을 평단 {_n(it['stop'])}으로 올렸어요 (목표 {_n(it['target'])})")
+                except Exception as e:
+                    print("절반 체결 확인 실패", type(e).__name__)
         # 목표가 근처: 5분마다 체결 확인
         if p >= it["target"] * 0.995:
             last = it.get("tchk") or ""
             if not last or now - datetime.strptime(last, "%Y-%m-%d %H:%M") >= timedelta(minutes=5):
                 it["tchk"] = f"{now:%Y-%m-%d %H:%M}"
                 try:
-                    o = ct.get_order(it["tps"][0]["id"])
+                    o = ct.get_order(it["tps"][-1]["id"])
                     if o.get("state") == "done":
                         msgs.append(f"🎉 {it['name']} 목표가 {_n(it['target'])} 매도 완료 ({_pct(it['target'], it['avg'])}) · 관리 끝")
                         continue
@@ -225,7 +260,7 @@ def guard(st, msgs, price_fn=None):
             if q == 0 and "이미 취소" in info:
                 msgs.append(f"🛡️ {it['name']} 목표가 매도 주문이 앱에서 취소돼 있어서 관리를 끝냈어요 (팔지 않음) · 코인 확인해 주세요")
                 continue
-            why = "본전 지키기" if it.get("beDone") and it["stop"] > it["stop0"] else "손절"
+            why = ("절반 판 뒤 본전 지키기" if it.get("halfDone") else "본전 지키기") if it.get("beDone") and it["stop"] > it["stop0"] else "손절"
             msgs.append(f"{'🔒' if why == '본전 지키기' else '🔴'} {it['name']} {why} 매도 · 지금가 {_n(p)} ({_pct(p, it['avg'])}) · {info} · 관리 끝")
             continue
         keep.append(it)
