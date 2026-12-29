@@ -60,7 +60,50 @@ def sim(cs, k0, e, tp=10, sl=5):
     return cs[-1]["c"] / e * 100 - 100
 
 
+def upbit_get(path, params):
+    """업비트 공개 시세 API (공식)"""
+    for k in range(4):
+        r = requests.get("https://api.upbit.com/v1" + path, params=params, timeout=15)
+        if r.status_code == 429:
+            time.sleep(1 + k)
+            continue
+        return r.json()
+    return []
+
+
+def guess_notices(days=365):
+    """공지 기록을 못 받으면: 업비트 원화 마켓 첫 거래 시각을 공식 시세 API로 찾고, 그 전 빗썸 1분봉이 처음 +3% 튄 시각을 '공지 추정'으로"""
+    ups = [m["market"] for m in upbit_get("/market/all", {"isDetails": "false"}) if m["market"].startswith("KRW-")]
+    cut = datetime.now() - timedelta(days=days)
+    res = []
+    for m in ups:
+        d = upbit_get("/candles/days", {"market": m, "count": 200})
+        time.sleep(0.12)
+        if not d:
+            continue
+        if len(d) >= 200:
+            d2 = upbit_get("/candles/days", {"market": m, "count": 200, "to": d[-1]["candle_date_time_utc"][:19] + "Z"})
+            time.sleep(0.12)
+            if not d2 or len(d2) >= 200:
+                continue
+            d = d2
+        day = min(datetime.fromisoformat(x["candle_date_time_kst"][:19]) for x in d)
+        if day < cut:
+            continue
+        mm = upbit_get("/candles/minutes/1", {"market": m, "count": 200, "to": (day + timedelta(hours=15)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        time.sleep(0.12)
+        if not mm:
+            continue
+        t_open = min(datetime.fromisoformat(x["candle_date_time_kst"][:19]) for x in mm)
+        res.append(dict(t_open=t_open, title=f"(업비트 첫 거래 {t_open:%m-%d %H:%M})", syms=[m[4:]]))
+    return res
+
+
 ns = notices()
+GUESS = not ns
+if GUESS:
+    print("공지 기록을 못 받아서 업비트 첫 거래 시각 + 빗썸 1분봉 첫 급등으로 공지 시각을 추정해요", flush=True)
+    ns = guess_notices()
 mk = dict(scanner.krw_markets())
 print("업비트 원화 상장 공지", len(ns), "개", flush=True)
 rows, skip = [], []
@@ -70,6 +113,19 @@ for n in ns:
         if m not in mk:
             skip.append(f"{s}(빗썸에 없음)")
             continue
+        if GUESS:
+            try:
+                w = []
+                for back in (0, 200, 400):                  # 업비트 첫 거래 전 약 10시간 빗썸 1분봉
+                    w = bars(m, 1, n["t_open"] - timedelta(minutes=back), 200) + w
+            except Exception as e:
+                skip.append(f"{s}(오류 {str(e)[:40]})")
+                continue
+            best = next((k for k in range(1, len(w)) if w[k]["h"] / w[k - 1]["c"] - 1 >= 0.03), None)
+            if best is None:
+                skip.append(f"{s}(공지 시각 못 찾음)")
+                continue
+            n = dict(n, t=w[best]["t"])
         try:
             one = bars(m, 1, n["t"] + timedelta(minutes=185), 200)       # 공지 15분 전 ~ 3시간 5분 뒤
             hr = bars(m, 60, n["t"] + timedelta(hours=26), 52)           # 공지 하루 전 ~ 하루 뒤
@@ -100,11 +156,12 @@ for n in ns:
         time.sleep(0.15)
 
 avg = lambda xs: sum(xs) / len(xs) if xs else 0
-out = [f"[빗썸] 업비트 원화 상장 공지 뒤 빗썸 가격 (1년 · 공지 {len(ns)}개 · 빗썸에 있던 코인 {len(rows)}개)",
+out = [f"[빗썸] 업비트 원화 상장 공지 뒤 빗썸 가격 (1년 · 공지 {len(ns)}개 · 빗썸에 있던 코인 {len(rows)}개)"
+       + (" ⚠️ 공지 기록을 못 받아서 '업비트 첫 거래 전 빗썸 1분봉이 처음 +3% 튄 시각'을 공지 시각으로 추정" if GUESS else ""),
        "공지 시각 | 코인 | 공지 전 24h | 공지 때 가격 | 5분 최고 | 30분 최고 | 3시간 최고 | 1분 늦게 산 값 → 1h / 3h / 24h | 5분 늦게 → 1h / 3h / 24h"]
 f = lambda v: "-" if v is None else f"{v:+.1f}%"
 for r in sorted(rows, key=lambda r: r["t"]):
-    out.append(f"{r['t']:%m-%d %H:%M} ({'월화수목금토일'[r['t'].weekday()]}) | {r['name']}({r['s']}) | {f(r['pre'])} | {r['p0']:g} | {f(r['m5'])} | {f(r['m30'])} | {f(r['m180'])} | "
+    out.append(f"{r['t']:%y-%m-%d %H:%M} ({'월화수목금토일'[r['t'].weekday()]}) | {r['name']}({r['s']}) | {f(r['pre'])} | {r['p0']:g} | {f(r['m5'])} | {f(r['m30'])} | {f(r['m180'])} | "
                f"{f(r['e1'])} → {f(r['h1_1'])} / {f(r['h3_1'])} / {f(r['d1_1'])} | {f(r['e5'])} → {f(r['h1_5'])} / {f(r['h3_5'])} / {f(r['d1_5'])}")
 if rows:
     out.append("\n■ 평균")
