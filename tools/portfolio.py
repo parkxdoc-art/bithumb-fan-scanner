@@ -80,7 +80,7 @@ print("추세선", len(S["추세선"]), f"{(time.time() - t0) / 60:.0f}분", flu
 ORDER = ["스윙", "단타", "추세선", "급등주"]
 
 
-def sim(cash0, amt, cap, use, comp=False, order=None):
+def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
     order = order or ORDER
     ev = []
     for k in use:
@@ -102,6 +102,8 @@ def sim(cash0, amt, cap, use, comp=False, order=None):
                 skip[k]["slot"] += 1
                 continue
             a_ = (cash + inv) * amt[k] / cash0 if comp else amt[k]
+            if mult:
+                a_ *= mult(x)
             if cash < a_:
                 skip[k]["cash"] += 1
                 continue
@@ -135,8 +137,8 @@ def sim(cash0, amt, cap, use, comp=False, order=None):
     return taken, skip, mon, by, cum, dd
 
 
-def report(title, cash0, amt, cap, use, comp=False, order=None):
-    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use, comp, order)
+def report(title, cash0, amt, cap, use, comp=False, order=None, mult=None):
+    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use, comp, order, mult)
     w = [x for x in taken if x[2] > 0]
     out = [f"\n■ {title}",
            f"매매 {len(taken)}번 · 승률 {len(w) / max(len(taken), 1) * 100:.0f}% · 1년 손익 {cum / 10000:+.1f}만 ({cum / cash0 * 100:+.1f}%) · 최대 손실 구간 {dd / 10000:.1f}만"]
@@ -194,25 +196,26 @@ def run_f(title, fb20=None, fval=None, only=None):
     return r
 
 
-# 12/30: 📶 정배열 눌림 (비트·이더·리플 1시간봉 5>25>75 + 일봉 25일선 위 + 4시간 정배열 + 1R 본전 · 1:2)
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ma_1h  # noqa: E402
-start_ = min(x["a"] for v in ALL.values() for x in v)
-T3 = [dict(x, m=x["m"]) for x in ma_1h.trades3() if x["a"] >= start_]
-vs = [x["pct"] for x in T3]
-q = [sum(vs[k * len(vs) // 4:(k + 1) * len(vs) // 4]) for k in range(4)] if vs else []
-out.append(f"📶 정배열 눌림 최근 1년 단독: {len(T3)}번 · 승률 {sum(v > 0 for v in vs) / max(len(vs), 1) * 100:.0f}% · 한 번 평균 {sum(vs) / max(len(vs), 1):+.2f}% · 4구간 {' / '.join(f'{x:+.0f}' for x in q)}"
-           + " · 코인별 " + " ".join(f"{c[4:]} {sum(1 for x in T3 if x['m'] == c)}번 {sum(x['pct'] for x in T3 if x['m'] == c):+.0f}%" for c in ("KRW-BTC", "KRW-ETH", "KRW-XRP")))
-for k_ in range(1, 13):
-    pass
-ORDER.append("정배열")
-S["정배열"] = T3
-for amt_b, cap_b, pri in ((100000, 3, ["스윙", "정배열", "급등주", "단타", "추세선"]), (200000, 3, ["스윙", "정배열", "급등주", "단타", "추세선"]),
-                          (100000, 3, ["스윙", "급등주", "단타", "추세선", "정배열"]), (50000, 3, ["스윙", "급등주", "단타", "추세선", "정배열"])):
-    CAP5["정배열"] = cap_b
-    for cash0 in (600000, 1000000):
-        out += report(f"4개 + 📶 정배열 눌림 ({amt_b // 10000}만 × {cap_b}칸 · {'2번째' if pri[1] == '정배열' else '맨 뒤'}로 삼) · {cash0 // 10000}만", cash0, dict(A2, 정배열=amt_b), CAP5, pri, order=pri)
-S.pop("정배열", None)
-out += report("⭐ 지금 4개만 · 60만", 600000, A2, CAP5, NEW, order=NEW)
-out += report("⭐ 지금 4개만 · 100만", 1000000, A2, CAP5, NEW, order=NEW)
+# 12/30 엉아: 장 분위기 좋을 때(살 때 비트 일봉이 20일선 위) 금액 키우기 · 100만 원
+def mk_mult(good, bad, mid=None, cut=0.0, hi=2.0):
+    def f(x):
+        b = x.get("b20", 0)
+        if mid is not None:
+            return good if b >= hi else (mid if b >= cut else bad)
+        return good if b >= cut else bad
+    return f
+
+
+gd = [x for v in ALL.values() for x in v]
+out.append(f"살 때 비트가 20일선 위였던 매매 {sum(1 for x in gd if x['b20'] >= 0)}번 · 아래 {sum(1 for x in gd if x['b20'] < 0)}번")
+for cash0 in (1000000, 600000):
+    w = f"{cash0 // 10000}만"
+    out.append(f"\n========== 통장 {w} ==========")
+    out += report(f"⭐ 지금 (금액 고정) · {w}", cash0, A2, CAP5, NEW, order=NEW)
+    out += report(f"① 좋을 때 1.5배 · 나쁠 때 그대로 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(1.5, 1.0))
+    out += report(f"② 좋을 때 2배 · 나쁠 때 그대로 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(2.0, 1.0))
+    out += report(f"③ 좋을 때 1.5배 · 나쁠 때 절반 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(1.5, 0.5))
+    out += report(f"④ 좋을 때 2배 · 나쁠 때 절반 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(2.0, 0.5))
+    out += report(f"⑤ 아주 좋을 때(+2%↑) 2배 · 위(0~2%) 1배 · 아래 절반 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(2.0, 0.5, mid=1.0))
+    out += report(f"⑥ 아주 좋을 때(+2%↑) 1.5배 · 나머지 그대로 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(1.5, 1.0, cut=2.0))
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
