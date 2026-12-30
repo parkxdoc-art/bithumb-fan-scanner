@@ -81,7 +81,19 @@ def _when(s):
 
 def _bot(o):
     cid = str(o.get("client_order_id") or "")
-    return cid.startswith("pump-") or cid.startswith("tp")
+    # 12/30: 손절(cut)·지키기(lock)·추세선(tl)·단타(day)·스윙(sw) 주문도 자동매매로 인정
+    return cid.startswith(("pump-", "tp", "cut", "lock-", "tl-", "tltp", "day-", "daytp", "sw-"))
+
+
+def _how(o):
+    cid = str(o.get("client_order_id") or "")
+    if cid.startswith(("tp", "tltp", "daytp")):
+        return "익절"
+    if cid.startswith("cut"):
+        return "손절"
+    if cid.startswith("lock-"):
+        return "지키기"
+    return "정리"
 
 
 def _prices(markets):
@@ -129,7 +141,7 @@ def build(accts, orders, prices, start, base, now):
                                pct=round(pnl / (avg * sq) * 100, 2) if avg * sq else 0,
                                buyAt=f"{p['since']:%m/%d %H:%M}" if p.get("since") else "",
                                sellAt=f"{t:%m/%d %H:%M}" if t else "", day=f"{t:%Y-%m-%d}" if t else "",
-                               how="익절" if str(o.get("client_order_id") or "").startswith("tp") else "정리"))
+                               how=_how(o)))
             p["qty"] -= sq
             p["cost"] -= avg * sq
             if p["qty"] <= 1e-9:
