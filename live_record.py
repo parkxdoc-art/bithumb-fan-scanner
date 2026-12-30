@@ -31,6 +31,7 @@ FILE = "live.json"
 ITER = 200000
 ALPHA = "abcdefghijkmnpqrstuvwxyz23456789"      # 헷갈리는 l·o·0·1 뺀 32글자
 REFETCH = 20 * 3600
+VER = "1230b"   # 바꾸면 다음 기록 때 계좌·주문을 새로 읽음
 STATE = "alerts_state.json"
 ORDERS_QS = "states[]=wait&states[]=done&states[]=cancel&limit=100&order_by=desc"
 
@@ -150,7 +151,7 @@ def main():
         orders = dict(prev.get("orders") or {})
         accts = prev.get("accts")
         fetched = prev.get("fetchedTs") or 0
-        need = accts is None or time.time() - fetched > REFETCH or (fp and fp != prev.get("fp")) or os.environ.get("LIVE_FORCE") == "1"
+        need = accts is None or time.time() - fetched > REFETCH or (fp and fp != prev.get("fp")) or os.environ.get("LIVE_FORCE") == "1" or prev.get("ver") != VER
         if need:
             accts = real._get("/v1/accounts")
             for o in real._get("/v1/orders", ORDERS_QS):
@@ -170,7 +171,7 @@ def main():
             bot = dict(savedAt=_s.get("savedAt", ""), auto=_s.get("auto", []), seenBuy=_s.get("seenBuy", []), tlauto=_s.get("tlauto", []), dayauto=_s.get("dayauto", []), swauto=_s.get("swauto", []), swrec=_s.get("swrec", []), mine=_s.get("mine", []))
         except Exception:
             bot = prev.get("bot")
-        rec = dict(orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data, bot=bot)
+        rec = dict(ver=VER, orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data, bot=bot)
         ok = push(lock(rec, pw), work)
         print("실전 기록: " + ("저장했어요" if ok else "저장 실패 (다음 시간에 다시)") + (" · 계좌 새로 읽음" if need else ""))
         if ok and not prev:

@@ -131,7 +131,7 @@ def build(accts, orders, prices, start, base, now):
             p = pos.setdefault(m, dict(qty=0.0, cost=0.0, since=t))
             p["qty"] += q
             p["cost"] += funds + fee
-        elif side == "ask" and m in pos and pos[m]["qty"] > 0 and (bot or not o.get("client_order_id")):
+        elif side == "ask" and m in pos and pos[m]["qty"] > 0:   # 12/30: 자동매매로 산 코인을 판 건 주문 이름과 상관없이 다 판 것으로
             p = pos[m]
             sq = min(q, p["qty"])
             avg = p["cost"] / p["qty"]
@@ -146,6 +146,12 @@ def build(accts, orders, prices, start, base, now):
             p["cost"] -= avg * sq
             if p["qty"] <= 1e-9:
                 pos.pop(m)
+    # 12/30: 계좌에 코인이 거의 없으면 이미 판 것 (주문 기록이 빠졌어도 보유로 남지 않게)
+    bal = {f"KRW-{a.get('currency')}": _f(a.get("balance")) + _f(a.get("locked")) for a in accts}
+    if accts:
+        for m in [m for m, p in pos.items() if bal.get(m, 0) < p["qty"] * 0.1]:
+            pos.pop(m)
+            opened = [o for o in opened if o["market"] != m]
     tpx = {o["market"]: o["price"] for o in opened if o["kind"] == "익절 대기"}
     holds = []
     for m, p in pos.items():
