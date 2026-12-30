@@ -301,7 +301,7 @@ LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None
 LIVE_HALF = 10 if dt.scanner.UPBIT else None
 # 12/19 빗썸만: +7%까지 오르면 그 뒤엔 +3% 아래로 오면 정리 (수익 지키기) — 1년 백테 +247만·최대 손실 -28만 (최종 +241만·-43만)
 LIVE_LOCK = None if dt.scanner.UPBIT else (7, 3)
-LIVE_BEAR = None if dt.scanner.UPBIT else dict(btc50=0, split=3, lock=(5, 2))   # 12/31 🐻 비트 50일선 아래면: 반만 사고 -3%에 나머지 · +5%→+2% 지키기 · 재매수 안 함
+LIVE_BEAR = None   # ⏸️ 12/31 새벽: 통장 전체 1년 확인에서 덜 벌어서 잠시 끔 (켤 때: dict(btc50=0, split=3, lock=(5, 2)))   # 12/31 🐻 비트 50일선 아래면: 반만 사고 -3%에 나머지 · +5%→+2% 지키기 · 재매수 안 함
 LIVE_TGT = 15   # 업비트도 +15%: 'RSI 70↑ 100만 + 익절 +15%'가 백테로 확인된 조합   # 업비트: RSI 70↑ 강한 신호는 100만 원 (모의매수로 지켜보는 중)
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
