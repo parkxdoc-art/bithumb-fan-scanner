@@ -494,12 +494,12 @@ _BFIN = dict(_BF, lock=(7, 3))
 _F20 = "20봉고점거리%"
 _RB = dict(stop=5, at=10, wait=6, stop2=5, btc=True)
 _BEAR = dict(split=3, rebuy=None, lock=(5, 2))   # 12/31 🐻 하락장(비트 50일선 아래): 반씩(-3%에 나머지) · +5%→+2% 지키기 · 재매수 없음
-BT_VARIANTS = [("⭐ 빗썸 최종 12/31 (12/26 + 🐻 비트 50일선 아래면 반씩 사기 · +5%→+2% 지키기 · 8년 해마다 플러스)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
-                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
-                     mkt=dict(alt7=-6, hot7=6), regime=("비트코인50일선거리%", 0, _BEAR, None))),
-               ("12/26 (하락장 모드 없음 · 과열 10% · 최근 3시간 +1%↑ · 시장 분위기 · ♻️ 손절 뒤 -10% 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+BT_VARIANTS = [("⭐ 빗썸 최종 12/26 (8년 확인 · 과열 10% · 최근 3시간 +1%↑ · 시장 분위기 · ♻️ 손절 뒤 -10% 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
                      mkt=dict(alt7=-6, hot7=6))),
+               ("🐻 12/31 시험 (하락장 모드: 12/26 + 비트 50일선 아래면 반씩 사기 · +5%→+2% 지키기 · 8년 해마다 플러스)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
+                     mkt=dict(alt7=-6, hot7=6), regime=("비트코인50일선거리%", 0, _BEAR, None))),
                ("12/25 밤 (+ 비트 50일선 +8%↑ 안 삼)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10, "비트코인50일선거리%": 8}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
                      mkt=dict(alt7=-6, hot7=6))),
