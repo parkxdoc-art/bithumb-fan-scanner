@@ -784,8 +784,14 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                         elif ex_k == "B":
                             hit = b["c"] <= entry * 0.97 and va[j] and vo[j] < va[j]
                         elif ex_k == "C":
-                            bb = btc_at(b["ts"] + timedelta(hours=1))
-                            hit = bb is not None and bb[1] <= -2
+                            bh, bx = opt.get("btcH", 24), opt.get("btcX", 2)   # 12/30: 몇 시간 동안 · 몇 % 빠지면 (기본 24시간 -2%)
+                            if bh == 24:
+                                bb = btc_at(b["ts"] + timedelta(hours=1))
+                                hit = bb is not None and bb[1] <= -bx
+                            else:
+                                bc = getattr(btc_at, "chg", None)
+                                v = bc(b["ts"] + timedelta(hours=1), bh) if bc else None
+                                hit = v is not None and v <= -bx
                         elif ex_k == "D":
                             hit = j - k + 1 >= 6 and peak < entry * 1.005
                         if hit:
@@ -918,6 +924,11 @@ def backtest(body=None, progress=lambda d, t, m: None):
             return None
         return ((bcl[k] / b480[k] - 1) * 100, (bcl[k] / b1200[k] - 1) * 100)
     btc_at.trend = btc_trend
+
+    def btc_chg(t, h):         # 12/30: 비트코인 h시간 등락%
+        k = bisect_right(bends, t) - 1
+        return (bcl[k] / bcl[k - h] - 1) * 100 if k >= h else None
+    btc_at.chg = btc_chg
     now = btc[-1]["ts"] if btc else None
     mid = now - timedelta(days=p["days"] / 2)
     total_bars = p["days"] * 24 + 520
