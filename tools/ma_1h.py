@@ -10,8 +10,12 @@ import daytrade as dt  # noqa: E402
 from scanner import sma  # noqa: E402
 
 t0 = time.time()
+MKN = "KRW-BTC"
+
+
 def load(mk):
-    global H, D, H4, cl, vo, M5, M25, M75, V20, R14, DAY, H4AL
+    global H, D, H4, cl, vo, M5, M25, M75, V20, R14, DAY, H4AL, MKN
+    MKN = mk
     H = dt.fetch(mk, 60, 9 * 365 * 24 + 300)
     D = dt.fetch_days(mk, 9 * 365 + 120)
     H4 = dt.fetch(mk, 240, 9 * 365 * 6 + 300)
@@ -91,7 +95,7 @@ def run(rr=2.0, f=None, be=None, hold=168):
                 st, bed = e * 1.002, True
         if res is None:
             res = H[min(N - 1, k)]["c"] / e * 100 - 100
-        out.append(dict(t=c["t"], pct=res - 0.2))
+        out.append(dict(t=c["t"], pct=res - 0.2, m=MKN, a=c["t"][:19], b=H[min(N - 1, k)]["t"][:19]))
         i = k + 1
     return out
 
@@ -112,27 +116,38 @@ def line(name, tr):
             f"4구간 {' / '.join(f'{x:+.0f}' for x in q)} | 통장 전부 {(eq - 1) * 100:+.0f}% · 낙폭 {mdd * 100:.0f}%")
 
 
-COINS = ["KRW-BTC", "KRW-ETH", "KRW-XRP", "KRW-SOL", "KRW-DOGE", "KRW-ADA", "KRW-TRX", "KRW-LINK", "KRW-BCH", "KRW-AVAX"]
-V = [("기본 (1:2 · 손절폭 1%↑)", {}, 2.0, None),
-     ("일봉 25일선 위 + 4시간 정배열", dict(day25=True, h4=True), 2.0, None),
-     ("일봉 정배열 + 1R 본전", dict(dayal=True), 2.0, 1.0),
-     ("일봉 25일선 위 + 4시간 정배열 + 1R 본전", dict(day25=True, h4=True), 2.0, 1.0)]
-out = ["[빗썸] 큰 코인 10개 1시간봉 5>25>75 정배열 눌림 회복 (코인마다 9년 또는 상장 뒤부터 · 비용 0.2%)"]
-ALLT = {v[0]: [] for v in V}
-for mk in COINS:
-    try:
+def trades3(coins=("KRW-BTC", "KRW-ETH", "KRW-XRP"), f=None, rr=2.0, be=1.0):
+    """12/30: 합친 통장 시험용 — 큰 코인 3개 매매 목록 (일봉 25일선 위 + 4시간 정배열 + 1R 본전)"""
+    f = f if f is not None else dict(day25=True, h4=True)
+    allt = []
+    for mk in coins:
         load(mk)
-    except Exception as e:
-        out.append(f"{mk}: 불러오기 실패 {e}")
-        continue
-    out.append(f"\n■ {mk[4:]} ({H[80]['t'][:10]} ~)")
-    for name, f, rr, be in V:
-        tr = run(rr=rr, f=f, be=be)
-        ALLT[name] += tr
-        out.append(line(name, tr))
-out.append("\n■ 10개 합치면 (시간 순)")
-for name, *_ in V:
-    tr = sorted(ALLT[name], key=lambda x: x["t"])
-    yrs = sorted({x["t"][:4] for x in tr})
-    out.append(line(name, tr).split(" | 통장")[0] + " | 해마다 매매 수 " + " ".join(f"{y[2:]}:{sum(1 for x in tr if x['t'][:4] == y)}" for y in yrs))
-print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
+        allt += run(rr=rr, f=f, be=be)
+    return sorted(allt, key=lambda x: x["a"])
+
+
+if __name__ == "__main__":
+    COINS = ["KRW-BTC", "KRW-ETH", "KRW-XRP", "KRW-SOL", "KRW-DOGE", "KRW-ADA", "KRW-TRX", "KRW-LINK", "KRW-BCH", "KRW-AVAX"]
+    V = [("기본 (1:2 · 손절폭 1%↑)", {}, 2.0, None),
+         ("일봉 25일선 위 + 4시간 정배열", dict(day25=True, h4=True), 2.0, None),
+         ("일봉 정배열 + 1R 본전", dict(dayal=True), 2.0, 1.0),
+         ("일봉 25일선 위 + 4시간 정배열 + 1R 본전", dict(day25=True, h4=True), 2.0, 1.0)]
+    out = ["[빗썸] 큰 코인 10개 1시간봉 5>25>75 정배열 눌림 회복 (코인마다 9년 또는 상장 뒤부터 · 비용 0.2%)"]
+    ALLT = {v[0]: [] for v in V}
+    for mk in COINS:
+        try:
+            load(mk)
+        except Exception as e:
+            out.append(f"{mk}: 불러오기 실패 {e}")
+            continue
+        out.append(f"\n■ {mk[4:]} ({H[80]['t'][:10]} ~)")
+        for name, f, rr, be in V:
+            tr = run(rr=rr, f=f, be=be)
+            ALLT[name] += tr
+            out.append(line(name, tr))
+    out.append("\n■ 10개 합치면 (시간 순)")
+    for name, *_ in V:
+        tr = sorted(ALLT[name], key=lambda x: x["t"])
+        yrs = sorted({x["t"][:4] for x in tr})
+        out.append(line(name, tr).split(" | 통장")[0] + " | 해마다 매매 수 " + " ".join(f"{y[2:]}:{sum(1 for x in tr if x['t'][:4] == y)}" for y in yrs))
+    print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
