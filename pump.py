@@ -719,6 +719,10 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 if cs[j]["l"] <= limit:
                     k = j
                     break
+            if opt.get("buyAt"):        # 12/30 엉아: 신호 뒤 buyAt시간 지난 봉 시가에 그냥 삼 (다음날 사기)
+                k = i + opt["buyAt"] if i + opt["buyAt"] < len(cs) - 1 else None
+                if k is not None:
+                    limit = cs[k]["o"]
             if k is None:
                 misses += 1
                 free_at = i + delay + lw
@@ -736,9 +740,17 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                     tgt = None
                 sold, li = [], 0           # sold: [(비율, 가격)]
                 peak, why, ex, j = entry, None, None, k
+                # 12/30 엉아: 반씩 사기 — 처음 반 (지정가) · 산 값 -split% 오면 나머지 반 · 손절은 '평균 -sp%'
+                half, p2 = False, None
+                if opt.get("split"):
+                    half, p2 = True, entry * (1 - opt["split"] / 100)
+                    stop = (entry + p2) / 2 * (1 - sp / 100)
                 last = min(k + max_h, len(cs) - 1)
                 for j in range(k, last + 1):
                     b = cs[j]
+                    if half and b["l"] <= p2:
+                        entry, half = (entry + p2) / 2, False
+                        tgt = entry * (1 + tgt_p / 100) if tgt_p else None
                     tr = peak * (1 - trail_p / 100) if trail_p else 0
                     bel = entry * 1.001 if opt.get("be") and peak >= entry * (1 + opt["be"] / 100) else 0   # 본절 잠금
                     flo = 0
@@ -825,7 +837,7 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                     why = f"단계익절 {len(sold)}단계" + ("" if why == "단계익절 끝까지" else f"→{why}")
                 else:
                     pct = (ex * (1 - fee) / (entry * (1 + fee)) - 1) * 100
-                amt = p["invest"]
+                amt = p["invest"] * (0.5 if half else 1)
                 if (opt.get("bigRsi") and rs[i] is not None and rs[i] >= opt["bigRsi"]) or \
                    (opt.get("bigVr") and f["vr"] >= opt["bigVr"]):
                     amt *= 2      # 강한 신호면 금액 2배
