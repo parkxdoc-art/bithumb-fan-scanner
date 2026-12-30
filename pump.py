@@ -719,6 +719,15 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 if cs[j]["l"] <= limit:
                     k = j
                     break
+            # 12/30 엉아: 상황 따라 바로 사기 / 반은 바로 + 반은 -2%
+            mixp2 = None
+            now_ok = opt.get("nowIf") and all(ft.get(fk) is not None and ft[fk] >= fv for fk, fv in opt["nowIf"].items())
+            mix_ok = opt.get("mix") and all(ft.get(fk) is not None and ft[fk] >= fv for fk, fv in (opt.get("mixIf") or {}).items())
+            if (mix_ok or now_ok) and i + 1 < len(cs) - 1:
+                k = i + 1
+                if mix_ok and not now_ok and limit < cs[k]["o"]:
+                    mixp2 = limit
+                limit = cs[k]["o"]
             if opt.get("buyAt"):        # 12/30 엉아: 신호 뒤 buyAt시간 지난 봉 시가에 그냥 삼 (다음날 사기)
                 k = i + opt["buyAt"] if i + opt["buyAt"] < len(cs) - 1 else None
                 if k is not None:
@@ -741,14 +750,19 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 sold, li = [], 0           # sold: [(비율, 가격)]
                 peak, why, ex, j = entry, None, None, k
                 # 12/30 엉아: 반씩 사기 — 처음 반 (지정가) · 산 값 -split% 오면 나머지 반 · 손절은 '평균 -sp%'
-                half, p2 = False, None
+                half, p2, hw = False, None, 10 ** 9
                 if opt.get("split"):
                     half, p2 = True, entry * (1 - opt["split"] / 100)
+                    stop = (entry + p2) / 2 * (1 - sp / 100)
+                if mixp2 and leg == 0:
+                    half, p2, hw = True, mixp2, k + lw - 1       # 나머지 반은 -2% 지정가 · 원래처럼 lw시간만 걸어 둠
                     stop = (entry + p2) / 2 * (1 - sp / 100)
                 last = min(k + max_h, len(cs) - 1)
                 for j in range(k, last + 1):
                     b = cs[j]
-                    if half and b["l"] <= p2:
+                    if half and p2 and j > hw:               # 나머지 반 주문 시간 끝 → 반만 들고 원래 손절(-sp%)
+                        p2, stop = None, entry * (1 - sp / 100)
+                    if half and p2 and j <= hw and b["l"] <= p2:
                         entry, half = (entry + p2) / 2, False
                         tgt = entry * (1 + tgt_p / 100) if tgt_p else None
                     tr = peak * (1 - trail_p / 100) if trail_p else 0

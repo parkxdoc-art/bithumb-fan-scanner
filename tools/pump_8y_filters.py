@@ -1,4 +1,4 @@
-"""12/30 엉아: 급등주 손절 줄이기 후보를 8년으로 검증 (3차: 다음날 사기 · 반씩 사기)
+"""12/30 엉아: 급등주 손절 줄이기 후보를 8년으로 검증 (4차: 바로 사기 · 반은 바로 반은 -2% · 상황 따라)
 - 필터 후보는 최근 4년(2023~)에서 찾은 것 → 2019~2022는 처음 보는 기간 (거기서도 좋아야 진짜)
 - 손절 -4% · -3% 도 같이"""
 import os
@@ -14,15 +14,14 @@ fn_ = lambda **k: dict(opt, fmin=dict(opt.get("fmin", {}), **k))
 V24 = "24h거래대금/7일평균"
 both = dict(opt, fmax=dict(opt.get("fmax", {}), **{V24: 4.84}),
             fmin=dict(opt.get("fmin", {}), **{"신호봉 등락%": -3.89, "볼린저폭 순위(최근5일중)": 0.55}))
-nr = dict(opt, rebuy=None)
-V = [("⭐ 지금", stop, opt),
-     ("Ⓐ 다음날(24시간 뒤) 시가에 삼", stop, dict(opt, buyAt=24)),
-     ("Ⓑ 12시간 뒤 시가에 삼", stop, dict(opt, buyAt=12)),
-     ("Ⓒ 다음날부터 6시간 동안 지정가 -2% (신호 종가 기준)", stop, dict(opt, delay=23)),
-     ("Ⓓ 반씩: -2%에 반 · 거기서 -5%에 반 · 평균 -5% 손절 (재매수 없음)", stop, dict(nr, split=5)),
-     ("Ⓔ 반씩: 거기서 -3%에 반", stop, dict(nr, split=3)),
-     ("Ⓕ 반씩: 거기서 -7%에 반", stop, dict(nr, split=7)),
-     ("Ⓖ 반씩 -5% + 손절 뒤 재매수도", stop, dict(opt, split=5))]
+V = [("⭐ 지금 (전부 -2% 지정가)", stop, opt),
+     ("Ⓐ 반은 바로 · 반은 -2% 지정가", stop, dict(opt, mix=True)),
+     ("Ⓑ 전부 바로 사기", stop, dict(opt, nowIf={"RSI": 0})),
+     ("Ⓒ 비트 20일선 +3%↑면 바로 · 아니면 -2%", stop, dict(opt, nowIf={"비트코인20일선거리%": 3})),
+     ("Ⓓ 비트 24시간 +1%↑면 바로 · 아니면 -2%", stop, dict(opt, nowIf={"비트코인24h등락%": 1})),
+     ("Ⓔ 3일 최고가 돌파(72봉 고점)면 바로 · 아니면 -2%", stop, dict(opt, nowIf={"72봉고점거리%": 0})),
+     ("Ⓕ 비트 20일선 +3%↑ & 3일 최고가 돌파면 바로", stop, dict(opt, nowIf={"비트코인20일선거리%": 3, "72봉고점거리%": 0})),
+     ("Ⓖ 비트 20일선 +3%↑면 반은 바로 · 아니면 -2%", stop, dict(opt, mix=True, mixIf={"비트코인20일선거리%": 3}))]
 pump.BT_VARIANTS = [(n, rule, s, *mid, o) for n, s, o in V]
 t0 = time.time()
 res = pump.backtest({"days": 2920, "allTrades": True}, progress=lambda d, t, m: None)
