@@ -773,6 +773,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                     elif lad and li == 1 and opt.get("ladFloor") is not None:
                         flo = entry * (1 + opt["ladFloor"] / 100)         # +15%만 찍은 뒤의 바닥 (None이면 원래 손절 그대로)
                     lk = entry * (1 + opt["lock"][1] / 100) if opt.get("lock") and peak >= entry * (1 + opt["lock"][0] / 100) else 0   # 12/19 수익 지키기
+                    if opt.get("locks"):       # 12/30 엉아: 여러 단계 지키기 [(찍으면 %, 지킬 %), ...]
+                        lk = max([entry * (1 + f / 100) for g, f in opt["locks"] if peak >= entry * (1 + g / 100)] or [0])
                     line = max(stop, tr, bel, flo, lk)
                     nh = opt.get("night")          # 12/22 시험: 자는 시간 전(nh시 봉 마감)에 들고 있으면 정리
                     if nh is not None and j > k and b["ts"].hour == nh and b["c"] > line and not (tgt and b["h"] >= entry * (1 + tgt / 100)):
