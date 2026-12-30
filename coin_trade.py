@@ -451,7 +451,7 @@ def _prices(markets):
         return out
 
 
-def close_pos(it, price=None):
+def close_pos(it, price=None, line=None):
     """12/22 손절 안전장치: 남은 익절 주문 취소 → 묶였던 코인이 풀릴 때까지 기다림 → 봇 수량만 시장가 매도 → 실제로 팔렸는지 확인.
     돌려줌: (끝났는지, 이번에 판 수량, 설명). 끝나지 않았으면 다음 확인 때 다시 시도."""
     sold, pre_cancel = 0.0, False
@@ -500,13 +500,14 @@ def close_pos(it, price=None):
             return True, 0.0, "거래소에 남은 코인이 없어서 (직접 정리하신 걸로 보고) 끝냈어요"
         return False, 0.0, f"팔 수 있는 잔고가 없어요 (거래소 잔고 {_num(bal)}개)"
     try:
-        o = order(it["market"], "ask", "market", volume=q, cid=f"cut-{int(time.time())}")
+        tag = _cidtag(it, price, line)
+        o = order(it["market"], "ask", "market", volume=q, cid=f"cut-{int(time.time())}{tag}")
     except RuntimeError as e:
         # 12/22: 시장가가 거절되면(자는 새벽에도) 사람 없이 바로 '지금가 -3%' → '-10%' 지정가로 (낮게 걸면 그 자리에서 사는 호가에 팔림)
         o = None
         for k in (0.97, 0.90):
             try:
-                o, _p = limit_order(it["market"], "ask", down(px * k), q, f"cut{int(k * 100)}-{int(time.time())}")
+                o, _p = limit_order(it["market"], "ask", down(px * k), q, f"cut{int(k * 100)}-{int(time.time())}{tag}")
                 break
             except Exception:
                 pass
@@ -524,6 +525,18 @@ def close_pos(it, price=None):
     if left * px >= 5000:
         return False, ex, f"{_num(ex)}개만 팔리고 {_num(left)}개 남음"
     return True, ex, f"{_num(ex)}개 매도 완료"
+
+
+def _cidtag(it, price, line):
+    """12/30 실전 vs 백테스트 비교: 팔기로 한 선(L)과 그때 가격(P)을 산 값 대비 만분율로 주문 이름에 남김 (금액은 안 남김)"""
+    try:
+        e = float(it.get("entry") or 0)
+        if not e or not price:
+            return ""
+        ln = line if line and line < price * 1.5 else (it.get("_ln") or price)
+        return f"-L{round(ln / e * 10000)}-P{round(price / e * 10000)}"
+    except Exception:
+        return ""
 
 
 def _place_lock(it, lp):
@@ -684,6 +697,7 @@ def guard(st, msgs, price_fn=None):
                 continue
             if r == "done":
                 continue
+            it["_ln"] = e * 1.03
             line, why = p * 2, "+3% 아래로 빠져서 시장가"
         if p > line and not it.get("closing"):
             keep.append(it)
@@ -691,7 +705,7 @@ def guard(st, msgs, price_fn=None):
         if it.get("closing"):
             why = "다시 시도"
         try:
-            done, q, info = close_pos(it, p) if LIVE else (True, it.get("qty"), "")
+            done, q, info = close_pos(it, p, line) if LIVE else (True, it.get("qty"), "")
         except Exception as ex:
             done, q, info = False, 0, str(ex)[:120]
         if done and LIVE and info.startswith("익절 주문이 이미 취소"):

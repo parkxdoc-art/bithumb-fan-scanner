@@ -204,6 +204,7 @@ def guard(st, msgs, price_fn=None):
             if r == "done":
                 _done(st, it, (avg / e - 1) * 100)
                 continue
+            it["_ln"] = line
             line, why = p * 2, f"{why} 선 아래로 빠져서 시장가"
         if p > line and not it.get("closing"):
             keep.append(it)
@@ -211,7 +212,7 @@ def guard(st, msgs, price_fn=None):
         if it.get("closing"):
             why = "다시 시도"
         try:
-            done, q, info = ct.close_pos(it, p) if ct.LIVE else (True, it.get("qty"), "")
+            done, q, info = ct.close_pos(it, p, line) if ct.LIVE else (True, it.get("qty"), "")
         except Exception as ex:
             done, q, info = False, 0, str(ex)[:120]
         if done:

@@ -85,6 +85,24 @@ def _bot(o):
     return cid.startswith(("pump-", "tp", "cut", "lock-", "tl-", "tltp", "day-", "daytp", "sw-"))
 
 
+KIND = (("pump-", "급등주"), ("tl-", "추세선"), ("day-", "단타"), ("sw-", "스윙"))
+FEE = 0.0004
+
+
+def _kind(cid):
+    for k, v in KIND:
+        if str(cid or "").startswith(k):
+            return v
+    return "기타"
+
+
+def _lp(cid):
+    """주문 이름 끝의 -L(팔기로 한 선)·-P(그때 가격) 만분율 읽기"""
+    import re
+    m = re.search(r"-L(\d+)-P(\d+)$", str(cid or ""))
+    return (int(m.group(1)) / 10000, int(m.group(2)) / 10000) if m else (None, None)
+
+
 def _how(o):
     cid = str(o.get("client_order_id") or "")
     if cid.startswith(("tp", "tltp", "daytp")):
@@ -128,20 +146,36 @@ def build(accts, orders, prices, start, base, now):
         if q <= 0:
             continue
         if side == "bid" and bot:
-            p = pos.setdefault(m, dict(qty=0.0, cost=0.0, since=t))
+            p = pos.setdefault(m, dict(qty=0.0, cost=0.0, since=t, lim=0.0, kind=_kind(o.get("client_order_id"))))
             p["qty"] += q
             p["cost"] += funds + fee
+            p["lim"] += (_f(o.get("price")) or funds / q) * q       # 백테스트는 신호 지정가에 산 걸로 계산
         elif side == "ask" and m in pos and pos[m]["qty"] > 0:   # 12/30: 자동매매로 산 코인을 판 건 주문 이름과 상관없이 다 판 것으로
             p = pos[m]
             sq = min(q, p["qty"])
             avg = p["cost"] / p["qty"]
             got = (funds - fee) * (sq / q)
             pnl = got - avg * sq
+            cid = str(o.get("client_order_id") or "")
+            lim = p["lim"] / p["qty"] if p["qty"] else avg
+            fill = (funds / q) if q else 0
+            L, P = _lp(cid)
+            if L:                                  # 시장가 정리: 선 가격 = 산 값 × L
+                fill_buy = (p["cost"] / p["qty"]) / (1 + FEE)   # 봇의 '산 값'(entry)과 같은 체결가
+                ideal = fill_buy * L
+                lag, slip = (P - L) * 100, (fill / (fill_buy * P) - 1) * 100 if P else None
+            elif o.get("ord_type") in (None, "limit") and cid.startswith(("tp", "tltp", "daytp", "lock-")) and _f(o.get("price")):
+                ideal, lag, slip = _f(o.get("price")), 0.0, (fill / _f(o.get("price")) - 1) * 100
+            else:
+                ideal = lag = slip = None
+            bt = round((ideal * (1 - FEE) / (lim * (1 + FEE)) - 1) * 100, 2) if ideal and lim else None
             closed.append(dict(market=m, qty=sq, buy=avg, sell=got / sq if sq else 0, pnl=round(pnl),
                                pct=round(pnl / (avg * sq) * 100, 2) if avg * sq else 0,
                                buyAt=f"{p['since']:%m/%d %H:%M}" if p.get("since") else "",
                                sellAt=f"{t:%m/%d %H:%M}" if t else "", day=f"{t:%Y-%m-%d}" if t else "",
-                               how=_how(o)))
+                               how=_how(o), kind=p.get("kind", "기타"), bt=bt,
+                               lag=round(lag, 2) if lag is not None else None,
+                               slip=round(slip, 2) if slip is not None else None))
             p["qty"] -= sq
             p["cost"] -= avg * sq
             if p["qty"] <= 1e-9:
@@ -152,6 +186,9 @@ def build(accts, orders, prices, start, base, now):
         for m in [m for m, p in pos.items() if bal.get(m, 0) < p["qty"] * 0.1]:
             pos.pop(m)
             opened = [o for o in opened if o["market"] != m]
+    missed = [dict(market=o.get("market"), price=_f(o.get("price")), created=str(o.get("created_at") or ""),
+                   kind=_kind(o.get("client_order_id")), id=o.get("_id"), touched=o.get("_touched"))
+              for o in orders if o.get("side") == "bid" and _bot(o) and o.get("state") == "cancel" and _f(o.get("executed_volume")) <= 0]
     tpx = {o["market"]: o["price"] for o in opened if o["kind"] == "익절 대기"}
     holds = []
     for m, p in pos.items():
@@ -180,6 +217,6 @@ def build(accts, orders, prices, start, base, now):
     return dict(ok=True, at=f"{now:%Y-%m-%d %H:%M}", start=f"{start:%Y-%m-%d}", base=base,
                 realized=round(real), unrealized=round(unreal), equity=round(base + real + unreal),
                 ret=round((real + unreal) / base * 100, 2) if base else 0,
-                trades=len(closed), wins=wins, days=days, closed=closed[::-1], holds=holds, open=opened,
+                trades=len(closed), wins=wins, missed=missed[::-1], days=days, closed=closed[::-1], holds=holds, open=opened,
                 krw=round(krw), coins=sorted(coins, key=lambda c: -c["value"]),
                 account=round(krw + sum(c["value"] for c in coins)))

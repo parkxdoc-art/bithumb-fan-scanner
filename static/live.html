@@ -81,6 +81,7 @@ form.pin button{background:var(--sel);border:0;color:#fff;font-size:16px;font-we
 <div class="wk"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
 <div class="days" id="days"></div></div><div id="dayList"></div></div>
 <div class="box"><div class="hd"><div class="t"><span>끝난 매매</span><span id="clSum"></span></div></div><div id="closed"></div></div>
+<div class="box"><div class="hd"><div class="t"><span>백테스트 vs 실전</span><span id="btSum"></span></div></div><div id="bt"></div></div>
 <details class="box"><summary class="hd"><span class="t" style="display:inline">빗썸 계좌 전체</span></summary><div id="acct"></div></details>
 </div>
 <p class="msg" id="msg"></p>
@@ -151,11 +152,33 @@ function draw(d) {
   const cl = d.closed;
   $("#closed").innerHTML = cl.length ? cl.slice(0, 5).map(row).join("") + (cl.length > 5 ? `<details><summary class="row"><small>${cl.length - 5}개 더 보기</small></summary>${cl.slice(5).map(row).join("")}</details>` : "") : `<div class="empty">아직 끝난 매매가 없어요.</div>`;
 
+  bt(d);
+
   $("#acct").innerHTML = `<div class="row"><div><b>원화</b><small>주문에 묶인 돈 포함</small></div><div class="r"><b>${plain(d.krw)}</b></div></div>` +
     d.coins.map(c => `<div class="row"><div><b>${esc(c.coin)}</b><small>${num(c.qty)}개 · 평균 ${num(c.avg)}</small></div><div class="r"><b>${c.value ? plain(c.value) : "-"}</b></div></div>`).join("") +
     `<div class="row"><div><b>합계</b><small>직접 산 코인도 들어가요</small></div><div class="r"><b>${plain(d.account)}</b></div></div>`;
 
   $("#msg").textContent = `현재가 ${d.at} 기준 (${ago(d.at)})` + (d.fetchedAt && d.fetchedAt !== d.at ? ` · 계좌는 ${d.fetchedAt}에 읽었어요` : "") + " · 매시 3분쯤 바뀌어요";
+}
+
+function bt(d) {
+  // 12/30: 백테스트는 '신호 지정가에 사고, 정해 둔 선 가격에 정확히 판다'고 계산 → 실전이 그 계산보다 얼마나 덜(더) 벌었나
+  const cl = (d.closed || []).filter(c => c.bt != null), ms = d.missed || [];
+  const avg = (a, k) => a.length ? a.reduce((s, c) => s + (c[k] || 0), 0) / a.length : null;
+  if (!cl.length && !ms.length) { $("#btSum").textContent = ""; $("#bt").innerHTML = `<div class="empty">비교할 매매가 아직 없어요. 판 매매가 쌓이면 여기에 나와요.</div>`; return; }
+  const kinds = ["스윙", "급등주", "단타", "추세선", "기타"].filter(k => cl.some(c => c.kind === k));
+  const line = (name, a) => { const r = avg(a, "pct"), b = avg(a, "bt"), g = r - b;
+    return `<div class="row"><div><b>${esc(name)} · ${a.length}번</b><small>실전 평균 <span class="${cls(r)}">${pct(r)}</span> · 백테스트였으면 <span class="${cls(b)}">${pct(b)}</span></small></div><div class="r"><span class="pill ${g >= 0 ? "up" : "dn"} ${cls(g)}">${pct(g)}</span><small>차이</small></div></div>`; };
+  const g = cl.length ? avg(cl, "pct") - avg(cl, "bt") : null;
+  $("#btSum").innerHTML = g == null ? "" : `<span class="${cls(g)}">한 번에 ${pct(g)}</span>`;
+  const lag = cl.filter(c => c.lag != null && c.lag !== 0), slip = cl.filter(c => c.slip != null);
+  const tch = ms.filter(m => m.touched);
+  const row = c => `<div class="row"><div><b>${esc(coin(c.market))} · ${esc(c.kind)} · ${esc(c.how)}</b><small>${esc(c.sellAt)} · 실전 ${pct(c.pct)} / 백테스트 ${pct(c.bt)}${c.lag ? ` · 확인 늦음 ${pct(c.lag)}` : ""}${c.slip != null ? ` · 체결 밀림 ${pct(c.slip)}` : ""}</small></div><div class="r"><span class="${cls(c.pct - c.bt)}">${pct(c.pct - c.bt)}</span></div></div>`;
+  $("#bt").innerHTML = (cl.length ? line("전체", cl) + kinds.map(k => line(k, cl.filter(c => c.kind === k))).join("") : "") +
+    `<div class="row"><div><b>어디서 새나</b><small>확인 늦음 (선을 지나고 나서 판단) ${lag.length ? `<span class="${cls(avg(lag, "lag"))}">${pct(avg(lag, "lag"))}</span>` : "-"} · 체결 밀림 (판단한 가격보다 낮게 팔림) ${slip.length ? `<span class="${cls(avg(slip, "slip"))}">${pct(avg(slip, "slip"))}</span>` : "-"}</small>` +
+    `<small>안 사진 매수 주문 ${ms.length}번 · 그중 가격이 지정가에 닿았는데 안 사진 것 <b class="${tch.length ? "dn" : ""}">${tch.length}번</b> (백테스트에선 산 걸로 쳐요)</small></div></div>` +
+    (cl.length ? `<details><summary class="row"><small>매매별로 보기 (${cl.length}번)</small></summary>${cl.map(row).join("")}</details>` : "") +
+    `<p class="note" style="padding:8px 16px 12px;margin:0">백테스트 = 신호 지정가에 사서 정해 둔 선(손절·지키기·익절) 가격에 딱 팔렸다고 친 결과예요. 차이가 빨강이면 그만큼 실전에서 새고 있다는 뜻이에요. 예전 손절 주문은 선 기록이 없어서 빠져 있어요.</p>`;
 }
 
 function chart(d) {

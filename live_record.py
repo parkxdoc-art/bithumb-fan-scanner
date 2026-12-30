@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 
@@ -111,6 +111,21 @@ def push(box, work):
     return _git(["push", "-q", "-f", _remote(), f"HEAD:refs/heads/{BRANCH}"], work).returncode == 0
 
 
+def was_touched(o):
+    """매수 주문 뒤 (스윙 24시간 · 나머지 6시간) 1시간봉 저가가 지정가 이하로 내려온 적 있나 · 공개 시세"""
+    t = real._when(o.get("created_at"))
+    lim = real._f(o.get("price"))
+    if not t or not lim:
+        return None
+    hrs = 24 if str(o.get("client_order_id") or "").startswith("sw-") else 6
+    end = min(t + timedelta(hours=hrs), datetime.now(real.KST))
+    r = requests.get(real.API + "/v1/candles/minutes/60", params=dict(market=o["market"], count=hrs + 1,
+                     to=end.strftime("%Y-%m-%d %H:%M:%S")), timeout=8)
+    rows = r.json() if r.ok else []
+    lows = [float(c["low_price"]) for c in rows if str(c.get("candle_date_time_kst", "")).replace("T", " ") >= t.strftime("%Y-%m-%d %H:00")]
+    return bool(lows) and min(lows) <= lim
+
+
 def bot_fp():
     """자동매매 상태(살 주문·들고 있는 것)가 바뀌었는지 보는 지문 — 숫자는 안 남김"""
     try:
@@ -161,6 +176,17 @@ def main():
                                                           "executed_funds", "paid_fee", "client_order_id", "price",
                                                           "volume", "remaining_volume")}
             fetched = time.time()
+        touch = dict(prev.get("touch") or {})
+        try:     # 12/30: 안 사진 봇 매수 주문 — 그 뒤 가격이 지정가에 닿았었나 (백테스트라면 샀을 자리)
+            for oid, o in orders.items():
+                o["_id"] = oid
+                if oid in touch or o.get("side") != "bid" or o.get("state") != "cancel" or real._f(o.get("executed_volume")) > 0 \
+                        or not real._bot(o):
+                    o["_touched"] = touch.get(oid)
+                    continue
+                touch[oid] = o["_touched"] = was_touched(o)
+        except Exception as e:
+            print("닿음 확인 건너뜀", type(e).__name__)
         mk = {o.get("market") for o in orders.values() if o.get("market")}
         mk |= {f"KRW-{a['currency']}" for a in accts if a.get("currency") not in ("KRW", None)
                and real._f(a.get("balance")) + real._f(a.get("locked")) > 0}
@@ -171,7 +197,7 @@ def main():
             bot = dict(savedAt=_s.get("savedAt", ""), auto=_s.get("auto", []), seenBuy=_s.get("seenBuy", []), tlauto=_s.get("tlauto", []), dayauto=_s.get("dayauto", []), swauto=_s.get("swauto", []), swrec=_s.get("swrec", []), mine=_s.get("mine", []))
         except Exception:
             bot = prev.get("bot")
-        rec = dict(ver=VER, orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data, bot=bot)
+        rec = dict(ver=VER, touch=touch, orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data, bot=bot)
         ok = push(lock(rec, pw), work)
         print("실전 기록: " + ("저장했어요" if ok else "저장 실패 (다음 시간에 다시)") + (" · 계좌 새로 읽음" if need else ""))
         if ok and not prev:
