@@ -736,7 +736,15 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 misses += 1
                 free_at = i + delay + lw
                 continue
-            rb = opt.get("rebuy")      # 12/21 시험: 손절을 짧게(-3%) 하고, 더 떨어지면(-5%) 다시 사기
+            # 12/30 엉아: 장 분위기 따라 바꿔 끼우기 — regime=(특징, 기준, 하락장 설정 dict 또는 "skip", 상승장 설정 dict)
+            to = opt
+            if opt.get("regime"):
+                rk, rv, bear_o, bull_o = opt["regime"]
+                isbear = ft.get(rk) is not None and ft[rk] < rv
+                if isbear and bear_o == "skip":
+                    continue
+                to = dict(opt, **((bear_o if isbear else bull_o) or {}))
+            rb = to.get("rebuy")      # 12/21 시험: 손절을 짧게(-3%) 하고, 더 떨어지면(-5%) 다시 사기
             leg = 0
             while True:
                 entry = min(cs[k]["o"], limit)
@@ -751,8 +759,8 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 peak, why, ex, j = entry, None, None, k
                 # 12/30 엉아: 반씩 사기 — 처음 반 (지정가) · 산 값 -split% 오면 나머지 반 · 손절은 '평균 -sp%'
                 half, p2, hw = False, None, 10 ** 9
-                if opt.get("split"):
-                    half, p2 = True, entry * (1 - opt["split"] / 100)
+                if to.get("split"):
+                    half, p2 = True, entry * (1 - to["split"] / 100)
                     stop = (entry + p2) / 2 * (1 - sp / 100)
                 if mixp2 and leg == 0:
                     half, p2, hw = True, mixp2, k + lw - 1       # 나머지 반은 -2% 지정가 · 원래처럼 lw시간만 걸어 둠
@@ -772,9 +780,9 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                         flo = entry * (1 + lad[li - 2][0] / 100)          # +20% 찍은 뒤엔 +15%, +25% 찍은 뒤엔 +20% ...
                     elif lad and li == 1 and opt.get("ladFloor") is not None:
                         flo = entry * (1 + opt["ladFloor"] / 100)         # +15%만 찍은 뒤의 바닥 (None이면 원래 손절 그대로)
-                    lk = entry * (1 + opt["lock"][1] / 100) if opt.get("lock") and peak >= entry * (1 + opt["lock"][0] / 100) else 0   # 12/19 수익 지키기
-                    if opt.get("locks"):       # 12/30 엉아: 여러 단계 지키기 [(찍으면 %, 지킬 %), ...]
-                        lk = max([entry * (1 + f / 100) for g, f in opt["locks"] if peak >= entry * (1 + g / 100)] or [0])
+                    lk = entry * (1 + to["lock"][1] / 100) if to.get("lock") and peak >= entry * (1 + to["lock"][0] / 100) else 0   # 12/19 수익 지키기
+                    if to.get("locks"):       # 12/30 엉아: 여러 단계 지키기 [(찍으면 %, 지킬 %), ...]
+                        lk = max([entry * (1 + f / 100) for g, f in to["locks"] if peak >= entry * (1 + g / 100)] or [0])
                     line = max(stop, tr, bel, flo, lk)
                     nh = opt.get("night")          # 12/22 시험: 자는 시간 전(nh시 봉 마감)에 들고 있으면 정리
                     if nh is not None and j > k and b["ts"].hour == nh and b["c"] > line and not (tgt and b["h"] >= entry * (1 + tgt / 100)):
