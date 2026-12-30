@@ -29,15 +29,6 @@ def iso(t):
 r = run("pumpbt", {})
 S["급등주"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], frac=x.get("amount", r["params"]["invest"]) / r["params"]["invest"]) for x in r["trades"]]
 print("급등주", len(S["급등주"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
-# 12/30 엉아: 급등주 반씩 사기 (-2%에 반 · 거기서 -3%에 나머지 반 · 평균 -5% 손절) — frac = 실제로 사진 비율
-_v0 = pump.BT_VARIANTS[0]
-pump.BT_VARIANTS = [pump.BT_VARIANTS[1]] + list(pump.BT_VARIANTS[1:])      # 12/31: 하락장 모드 없는 예전 규칙 (같은 기간으로 비교)
-r2 = run("pumpbt", {})
-pump.BT_VARIANTS[0] = _v0
-_inv = r2["params"]["invest"]
-SPLIT = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], frac=x.get("amount", _inv) / _inv) for x in r2["trades"]]
-
-print("급등주 반씩", len(SPLIT), sum(x["frac"] > 0.9 for x in SPLIT), flush=True)
 r = run("bt", {})
 S["단타"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
 print("단타", len(S["단타"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
@@ -171,23 +162,47 @@ out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승�
 CAP5 = dict(CAP, 추세선=5)
 NEW = ["스윙", "급등주", "단타", "추세선"]
 A2 = dict(AMT, 스윙=200000, 추세선=50000)
-# 12/30 엉아: 급등주 반씩 사기를 통장 전체로 — 나머지 반 살 돈은 처음 살 때 같이 맡겨 둠 (지정가를 미리 걸어 두는 것과 같음)
-ONE = list(S["급등주"])
-rows = []
-for cash0 in (600000, 1000000):
-    w = f"{cash0 // 10000}만"
-    out.append(f"\n========== 통장 {w} ==========")
-    for title, pa, data in [("예전 (하락장 모드 없음)", 150000, SPLIT), ("⭐ 새 규칙 (🐻 하락장엔 반씩 + +5→+2)", 150000, ONE)]:
-        S["급등주"] = data
-        amt = dict(A2, 급등주=pa)
-        taken, skip, mon, by, cum, dd = sim(cash0, amt, CAP5, NEW, order=NEW)
-        n = len(taken)
-        wn = sum(1 for x in taken if x[2] > 0)
-        neg = sum(1 for v in mon.values() if sum(v.values()) < 0)
-        pu = by["급등주"]
-        sk = sum(skip[k]["cash"] for k in ORDER)
-        rows.append(f"ROW|{w}|{title}|{n}|{wn / max(n, 1) * 100:.0f}|{cum / 1e4:+.1f}|{cum / cash0 * 100:+.0f}|{dd / 1e4:.1f}|{neg}/{len(mon)}|{pu[0]}|{pu[2] / 1e4:+.1f}|{sk}")
-        out += report(f"{title} · {w}", cash0, amt, CAP5, NEW, order=NEW)
-S["급등주"] = ONE
-out += rows
+# 12/31 엉아: 구조적으로 — 돈이 어디에 얼마나 오래 묶이고, 묶인 돈 대비 얼마나 버는지 → 금액·칸 수를 그 효율대로 다시 나누기
+from datetime import datetime as _D
+from itertools import product
+hd = lambda x: max((_D.fromisoformat(x["b"][:16]) - _D.fromisoformat(x["a"][:16])).total_seconds() / 86400, 1 / 24)
+out.append("\n[전략별 돈 효율 · 1년 신호 전부 기준]")
+for k in NEW:
+    xs = S[k]
+    if not xs:
+        continue
+    d = sum(hd(x) for x in xs) / len(xs)
+    av = sum(x["pct"] for x in xs) / len(xs)
+    out.append(f"  {k}: {len(xs)}번 · 평균 {av:+.2f}% · 평균 {d:.1f}일 들고 있음 · 하루 묶인 돈 대비 {av / d:+.3f}%")
+
+def run_(cash0, amt, cap):
+    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, NEW, order=NEW)
+    mid = "2026-07"
+    h1 = sum(w for t, k, w, _ in taken if t[:7] < mid)
+    h2 = sum(w for t, k, w, _ in taken if t[:7] >= mid)
+    # 놀고 있던 돈 (시간 가중) — 들고 있는 금액이 통장의 몇 %였나
+    ev = sorted([(x["a"], amt[k]) for t, k, w, _ in [] for x in []])
+    return cum, dd, h1, h2, len(taken), sum(skip[k]["cash"] for k in NEW)
+
+def idle(cash0, amt, cap):
+    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, NEW, order=NEW)
+    return None
+
+base = run_(600000, A2, CAP5)
+out.append(f"\n⭐ 지금 60만: {base[0] / 1e4:+.1f}만 · 최대낙폭 {base[1] / 1e4:.1f}만 · 상반기 {base[2] / 1e4:+.1f} · 하반기 {base[3] / 1e4:+.1f} · {base[4]}번 · 돈 없어 놓침 {base[5]}번")
+res_ = []
+for sw, pu, pc, da, tl, tc in product((150000, 200000, 250000), (100000, 150000, 200000), (2, 3), (50000, 100000, 150000), (30000, 50000, 70000), (3, 5)):
+    amt = dict(A2, 스윙=sw, 급등주=pu, 단타=da, 추세선=tl)
+    cap = dict(CAP5, 급등주=pc, 추세선=tc)
+    r_ = run_(600000, amt, cap)
+    res_.append((r_, amt, cap))
+ok = [x for x in res_ if x[0][1] >= base[1] - 1000 and x[0][2] >= base[2] and x[0][3] >= base[3]]
+ok.sort(key=lambda x: -x[0][0])
+out.append(f"\n[60만 · 금액·칸 {len(res_)}가지 중 '상반기·하반기 둘 다 지금 이상 + 최대낙폭 안 커짐' {len(ok)}가지 · 위에서 10개]")
+for r_, amt, cap in ok[:10]:
+    b = run_(1000000, amt, cap)
+    out.append(f"■ 스윙 {amt['스윙'] // 10000}만 · 급등 {amt['급등주'] // 10000}만×{cap['급등주']} · 단타 {amt['단타'] // 10000}만 · 추세 {amt['추세선'] // 10000}만×{cap['추세선']}"
+               f" → {r_[0] / 1e4:+.1f}만 · 낙폭 {r_[1] / 1e4:.1f}만 · 상 {r_[2] / 1e4:+.1f} · 하 {r_[3] / 1e4:+.1f} · {r_[4]}번 · 놓침 {r_[5]}번 | 100만이면 {b[0] / 1e4:+.1f}만 (지금 100만 {run_(1000000, A2, CAP5)[0] / 1e4:+.1f}만)")
+# 주변이 다 좋은지 (한 점만 튀는 것 거르기): 각 후보의 이웃(한 칸씩 바꾼 것) 평균
+out.append("ROWBASE|" + "|".join(f"{v}" for v in base))
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
