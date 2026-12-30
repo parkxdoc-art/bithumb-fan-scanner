@@ -27,15 +27,16 @@ def iso(t):
 
 
 r = run("pumpbt", {})
-S["급등주"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
+S["급등주"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], frac=x.get("amount", r["params"]["invest"]) / r["params"]["invest"]) for x in r["trades"]]
 print("급등주", len(S["급등주"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
 # 12/30 엉아: 급등주 반씩 사기 (-2%에 반 · 거기서 -3%에 나머지 반 · 평균 -5% 손절) — frac = 실제로 사진 비율
 _v0 = pump.BT_VARIANTS[0]
-pump.BT_VARIANTS = [(*_v0[:-1], dict(_v0[-1], split=3, rebuy=None))] + list(pump.BT_VARIANTS[1:])
+pump.BT_VARIANTS = [pump.BT_VARIANTS[1]] + list(pump.BT_VARIANTS[1:])      # 12/31: 하락장 모드 없는 예전 규칙 (같은 기간으로 비교)
 r2 = run("pumpbt", {})
 pump.BT_VARIANTS[0] = _v0
 _inv = r2["params"]["invest"]
 SPLIT = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], frac=x.get("amount", _inv) / _inv) for x in r2["trades"]]
+
 print("급등주 반씩", len(SPLIT), sum(x["frac"] > 0.9 for x in SPLIT), flush=True)
 r = run("bt", {})
 S["단타"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
@@ -176,8 +177,7 @@ rows = []
 for cash0 in (600000, 1000000):
     w = f"{cash0 // 10000}만"
     out.append(f"\n========== 통장 {w} ==========")
-    for title, pa, data in [("⭐ 지금 (한 번에 15만)", 150000, ONE), ("반씩 7.5만+7.5만", 150000, SPLIT),
-                            ("반씩 10만+10만", 200000, SPLIT), ("반씩 15만+15만", 300000, SPLIT)]:
+    for title, pa, data in [("예전 (하락장 모드 없음)", 150000, SPLIT), ("⭐ 새 규칙 (🐻 하락장엔 반씩 + +5→+2)", 150000, ONE)]:
         S["급등주"] = data
         amt = dict(A2, 급등주=pa)
         taken, skip, mon, by, cum, dd = sim(cash0, amt, CAP5, NEW, order=NEW)
