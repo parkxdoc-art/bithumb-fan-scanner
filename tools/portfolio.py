@@ -29,6 +29,14 @@ def iso(t):
 r = run("pumpbt", {})
 S["급등주"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
 print("급등주", len(S["급등주"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
+# 12/30 엉아: 급등주 반씩 사기 (-2%에 반 · 거기서 -3%에 나머지 반 · 평균 -5% 손절) — frac = 실제로 사진 비율
+_v0 = pump.BT_VARIANTS[0]
+pump.BT_VARIANTS = [(*_v0[:-1], dict(_v0[-1], split=3, rebuy=None))] + list(pump.BT_VARIANTS[1:])
+r2 = run("pumpbt", {})
+pump.BT_VARIANTS[0] = _v0
+_inv = r2["params"]["invest"]
+SPLIT = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], frac=x.get("amount", _inv) / _inv) for x in r2["trades"]]
+print("급등주 반씩", len(SPLIT), sum(x["frac"] > 0.9 for x in SPLIT), flush=True)
 r = run("bt", {})
 S["단타"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
 print("단타", len(S["단타"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
@@ -119,7 +127,7 @@ def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
             live.discard(id(x))
             a_ = size.pop(id(x))
             inv -= a_
-            won = a_ * x["pct"] / 100
+            won = a_ * x.get("frac", 1) * x["pct"] / 100     # 반씩: 나머지 반이 안 사졌으면 맡겨 둔 돈의 반만 굴러감
             cash += a_ + won
             held.pop(x["m"], None)
             open_n[k] -= 1
@@ -162,60 +170,24 @@ out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승�
 CAP5 = dict(CAP, 추세선=5)
 NEW = ["스윙", "급등주", "단타", "추세선"]
 A2 = dict(AMT, 스윙=200000, 추세선=50000)
-# 12/29: 살 때 비트 일봉이 20일선보다 몇 % 위였나 · 코인 24시간 거래대금 → 필터 시험
-from scanner import ema as _ema
-from datetime import datetime as _D, timedelta as _T
-_bd = dt.fetch_days("KRW-BTC", 420)
-_c = [x["c"] for x in _bd]
-_e = _ema(_c, 20)
-B20 = {x["t"][:10]: (_c[k] / _e[k] - 1) * 100 for k, x in enumerate(_bd) if k >= 20}
-VAL = {}
-for k, v in S.items():
-    for x in v:
-        d = (_D.fromisoformat(x["a"][:10]) - _T(days=1)).strftime("%Y-%m-%d")
-        x["b20"] = B20.get(d, 0)
-        m = x["m"]
-        if m not in VAL:
-            try:
-                cs = dt.fetch(m, 60, 400 * 24)
-                VAL[m] = {c["t"][:13]: c["c"] * c["v"] for c in cs}
-            except Exception:
-                VAL[m] = {}
-        t0_ = _D.fromisoformat(x["a"][:13] + ":00:00")
-        x["val"] = sum(VAL[m].get((t0_ - _T(hours=h)).isoformat()[:13], 0) for h in range(1, 25)) / 1e8
-ALL = {k: list(v) for k, v in S.items()}
-
-
-def run_f(title, fb20=None, fval=None, only=None):
-    for k in S:
-        S[k] = [x for x in ALL[k] if (only and k not in only) or
-                ((fb20 is None or x["b20"] >= fb20) and (fval is None or fval[0] <= x["val"] < fval[1]))]
-    r = report(title, 600000, A2, CAP5, NEW, order=NEW)
-    for k in S:
-        S[k] = list(ALL[k])
-    return r
-
-
-# 12/30 엉아: 장 분위기 좋을 때(살 때 비트 일봉이 20일선 위) 금액 키우기 · 100만 원
-def mk_mult(good, bad, mid=None, cut=0.0, hi=2.0):
-    def f(x):
-        b = x.get("b20", 0)
-        if mid is not None:
-            return good if b >= hi else (mid if b >= cut else bad)
-        return good if b >= cut else bad
-    return f
-
-
-gd = [x for v in ALL.values() for x in v]
-out.append(f"살 때 비트가 20일선 위였던 매매 {sum(1 for x in gd if x['b20'] >= 0)}번 · 아래 {sum(1 for x in gd if x['b20'] < 0)}번")
-for cash0 in (1000000, 600000):
+# 12/30 엉아: 급등주 반씩 사기를 통장 전체로 — 나머지 반 살 돈은 처음 살 때 같이 맡겨 둠 (지정가를 미리 걸어 두는 것과 같음)
+ONE = list(S["급등주"])
+rows = []
+for cash0 in (600000, 1000000):
     w = f"{cash0 // 10000}만"
     out.append(f"\n========== 통장 {w} ==========")
-    out += report(f"⭐ 지금 (금액 고정) · {w}", cash0, A2, CAP5, NEW, order=NEW)
-    out += report(f"① 좋을 때 1.5배 · 나쁠 때 그대로 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(1.5, 1.0))
-    out += report(f"② 좋을 때 2배 · 나쁠 때 그대로 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(2.0, 1.0))
-    out += report(f"③ 좋을 때 1.5배 · 나쁠 때 절반 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(1.5, 0.5))
-    out += report(f"④ 좋을 때 2배 · 나쁠 때 절반 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(2.0, 0.5))
-    out += report(f"⑤ 아주 좋을 때(+2%↑) 2배 · 위(0~2%) 1배 · 아래 절반 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(2.0, 0.5, mid=1.0))
-    out += report(f"⑥ 아주 좋을 때(+2%↑) 1.5배 · 나머지 그대로 · {w}", cash0, A2, CAP5, NEW, order=NEW, mult=mk_mult(1.5, 1.0, cut=2.0))
+    for title, pa, data in [("⭐ 지금 (한 번에 15만)", 150000, ONE), ("반씩 7.5만+7.5만", 150000, SPLIT),
+                            ("반씩 10만+10만", 200000, SPLIT), ("반씩 15만+15만", 300000, SPLIT)]:
+        S["급등주"] = data
+        amt = dict(A2, 급등주=pa)
+        taken, skip, mon, by, cum, dd = sim(cash0, amt, CAP5, NEW, order=NEW)
+        n = len(taken)
+        wn = sum(1 for x in taken if x[2] > 0)
+        neg = sum(1 for v in mon.values() if sum(v.values()) < 0)
+        pu = by["급등주"]
+        sk = sum(skip[k]["cash"] for k in ORDER)
+        rows.append(f"ROW|{w}|{title}|{n}|{wn / max(n, 1) * 100:.0f}|{cum / 1e4:+.1f}|{cum / cash0 * 100:+.0f}|{dd / 1e4:.1f}|{neg}/{len(mon)}|{pu[0]}|{pu[2] / 1e4:+.1f}|{sk}")
+        out += report(f"{title} · {w}", cash0, amt, CAP5, NEW, order=NEW)
+S["급등주"] = ONE
+out += rows
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
