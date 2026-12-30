@@ -229,6 +229,9 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
     if any(x["id"] == aid for x in a):
         return
     re_ = bool(pp and pp.get("re"))
+    bear = bool(pp and pp.get("bear"))
+    if re_ and bear:
+        return                                         # 12/31 🐻 하락장 모드에선 손절 뒤 재매수 안 함 (백테스트 그대로)
     if re_:
         from datetime import datetime as _dt
         ls = (st.get("lastStop") or {}).get(r["market"])
@@ -247,8 +250,12 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
         return
     px = down(buy)
     amt = BIG if big else AMT
+    if bear:
+        amt = amt / 2                                  # 12/31 🐻 처음엔 반만 · 사지면 -3%에 나머지 반
     vol = math.floor(amt / px * 1e8) / 1e8
     it = dict(id=aid, market=r["market"], name=nm, limit=px, vol=vol, amt=round(px * vol), placed=f"{now:%Y-%m-%d %H:%M}", state="buy")
+    if bear:
+        it.update(bear=True, split=float(pp.get("split") or 3), half2=amt, lockAt=float(pp.get("lockAt") or 5), lockPct=float(pp.get("lockPct") or 2))
     if re_:
         it["re"] = True
     if pp:
@@ -273,6 +280,7 @@ def on_signal(st, r, buy, now, msgs, big=False, pp=None):
         msgs.append(f"{TAG} · {'♻️ 재매수 · ' if re_ else ''}{nm}\n🛒 지정가 매수 {_num(vol)}개 × {_num(px)}원 (약 {_w(px * vol)}원) · {WAIT_H}시간 안에 안 사지면 취소"
                     + (" · 손절가보다 더 빠진 자리 (처음 산 값 -10%) · 사지면 손절 -5% · 🔒 +7%→+3% · 익절 +15% 그대로" if re_ else "")
                     + (" · 💪 강해서 크게" if big and BIG != AMT else "")
+                    + (f"\n🐻 하락장 모드: 반만 샀어요 · 사지면 -{it['split']:g}%에 나머지 반 주문 · 손절 평균 -5% · 🔒 +{it['lockAt']:g}%→+{it['lockPct']:g}%" if bear else "")
                     + ("" if LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
     except Exception as e:
         msgs.append(f"{TAG} · {nm}\n⚠️ 매수 주문 실패: {e}")
@@ -371,9 +379,10 @@ def run(st, now, pres, msgs, quick=False):
                             msgs.append(f"{TAG} · {it['name']}\n⚠️ 익절 지정가 주문 실패 ({e}) → 익절가 닿으면 시장가로 팔게요")
                     it["tps"].append(dict(pct=pct, px=px, q=q, id=oid))
                     lines.append(f"+{pct}% {_num(px)}원에 {_num(q)}개")
+                b2 = _place_b2(it, st, msgs) if it.get("bear") else ""
                 msgs.append(f"{TAG} · {it['name']}\n✅ 매수 체결 {_num(filled)}개 × {_num(it['entry'])}원\n"
                             f"🎯 익절 지정가 매도 걸어둠: " + " · ".join(lines) + "\n"
-                            + ("손절 -5% · +10% 절반 팔린 뒤엔 산 가격 아래로 오면 정리" if UP else "손절 -5% · +7% 넘으면 +3% 지키기"))
+                            + (b2 if it.get("bear") else "손절 -5% · +10% 절반 팔린 뒤엔 산 가격 아래로 오면 정리" if UP else "손절 -5% · +7% 넘으면 +3% 지키기"))
             if it["state"] == "hold":
                 if it.get("nopaper"):          # 12/22: 실제로는 사졌는데 모의는 '안 사짐' → 바로 팔지 말고 1분 확인이 규칙대로 관리
                     keep.append(it)
@@ -385,9 +394,10 @@ def run(st, now, pres, msgs, quick=False):
                     msgs.append(f"⚠️ {TAG} · {it['name']}\n3시간째 1시간봉 계산이 안 돼요 → 힘없음·비트 급락·3일 정리를 못 하고 있어요 "
                                 f"(손절 -5%·+3% 지키기는 1분 확인으로 계속 지켜요). 앱에서 한 번 확인해 주세요")
                 if s in ("보유중", "주문 대기", "", "오류", "신호봉을 못 찾음"):
-                    if not UP and (u.get("peakPct") or 0) >= 7 and not it.get("lockSent"):
+                    la, lp_ = (float(it.get("lockAt") or 5), float(it.get("lockPct") or 2)) if it.get("bear") else (7, 3)
+                    if not UP and (u.get("peakPct") or 0) >= la and not it.get("lockSent"):
                         it["lockSent"] = True
-                        msgs.append(f"{TAG} · {it['name']}\n🔒 +7% 넘었어요 → +3% {_num(it['entry'] * 1.03)}원 아래로 오면 팔아요")
+                        msgs.append(f"{TAG} · {it['name']}\n🔒 +{la:g}% 넘었어요 → +{lp_:g}% {_num(it['entry'] * (1 + lp_ / 100))}원 아래로 오면 팔아요")
                     if UP and u.get("halfDone") and not it.get("halfSent"):
                         it["halfSent"] = True
                         msgs.append(f"{TAG} · {it['name']}\n✂️ +10% 절반 익절 · 나머지는 산 가격 {_num(it['entry'])}원 아래로 오면 정리")
@@ -454,6 +464,7 @@ def _prices(markets):
 def close_pos(it, price=None, line=None):
     """12/22 손절 안전장치: 남은 익절 주문 취소 → 묶였던 코인이 풀릴 때까지 기다림 → 봇 수량만 시장가 매도 → 실제로 팔렸는지 확인.
     돌려줌: (끝났는지, 이번에 판 수량, 설명). 끝나지 않았으면 다음 확인 때 다시 시도."""
+    _b2_settle(it, None, stop_rest=True)        # 12/31 🐻 나머지 반 매수 주문 취소 (사진 만큼은 같이 팜)
     sold, pre_cancel = 0.0, False
     for t in it.get("tps", []):
         if not t.get("id") or t.get("gone"):
@@ -539,9 +550,93 @@ def _cidtag(it, price, line):
         return ""
 
 
+def _place_b2(it, st, msgs):
+    """12/31 🐻 하락장 모드: 처음 반이 사지면 산 값 -split%에 나머지 반 지정가 매수 (이름 pump-b2- · 대시보드·재확인이 봇 주문으로 앎)"""
+    e = float(it["entry"])
+    p2 = down(e * (1 - float(it.get("split") or 3) / 100))
+    it["p2"] = p2
+    stop = (e + p2) / 2 * 0.95
+    note = f"🐻 나머지 반: {_num(p2)}원(-{it.get('split', 3):g}%)에 지정가 매수 걸어둠 · 손절 {_num(stop)}원 (두 번 산 평균 -5%) · 🔒 +{it.get('lockAt', 5):g}% 넘으면 +{it.get('lockPct', 2):g}% 지키기"
+    if not LIVE:
+        return note + " (연습)"
+    try:
+        vol = math.floor(float(it.get("half2") or it.get("amt") or 0) / p2 * 1e8) / 1e8
+        if float((accounts().get("KRW") or {}).get("balance") or 0) < p2 * vol * 1.003:
+            it["p2"] = None
+            return f"🐻 원화가 모자라서 나머지 반 주문은 못 걸었어요 → 반만 들고 손절 -5% · 🔒 +{it.get('lockAt', 5):g}%→+{it.get('lockPct', 2):g}%"
+        o, px2 = limit_order(it["market"], "bid", p2, vol, f"pump-b2-{int(time.time())}")
+        it.update(b2Id=_oid(o), p2=px2, b2Got=0.0)
+        st["seenBuy"] = (st.get("seenBuy") or [])[-200:] + [it["b2Id"]]
+        return note
+    except Exception as ex:
+        it["p2"] = None
+        return f"🐻 ⚠️ 나머지 반 주문 실패 ({str(ex)[:60]}) → 반만 들고 손절 -5%"
+
+
+def _b2_settle(it, msgs, stop_rest=False):
+    """나머지 반 주문 확인: 사진 만큼 수량·평균값 반영 · stop_rest면 남은 주문 취소 (정리·지키기 들어갈 때) · 다 끝나면 b2 끝"""
+    if not it.get("b2Id"):
+        return False
+    o = get_order(it["b2Id"])
+    if stop_rest and o.get("state") == "wait":
+        cancel(it["b2Id"])
+        for _ in range(5):
+            time.sleep(1)
+            o = get_order(it["b2Id"])
+            if o.get("state") != "wait":
+                break
+    ex = float(o.get("executed_volume") or 0)
+    new = ex - float(it.get("b2Got") or 0)
+    if new > 0:
+        try:
+            funds = float(o.get("executed_funds") or 0) or sum(float(x.get("funds") or 0) for x in o.get("trades") or [])
+            a2 = funds / ex if funds and ex else float(it["p2"])
+        except Exception:
+            a2 = float(it["p2"])
+        q1 = float(it.get("qty") or 0)
+        e1 = float(it.get("e1") or it["entry"])
+        it.setdefault("e1", e1)
+        it["qty"] = q1 + new
+        it["entry"] = (e1 * (q1 - float(it.get("b2Got") or 0)) + a2 * ex) / it["qty"]
+        it["b2Got"] = ex
+    if o.get("state") != "wait":
+        it["b2Id"] = None
+        it["b2Done"] = ex > 0
+    return new > 0
+
+
+def _reset_tp(it, msgs):
+    """나머지 반이 사진 뒤: 익절 주문을 다시 (평균값 +15% · 전체 수량)"""
+    sold = 0.0
+    for t in it.get("tps", []):
+        if not t.get("id") or t.get("gone") or t.get("done"):
+            continue
+        o = get_order(t["id"])
+        if o.get("state") == "wait":
+            cancel(t["id"])
+            t["byBot"] = True
+            for _ in range(5):
+                time.sleep(1)
+                o = get_order(t["id"])
+                if o.get("state") != "wait":
+                    break
+        sold += float(o.get("executed_volume") or 0)
+        t["done"] = o.get("state") != "wait"
+    q = math.floor((float(it["qty"]) - sold - float(it.get("soldMkt") or 0)) * 1e8) / 1e8
+    px = down(float(it["entry"]) * (1 + TPS[-1][0] / 100))
+    for _ in range(6):
+        if float((accounts().get(it["market"].split("-")[1]) or {}).get("balance") or 0) >= q * 0.999:
+            break
+        time.sleep(1)
+    o, px = limit_order(it["market"], "ask", px, q, f"tp{TPS[-1][0]}-{int(time.time())}")
+    it["tps"].append(dict(pct=TPS[-1][0], px=px, q=q, id=_oid(o)))
+    return px, q
+
+
 def _place_lock(it, lp):
     """12/29 엉아: +7% 찍고 내려오면 +3% 가격에 지정가 매도를 미리 걸어둠 (시장가로 팔다 아래로 밀리는 것 막기)
     익절(+15%) 지정가를 먼저 취소 → 코인이 풀리면 → 남은 봇 수량을 +3% 지정가로 · 이 주문도 tps에 넣어서 close_pos가 취소·계산하게"""
+    _b2_settle(it, None, stop_rest=True)        # 12/31 🐻 나머지 반 주문이 남아 있으면 취소 (사진 만큼은 수량에 넣음)
     sold = 0.0
     for t in it.get("tps", []):
         if not t.get("id") or t.get("gone"):
@@ -679,9 +774,25 @@ def guard(st, msgs, price_fn=None):
             continue
         e = float(it["entry"])
         it["peakPx"] = max(float(it.get("peakPx") or e), p, e * (1 + float(it.get("pk") or 0) / 100))
+        # 12/31 🐻 하락장 모드: 나머지 반 주문 확인 (가격이 닿았을 때 · 아니면 10분에 한 번)
+        if LIVE and it.get("b2Id"):
+            last = it.get("b2chk") or ""
+            if p <= float(it.get("p2") or 0) * 1.003 or not last or now - _dt.strptime(last, "%Y-%m-%d %H:%M") >= timedelta(minutes=10):
+                it["b2chk"] = f"{now:%Y-%m-%d %H:%M}"
+                try:
+                    if _b2_settle(it, msgs):
+                        e = float(it["entry"])
+                        tpx, tq = _reset_tp(it, msgs)
+                        msgs.append(f"{TAG} · {it['name']}\n🐻 나머지 반도 사졌어요 → 모두 {_num(it['qty'])}개 · 평균 {_num(e)}원\n"
+                                    f"🎯 익절 {_num(tpx)}원(+15%)에 {_num(tq)}개 다시 걸어둠 · 손절 {_num(e * 0.95)}원 (평균 -5%)")
+                except Exception as ex:
+                    msgs.append(f"{TAG} · {it['name']}\n⚠️ 나머지 반 확인 중 오류 (다음에 다시): {str(ex)[:80]}")
+        lk_at, lk_p = (float(it.get("lockAt") or 5), float(it.get("lockPct") or 2)) if it.get("bear") else (7.0, 3.0)
         line, why = e * 0.95, "손절 -5%"
-        if not UP and it["peakPx"] >= e * 1.07:
-            line, why = e * 1.03, "+3% 지키기"
+        if it.get("bear") and it.get("p2") and not it.get("b2Done") and (it.get("b2Id") or not LIVE):
+            line = (e + float(it["p2"])) / 2 * 0.95        # 나머지 반이 아직이면: 두 번 산 평균 -5% 자리
+        if not UP and it["peakPx"] >= e * (1 + lk_at / 100):
+            line, why = e * (1 + lk_p / 100), f"+{lk_p:g}% 지키기"
         if UP and (it.get("halfSent") or it["peakPx"] >= e * 1.10):
             line, why = e, "본전 지키기"
         if it.get("nopaper") and p > line and it.get("filledAt"):   # 모의 계산이 없는 자리: 12시간 +3% 못 감 · 3일 정리도 직접
@@ -690,15 +801,15 @@ def guard(st, msgs, price_fn=None):
                 line, why = p * 2, "3일 정리"
             elif hrs >= 12 and it["peakPx"] < e * 1.03 and 6 <= now.hour < 23:
                 line, why = p * 2, "12시간 +3% 못 감"
-        if LIVE and not UP and why == "+3% 지키기" and not it.get("closing"):   # 12/29: 시장가 대신 +3% 지정가를 먼저
-            r, _avg = _lock_floor(it, p, e, now, msgs)
+        if LIVE and not UP and why.endswith("% 지키기") and not it.get("closing"):   # 12/29: 시장가 대신 +3% 지정가를 먼저
+            r, _avg = _lock_floor(it, p, e, now, msgs, lp=e * (1 + lk_p / 100), trig=e * (1 + (lk_p + 1) / 100), label=why)
             if r == "keep":
                 keep.append(it)
                 continue
             if r == "done":
                 continue
-            it["_ln"] = e * 1.03
-            line, why = p * 2, "+3% 아래로 빠져서 시장가"
+            it["_ln"] = e * (1 + lk_p / 100)
+            line, why = p * 2, f"+{lk_p:g}% 아래로 빠져서 시장가"
         if p > line and not it.get("closing"):
             keep.append(it)
             continue

@@ -26,7 +26,11 @@ def _near(st):
         if it.get("state") == "hold" and it.get("entry"):
             e = float(it["entry"])
             pk = max(float(it.get("peakPx") or e), e)
-            lines.append((it["market"], e * 1.04 if (not coin_trade.UP and pk >= e * 1.07) else e * 0.95))
+            la, lp_ = (float(it.get("lockAt") or 5), float(it.get("lockPct") or 2)) if it.get("bear") else (7.0, 3.0)
+            st_ = (e + float(it["p2"])) / 2 * 0.95 if it.get("bear") and it.get("p2") and not it.get("b2Done") else e * 0.95
+            lines.append((it["market"], e * (1 + (lp_ + 1) / 100) if (not coin_trade.UP and pk >= e * (1 + la / 100)) else st_))
+            if it.get("b2Id") and it.get("p2"):
+                lines.append((it["market"], float(it["p2"])))  # 🐻 나머지 반 사질 자리 근처면 빨리 확인
             if it.get("lockId"):
                 lines.append((it["market"], 9e18))      # +3% 지정가 걸어둔 중 → 계속 빨리
     for it in st.get("tlauto", []):

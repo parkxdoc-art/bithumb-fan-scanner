@@ -65,9 +65,15 @@ def _pump(tr, cs, i, btc24=lambda ts: None):
     tag = f"(+{hp:g}% 절반 익절)" if hp else ""
     # 12/19 빗썸: lockAt(+7%)까지 오르면 그 뒤엔 lockPct(+3%) 아래로 오면 정리
     lk_at, lk_px = float(tr.get("lockAt") or 0), float(tr.get("lockPct") or 3)
+    # 12/30 🐻 하락장(비트 50일선 아래) 모드: 반만 사고, 산 값 -split%에 나머지 반 · 손절은 평균 -5% · 나머지가 안 사지면 금액 반
+    sp_ = float(tr.get("split") or 0)
+    p2 = entry * (1 - sp_ / 100) if sp_ else None
+    half_in = bool(sp_)
+    if half_in:
+        stop = (entry + p2) / 2 * (1 - float(tr.get("stopPct", 5)) / 100)
 
     def fin(ex, why, j2):
-        r = _result(tr, entry, ex, why, k, j2, cs, amount)
+        r = _result(tr, entry, ex, why, k, j2, cs, amount * (0.5 if half_in else 1))
         if half_done:
             n1 = (half_px * (1 - FEE) - entry * (1 + FEE)) / (entry * (1 + FEE))
             n2 = (ex * (1 - FEE) - entry * (1 + FEE)) / (entry * (1 + FEE))
@@ -78,12 +84,15 @@ def _pump(tr, cs, i, btc24=lambda ts: None):
     last = min(k + max_h, len(cs) - 1)
     for j in range(k, last + 1):
         b = cs[j]
+        if half_in and b["l"] <= p2:            # 나머지 반 사짐 → 평균값 기준으로 다시
+            entry, half_in = (entry + p2) / 2, False
+            tgt = entry * (1 + float(tr.get("tgtPct", 15)) / 100)
         line = max(stop, entry) if half_done else stop
         locked = lk_at and peak >= entry * (1 + lk_at / 100)
         if locked:
             line = max(line, entry * (1 + lk_px / 100))
         if b["l"] <= line:
-            why0 = "+3% 지키기" if locked and line > max(stop, entry) else "본전" if half_done else "손절"
+            why0 = f"+{lk_px:g}% 지키기" if locked and line > max(stop, entry) else "본전" if half_done else "손절"
             return fin((min(b["o"], line) if j > k else line) * (1 - SLIP), why0, j)
         if b["h"] >= tgt:
             return fin(tgt, "익절", j)
@@ -117,7 +126,9 @@ def _pump(tr, cs, i, btc24=lambda ts: None):
     nx = next(((k2, e) for k2, e in macro.EVENTS if cs[-1]["ts"] + timedelta(hours=1) < e <= cs[-1]["ts"] + timedelta(hours=25)), None)
     if nx:
         note += f" · ⚠️ {macro.label(*nx)} 발표 → {nx[1] - timedelta(hours=1):%H}시쯤 정리 예정"
-    o = _open(tr, entry, k, cs, amount, peak, note)
+    if sp_:
+        note += (f" · 🐻 반만 산 상태 · {p2:.6g}(-{sp_:g}%)에 나머지 반" if half_in else " · 🐻 나머지 반도 사짐 (평균값 기준)")
+    o = _open(tr, entry, k, cs, amount * (0.5 if half_in else 1), peak, note)
     if lk_at and peak >= entry * (1 + lk_at / 100):
         o.update(locked=True)
     if half_done:   # 평가 손익: 절반은 이미 판 값, 절반은 지금 값

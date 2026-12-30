@@ -301,6 +301,7 @@ LIVE_BIG_RSI = 70 if dt.scanner.UPBIT else None
 LIVE_HALF = 10 if dt.scanner.UPBIT else None
 # 12/19 빗썸만: +7%까지 오르면 그 뒤엔 +3% 아래로 오면 정리 (수익 지키기) — 1년 백테 +247만·최대 손실 -28만 (최종 +241만·-43만)
 LIVE_LOCK = None if dt.scanner.UPBIT else (7, 3)
+LIVE_BEAR = None if dt.scanner.UPBIT else dict(btc50=0, split=3, lock=(5, 2))   # 12/31 🐻 비트 50일선 아래면: 반만 사고 -3%에 나머지 · +5%→+2% 지키기 · 재매수 안 함
 LIVE_TGT = 15   # 업비트도 +15%: 'RSI 70↑ 100만 + 익절 +15%'가 백테로 확인된 조합   # 업비트: RSI 70↑ 강한 신호는 100만 원 (모의매수로 지켜보는 중)
 
 # 30% 급등 분석(1년, 59개 코인)에서 앞·뒤 절반 모두 강했던 조건
@@ -468,7 +469,8 @@ def live(body=None, progress=lambda d, t, m: None):
     return dict(time=dt.scanner.now_kst() if hasattr(dt, "scanner") else None, params=p, coins=len(pool), pool=pinfo,
                 rows=rows, btcGap=b[0] if b else None, btc24=b[1] if b else None,
                 rules=[n for n, _ in LIVE_RULES], buf=LIVE_BUF, wait=LIVE_WAIT, bigRsi=LIVE_BIG_RSI, tgt=LIVE_TGT, half=LIVE_HALF, lock=LIVE_LOCK,
-                btc20=btc20(btc[-1]["ts"] + timedelta(hours=1)) if btc else None, mkt=mkt)
+                btc20=btc20(btc[-1]["ts"] + timedelta(hours=1)) if btc else None, mkt=mkt,
+                bear=(dict(LIVE_BEAR, on=mkt["btc50"] < LIVE_BEAR["btc50"]) if LIVE_BEAR and mkt and mkt.get("btc50") is not None else None))
 
 
 # ───────── 급등주 기준 백테스트 (급등주 탭 기준 그대로 1년 돌려보기) ─────────
@@ -491,7 +493,11 @@ _LAD = [(10, 0.5), (15, 0.5)]   # 12/19 나눠 팔기 2차: +10% 50% · +15% 나
 _BFIN = dict(_BF, lock=(7, 3))
 _F20 = "20봉고점거리%"
 _RB = dict(stop=5, at=10, wait=6, stop2=5, btc=True)
-BT_VARIANTS = [("⭐ 빗썸 최종 12/26 (8년 확인 · 과열 10% · 최근 3시간 +1%↑ · 시장 분위기(상위 60 7일 -6%↓ · 과열 장 6개↑ 안 삼) · ♻️ 손절 뒤 -10% 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+_BEAR = dict(split=3, rebuy=None, lock=(5, 2))   # 12/31 🐻 하락장(비트 50일선 아래): 반씩(-3%에 나머지) · +5%→+2% 지키기 · 재매수 없음
+BT_VARIANTS = [("⭐ 빗썸 최종 12/31 (12/26 + 🐻 비트 50일선 아래면 반씩 사기 · +5%→+2% 지키기 · 8년 해마다 플러스)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
+                dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
+                     mkt=dict(alt7=-6, hot7=6), regime=("비트코인50일선거리%", 0, _BEAR, None))),
+               ("12/26 (하락장 모드 없음 · 과열 10% · 최근 3시간 +1%↑ · 시장 분위기 · ♻️ 손절 뒤 -10% 재매수 · 지정가 -2% 6시간)", "core_btc24", 5, 15, 0, 72, 12, 3, True,
                 dict(_BFIN, buf=-2, minVal=3e9, skipH=None, wait=6, fmax={"일봉EMA20거리%": 10}, fmin=dict(_BFIN["fmin"], **{"3시간 등락%": 1}), rebuy=_RB,
                      mkt=dict(alt7=-6, hot7=6))),
                ("12/25 밤 (+ 비트 50일선 +8%↑ 안 삼)", "core_btc24", 5, 15, 0, 72, 12, 3, True,

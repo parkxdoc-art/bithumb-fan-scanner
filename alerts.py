@@ -298,6 +298,9 @@ def pump_alerts(st, now):
             signalTime=r["time"], limit=buy, amount=(1000000 if big else 500000) if UPBIT else 1500000,
             wait=res.get("wait", 3), stopPct=5, tgtPct=res.get("tgt", 15), halfPct=res.get("half"), lockAt=lk[0], lockPct=lk[1],
             chkH=12, chkPct=3, maxH=72)
+        bear = (res.get("bear") or {}) if (res.get("bear") or {}).get("on") else None
+        if bear:     # 12/31 🐻 비트 50일선 아래(하락장): 반만 사고 -3%에 나머지 반 · 평균 -5% 손절 · +5%→+2% 지키기
+            pp.update(split=bear["split"], lockAt=bear["lock"][0], lockPct=bear["lock"][1], bear=True)
         st.setdefault("ppaper", []).append(pp)
         AUTO_NEW.append((r, buy, bool(big), pp))
         st["pday"]["sig"] = st["pday"].get("sig", 0) + 1
@@ -306,9 +309,11 @@ def pump_alerts(st, now):
             + (f" · {r['recent']['hours']}시간 전 신호" if r.get("recent") else "") + "\n"
             f"· 진입가 <b>{n(buy)}</b>원 이하 (지정가 = 종가 {buf:+g}%, {res.get("wait", 3)}시간 유지)\n"
             + (f"· 금액 <b>{'100만 원 (RSI 70↑ 강한 신호)' if (r.get('rsi') or 0) >= res['bigRsi'] else '50만 원'}</b>\n" if res.get("bigRsi") else "")
-            + f"· 손절가 {n(buy * 0.95)}원 (-5%) · 익절가 {n(buy * (1 + res.get("tgt", 15) / 100))}원 (+{res.get("tgt", 15)}%)\n"
+            + f"· 손절가 {n((buy + buy * (1 - bear['split'] / 100)) / 2 * 0.95) if bear else n(buy * 0.95)}원 ({'두 번 산 평균 -5%' if bear else '-5%'}) · 익절가 {n(buy * (1 + res.get("tgt", 15) / 100))}원 (+{res.get("tgt", 15)}%)\n"
             + (f"· ✂️ <b>+{res['half']}% {n(buy * (1 + res['half'] / 100))}원에서 절반 팔기</b> → 나머지는 산 가격 아래로 오면 정리\n" if res.get("half") else "")
-            + (f"· 🔒 <b>+{res['lock'][0]}% {n(buy * (1 + res['lock'][0] / 100))}원 넘으면</b> 그 뒤엔 {n(buy * (1 + res['lock'][1] / 100))}원(+{res['lock'][1]}%) 아래로 오면 정리\n" if res.get("lock") else "")
+            + (f"· 🔒 <b>+{res['lock'][0]}% {n(buy * (1 + res['lock'][0] / 100))}원 넘으면</b> 그 뒤엔 {n(buy * (1 + res['lock'][1] / 100))}원(+{res['lock'][1]}%) 아래로 오면 정리\n" if res.get("lock") and not bear else "")
+            + (f"· 🐻 <b>하락장 모드</b> (비트 50일선 {res['mkt']['btc50']:+.1f}%): <b>반만</b> 사고 {n(buy * (1 - bear['split'] / 100))}원(-{bear['split']}%)에 나머지 반 · 손절은 평균 -5% · "
+               f"🔒 +{bear['lock'][0]}% 넘으면 +{bear['lock'][1]}% 지키기 · 손절 뒤 재매수 안 함\n" if bear else "")
             + f"· 12시간 안에 {n(buy * 1.03)}원(+3%) 못 넘으면 정리 · 3일 지나면 정리\n"
             f"거래대금 7일 평균의 {r.get('volRatio') or 0:.1f}배 · RSI {r.get('rsi') or 0:.0f} · 비트 24시간 {b24 or 0:+.1f}%")
     return msgs
