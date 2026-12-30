@@ -850,7 +850,7 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                 trades.append(dict(market=m, name=name, signalTime=cs[i]["t"], entryTime=cs[k]["t"], aft24=aft24, aft72=aft72,
                                    exitTime=cs[j]["t"], entry=entry, exit=ex, stop=stop, target=tgt or "",
                                    why=("재매수→" if leg else "") + why, bars=j - k + 1, pct=pct, won=won, r=pct / stop_p,
-                                   amount=amt, slots=round(amt / p["invest"]), volRatio=f["vr"], rsi=rs[i],
+                                   amount=amt, slots=max(1, round(amt / p["invest"])), volRatio=f["vr"], rsi=rs[i],
                                    late=cs[k]["ts"] >= mid, peakPct=(peak / entry - 1) * 100,
                                    feat=f.get("feat")))
                 if rb and leg == 0 and why == "손절" and rb.get("at"):
