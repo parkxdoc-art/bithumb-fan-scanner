@@ -617,6 +617,23 @@ def _fail(it, msgs, why):
                     f"👉 빗썸 앱에서 이 코인 미체결 주문을 취소하고 <b>직접 시장가로 팔아 주세요</b> (팔면 봇은 남은 게 없는 걸 보고 알아서 끝내요)")
 
 
+def _touched(it, now):
+    """12/30: 지금 가격이 지정가보다 위로 올라가 있어도, 지난 확인 뒤 1분봉 저가가 지정가에 닿았으면 체결됐을 수 있음
+    (예전엔 지금 가격만 봐서, 사지고 바로 오르면 다음 정각까지 익절·손절이 비었음) · 공개 시세라 Fixie 안 씀"""
+    try:
+        r = requests.get(("https://api.upbit.com" if UP else "https://api.bithumb.com") + "/v1/candles/minutes/1",
+                         params=dict(market=it["market"], count=15), timeout=8).json()
+        since = it.get("bchk") or it.get("placed") or ""
+        lim = float(it["limit"])
+        for c in r:
+            t = str(c.get("candle_date_time_kst", ""))[:16].replace("T", " ")
+            if (not since or t >= since[:16]) and float(c["low_price"]) <= lim * 1.001:
+                return True
+    except Exception:
+        return True        # 확인이 안 되면 그냥 주문 상태를 봄 (5분에 한 번)
+    return False
+
+
 def guard(st, msgs, price_fn=None):
     """정각 사이 (들고 있으면 1분마다): 들고 있는 코인 지금 가격이 손절선(-5%)·지키는 선 아래면 바로 정리.
     매수·익절 주문·그 밖의 정리(힘없음·비트 급락·지표·3일)는 그대로 매시간 1시간봉으로 판단.
@@ -632,7 +649,7 @@ def guard(st, msgs, price_fn=None):
     chk = {}
     for it in st.get("auto", []):
         p = px.get(it["market"])
-        if it.get("state") == "buy" and LIVE and it.get("buyId") and p and p <= float(it["limit"]) * 1.003:
+        if it.get("state") == "buy" and LIVE and it.get("buyId") and p and (p <= float(it["limit"]) * 1.003 or _touched(it, now)):
             last = it.get("bchk") or ""
             if not last or now - _dt.strptime(last, "%Y-%m-%d %H:%M") >= timedelta(minutes=5):
                 it["bchk"] = f"{now:%Y-%m-%d %H:%M}"
