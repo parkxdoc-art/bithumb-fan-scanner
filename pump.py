@@ -775,6 +775,11 @@ def _bt_coin(cs, p, mid, m, name, btc_at=lambda t: None):
                     if chk_h and j - k + 1 >= chk_h and awake and peak < entry * (1 + chk_p / 100):
                         ex, why = b["c"] * (1 - slip), "힘없어정리"
                         break
+                    # 12/30 엉아: 산 뒤 H시간 지나도 한 번도 +up% 못 가고 지금 산 값 -x% 아래면 -5%까지 안 기다리고 정리
+                    ud = opt.get("under")
+                    if ud and j > k and j - k + 1 >= ud[0] and peak < entry * (1 + ud[2] / 100) and b["c"] < entry * (1 - ud[1] / 100):
+                        ex, why = b["c"] * (1 - slip), "일찍정리"
+                        break
                     # '지금 손절 필요' 후보 (산 다음 봉부터, 깨어 있는 시간에만 확인)
                     ex_k = opt.get("exit")
                     if ex_k and j > k and (p["hourFrom"] <= (b["ts"] + timedelta(hours=1)).hour < p["hourTo"]):
