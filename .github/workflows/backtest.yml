@@ -16,7 +16,7 @@ on:
         default: ""
 
 concurrency:
-  group: backtest-${{ inputs.exchange }}
+  group: backtest-${{ inputs.exchange }}-${{ inputs.kind }}-${{ inputs.body }}
   cancel-in-progress: false
 
 jobs:
@@ -49,7 +49,7 @@ jobs:
           elif [ -f "tools/$BT_KIND.py" ]; then python "tools/$BT_KIND.py"
           else python tools/run_bt.py; fi
       - name: 받은 봉 저장
-        if: always()
+        if: always() && inputs.body == ''      # 12/31: 나눠 돌리는 실행(body 있음)은 저장 안 함 (저장소 한도)
         uses: actions/cache/save@v4
         with:
           path: bt_candles
