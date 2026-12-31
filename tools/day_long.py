@@ -1,4 +1,4 @@
-"""12/28 엉아: 단타 새 규칙(저녁 7~11시 + 폭 2%) vs 예전 규칙 — 2년 · 3년으로 길게"""
+"""12/31 엉아: 단타 신호 늘리기 — 0~24시 · 상위 100 · 둘 다 (지금 6~23시 · 상위 60) — 1·2·3년"""
 import os
 import sys
 import time
@@ -12,8 +12,9 @@ OLD = dict(hourTo=19, minRange24=4.0)
 out = ["[빗썸] 단타 길게 확인 (한 번 50만 · 통과: 4구간 모두 + · 큰 수익 5번 빼도 + · 30번↑)",
        "기간 · 규칙 | 매매 | 승률 | 총 손익 | 최대 손실 구간 | 4구간 | 큰 수익 5번 빼면 | 체결 나쁘면"]
 m = lambda w: f"{w / 10000:+.1f}만"
-for days in (730, 1095):
-    for name, ov in (("예전 규칙", OLD), ("⭐ 새 규칙 (저녁 7~11시 + 폭 2%)", {})):
+for days in (365, 730, 1095):
+    for name, ov in (("⭐ 지금 (6~23시 · 상위 60)", {}), ("0~24시", dict(hourFrom=0, hourTo=24)),
+                     ("상위 100", dict(topN=100)), ("0~24시 + 상위 100", dict(hourFrom=0, hourTo=24, topN=100))):
         try:
             r = fn(mk(dict(ov, days=days)), progress=lambda d, t, mm: None)
             x = r["exitCompare"][0]
