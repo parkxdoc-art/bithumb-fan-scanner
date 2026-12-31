@@ -33,7 +33,24 @@ for i, m in enumerate(order):
             print(f"{i + 1}/{len(order)} {m} {len(rows)}봉 · {(time.time() - t0) / 60:.0f}분", flush=True)
     except Exception as e:
         fail.append(f"{m}:{str(e)[:40]}")
+# 12/31 엉아 2: 1시간봉을 다 받았으면 15분봉 최근 2년 · 거래대금 상위 100개 (저장 한도 때문에 전체·8년은 안 받음)
+m15, left15 = 0, 0
+if left == 0:
+    for j, m in enumerate(order[:100]):
+        if time.time() - t0 > BUDGET:
+            left15 = 100 - j
+            break
+        try:
+            dt.fetch(m, 15, 2 * 365 * 96 + 200)
+            m15 += 1
+            if j % 20 == 0:
+                print(f"15분봉 {j + 1}/100 {m} · {(time.time() - t0) / 60:.0f}분", flush=True)
+        except Exception as e:
+            fail.append(f"{m}15:{str(e)[:30]}")
+else:
+    left15 = 100
 sz = sum(os.path.getsize(os.path.join(dt._CDIR, f)) for f in os.listdir(dt._CDIR)) if os.path.isdir(dt._CDIR) else 0
 print("===== 결과 =====")
 print(f"코인 {len(order)}개 중 {done}개 받음 · 1시간봉 합계 {bars:,}개 · 저장 {sz / 1e6:.0f}MB · {(time.time() - t0) / 60:.0f}분")
+print(f"15분봉(2년 · 상위 100) {m15}개 받음 · 남은 것 {left15}개")
 print(f"남은 코인 {left}개 (0이면 다 받음 · 남았으면 한 번 더 돌리면 이어서)" + (f" · 실패 {len(fail)}개: {', '.join(fail[:8])}" if fail else ""))
