@@ -162,47 +162,40 @@ out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승�
 CAP5 = dict(CAP, 추세선=5)
 NEW = ["스윙", "급등주", "단타", "추세선"]
 A2 = dict(AMT, 스윙=200000, 추세선=50000)
-# 12/31 엉아: 구조적으로 — 돈이 어디에 얼마나 오래 묶이고, 묶인 돈 대비 얼마나 버는지 → 금액·칸 수를 그 효율대로 다시 나누기
-from datetime import datetime as _D
-from itertools import product
-hd = lambda x: max((_D.fromisoformat(x["b"][:16]) - _D.fromisoformat(x["a"][:16])).total_seconds() / 86400, 1 / 24)
-out.append("\n[전략별 돈 효율 · 1년 신호 전부 기준]")
-for k in NEW:
-    xs = S[k]
-    if not xs:
-        continue
-    d = sum(hd(x) for x in xs) / len(xs)
-    av = sum(x["pct"] for x in xs) / len(xs)
-    out.append(f"  {k}: {len(xs)}번 · 평균 {av:+.2f}% · 평균 {d:.1f}일 들고 있음 · 하루 묶인 돈 대비 {av / d:+.3f}%")
+# 12/31 엉아 2: 효율 좋은 급등주·단타 신호 늘리기 — 상위 100개 · 단타 주말 · 단타 24시간 (통장 전체 60만 · 1년)
+cv = lambda r: [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"],
+                     frac=x.get("amount", r["params"].get("invest", 1)) / r["params"].get("invest", 1) if "invest" in r["params"] else 1) for x in r["trades"]]
+ALT = {}
+for nm, kind, body in [("단타 상위100", "bt", {"topN": 100}), ("단타 주말도", "bt", {"weekendOff": False}),
+                       ("단타 0~24시", "bt", {"hourFrom": 0, "hourTo": 24}), ("단타 상위100+주말", "bt", {"topN": 100, "weekendOff": False}),
+                       ("급등 상위100", "pumpbt", {"topN": 100})]:
+    try:
+        ALT[nm] = cv(run(kind, body))
+        print(nm, len(ALT[nm]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
+    except Exception as e:
+        print(nm, "실패", e, flush=True)
+B0 = {k: list(S[k]) for k in S}
 
-def run_(cash0, amt, cap):
-    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, NEW, order=NEW)
-    mid = "2026-07"
-    h1 = sum(w for t, k, w, _ in taken if t[:7] < mid)
-    h2 = sum(w for t, k, w, _ in taken if t[:7] >= mid)
-    # 놀고 있던 돈 (시간 가중) — 들고 있는 금액이 통장의 몇 %였나
-    ev = sorted([(x["a"], amt[k]) for t, k, w, _ in [] for x in []])
-    return cum, dd, h1, h2, len(taken), sum(skip[k]["cash"] for k in NEW)
+def one(title, swaps):
+    for k in S:
+        S[k] = list(B0[k])
+    for k, nm in swaps:
+        S[k] = ALT[nm]
+    taken, skip, mon, by, cum, dd = sim(600000, A2, CAP5, NEW, order=NEW)
+    h1 = sum(w for t, k, w, _ in taken if t[:7] < "2026-07")
+    h2 = cum - h1
+    c100 = sim(1000000, A2, CAP5, NEW, order=NEW)[4]
+    raw = {k: (len(S[k]), sum(1 for x in S[k] if x["pct"] > 0), sum(x["pct"] for x in S[k])) for k in ("단타", "급등주")}
+    out.append(f"ROW|{title}|{cum / 1e4:+.1f}|{dd / 1e4:.1f}|{h1 / 1e4:+.1f}|{h2 / 1e4:+.1f}|{len(taken)}|{sum(skip[k]['cash'] for k in NEW)}|{c100 / 1e4:+.1f}|"
+               f"단타 {raw['단타'][0]}번 {raw['단타'][1] / max(raw['단타'][0], 1) * 100:.0f}% 합 {raw['단타'][2]:+.0f}%p · 급등 {raw['급등주'][0]}번 {raw['급등주'][1] / max(raw['급등주'][0], 1) * 100:.0f}% 합 {raw['급등주'][2]:+.0f}%p|"
+               f"통장에서 단타 {by['단타'][0]}번 {by['단타'][2] / 1e4:+.1f}만 · 급등 {by['급등주'][0]}번 {by['급등주'][2] / 1e4:+.1f}만")
 
-def idle(cash0, amt, cap):
-    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, NEW, order=NEW)
-    return None
-
-base = run_(600000, A2, CAP5)
-out.append(f"\n⭐ 지금 60만: {base[0] / 1e4:+.1f}만 · 최대낙폭 {base[1] / 1e4:.1f}만 · 상반기 {base[2] / 1e4:+.1f} · 하반기 {base[3] / 1e4:+.1f} · {base[4]}번 · 돈 없어 놓침 {base[5]}번")
-res_ = []
-for sw, pu, pc, da, tl, tc in product((150000, 200000, 250000), (100000, 150000, 200000), (2, 3), (50000, 100000, 150000), (30000, 50000, 70000), (3, 5)):
-    amt = dict(A2, 스윙=sw, 급등주=pu, 단타=da, 추세선=tl)
-    cap = dict(CAP5, 급등주=pc, 추세선=tc)
-    r_ = run_(600000, amt, cap)
-    res_.append((r_, amt, cap))
-ok = [x for x in res_ if x[0][1] >= base[1] - 1000 and x[0][2] >= base[2] and x[0][3] >= base[3]]
-ok.sort(key=lambda x: -x[0][0])
-out.append(f"\n[60만 · 금액·칸 {len(res_)}가지 중 '상반기·하반기 둘 다 지금 이상 + 최대낙폭 안 커짐' {len(ok)}가지 · 위에서 10개]")
-for r_, amt, cap in ok[:10]:
-    b = run_(1000000, amt, cap)
-    out.append(f"■ 스윙 {amt['스윙'] // 10000}만 · 급등 {amt['급등주'] // 10000}만×{cap['급등주']} · 단타 {amt['단타'] // 10000}만 · 추세 {amt['추세선'] // 10000}만×{cap['추세선']}"
-               f" → {r_[0] / 1e4:+.1f}만 · 낙폭 {r_[1] / 1e4:.1f}만 · 상 {r_[2] / 1e4:+.1f} · 하 {r_[3] / 1e4:+.1f} · {r_[4]}번 · 놓침 {r_[5]}번 | 100만이면 {b[0] / 1e4:+.1f}만 (지금 100만 {run_(1000000, A2, CAP5)[0] / 1e4:+.1f}만)")
-# 주변이 다 좋은지 (한 점만 튀는 것 거르기): 각 후보의 이웃(한 칸씩 바꾼 것) 평균
-out.append("ROWBASE|" + "|".join(f"{v}" for v in base))
+one("⭐ 지금", [])
+for nm in ALT:
+    one(nm, [("단타" if nm.startswith("단타") else "급등주", nm)])
+if "급등 상위100" in ALT:
+    for nm in [n for n in ALT if n.startswith("단타")]:
+        one(f"급등 상위100 + {nm}", [("급등주", "급등 상위100"), ("단타", nm)])
+for k in S:
+    S[k] = list(B0[k])
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
