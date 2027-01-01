@@ -92,6 +92,89 @@ if PH == 1:
                 last = t
     print("SHAPE1 " + json.dumps(dict(part=PART, ev=ev, nday=nday, nup=nup)))
     print("===== 결과 =====\n조각", PART, "급등 시작", len(ev), "전체 날", nday)
+elif PH == 3:
+    # 같은 모양 안에서 '터진 날'과 '안 터진 날'이 뭐가 달랐나 — 모양 숫자 12개 + 추가 정보
+    from bisect import bisect_right
+    cf = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shape_cent.json")))
+    cent, mu, sg, rad = cf["cent"], cf["mu"], cf["sd"], cf["rad"]
+    BD = daily("KRW-BTC")
+    bdi = {x["d"]: i for i, x in enumerate(BD)}
+    EX = {
+        "20일 평균 거래대금(억)": [1, 3, 10, 30, 100, 300],
+        "3일 거래대금/직전 20일": [0.5, 0.8, 1.2, 2, 3, 5, 10],
+        "오늘 윗꼬리 비율": [0.1, 0.25, 0.4, 0.6],
+        "오늘 아랫꼬리 비율": [0.1, 0.25, 0.4, 0.6],
+        "최근 연속 양봉(일)": [1, 2, 3, 4],
+        "60일 중 양봉 비율": [0.4, 0.45, 0.5, 0.55, 0.6],
+        "1년 고점 대비%": [-90, -75, -50, -25, -10],
+        "비트 20일 등락%": [-15, -5, 0, 5, 15],
+        "상장 후 일수": [60, 180, 365, 730],
+        "60일 등락%": [-50, -20, 0, 20, 50, 100],
+        "20일 등락%": [-30, -10, 0, 10, 30, 60],
+        "60일 고점 대비%": [-60, -40, -25, -10, -3],
+        "변동성 10일/50일": [0.6, 0.8, 1, 1.3, 1.8, 2.5],
+        "5일 거래대금/55일": [0.5, 0.8, 1.2, 2, 3, 5],
+        "오늘 거래대금/20일": [0.5, 0.8, 1.2, 2, 3, 5],
+        "20일선 거리%": [-15, -5, 0, 5, 15, 30],
+        "20일선 기울기%": [-10, -3, 0, 3, 10, 20],
+        "요일(월0)": [1, 2, 3, 4, 5, 6],
+    }
+    st = {}
+    for m in mine:
+        D = daily(m)
+        if not D:
+            continue
+        d0 = D[0]["d"]
+        for t in range(61, len(D) - 14):
+            if not ok_liq(D, t):
+                continue
+            f = feat(D, t)
+            if not f:
+                continue
+            z = [max(-3, min(3, (f[i] - mu[i]) / sg[i])) for i in range(len(f))]
+            ks = [k for k in range(len(cent)) if math.sqrt(sum((z[i] - cent[k][i]) ** 2 for i in range(len(z)))) <= rad[k]]
+            if not ks:
+                continue
+            x = D[t]
+            c0 = x["c"]
+            mx = max(y["c"] for y in D[t + 1:t + 15]) / c0 - 1
+            mn = min(y["l"] for y in D[t + 1:t + 15]) / c0 - 1
+            r14 = D[t + 14]["c"] / c0 - 1
+            row = [1, mx >= 1, mx >= 0.5, mn <= -0.2, r14]
+            rg = (x["h"] - x["l"]) or 1e-12
+            streak = 0
+            for j in range(t, t - 10, -1):
+                if D[j]["c"] > D[j]["o"]:
+                    streak += 1
+                else:
+                    break
+            bi = bdi.get(x["d"])
+            v20 = sum(y["v"] for y in D[t - 20:t]) / 20 or 1e-9
+            ex = {
+                "20일 평균 거래대금(억)": v20 / 1e8,
+                "3일 거래대금/직전 20일": (sum(y["v"] for y in D[t - 2:t + 1]) / 3) / (sum(y["v"] for y in D[t - 23:t - 3]) / 20 or 1e-9),
+                "오늘 윗꼬리 비율": (x["h"] - max(x["o"], x["c"])) / rg,
+                "오늘 아랫꼬리 비율": (min(x["o"], x["c"]) - x["l"]) / rg,
+                "최근 연속 양봉(일)": streak,
+                "60일 중 양봉 비율": sum(1 for y in D[t - 59:t + 1] if y["c"] > y["o"]) / 60,
+                "1년 고점 대비%": (c0 / max(y["h"] for y in D[max(0, t - 364):t + 1]) - 1) * 100,
+                "비트 20일 등락%": (BD[bi]["c"] / BD[bi - 20]["c"] - 1) * 100 if bi and bi >= 20 else None,
+                "상장 후 일수": (x["d"] - d0).days,
+                "60일 등락%": (math.exp(f[0]) - 1) * 100, "20일 등락%": (math.exp(f[1]) - 1) * 100, "60일 고점 대비%": f[3] * 100,
+                "변동성 10일/50일": f[5], "5일 거래대금/55일": math.exp(f[6]), "오늘 거래대금/20일": math.exp(f[7]),
+                "20일선 거리%": f[9] * 100, "20일선 기울기%": f[10] * 100, "요일(월0)": x["d"].weekday(),
+            }
+            era = "앞" if str(x["d"])[:4] <= "2022" else "뒤"
+            for k in ks:
+                for nm, v in ex.items():
+                    if v is None:
+                        continue
+                    key = f"{k}|{nm}|{bisect_right(EX[nm], v)}|{era}"
+                    s = st.setdefault(key, [0] * 5)
+                    for i in range(5):
+                        s[i] += row[i]
+    print("SHAPE3 " + json.dumps(dict(part=PART, st=st, ex=EX), ensure_ascii=False))
+    print("===== 결과 =====\n조각", PART)
 else:
     cf = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shape_cent.json")))   # 1단계에서 묶은 중심값
     cent, mu, sg, rad = cf["cent"], cf["mu"], cf["sd"], cf["rad"]
