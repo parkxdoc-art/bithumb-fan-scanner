@@ -46,11 +46,33 @@ out.append(f"(같은 시간에 2개 이상 산 적 {sum(1 for v in by.values() i
 out.append(line("① 같은 시간엔 1개만 (손절폭 좁은 것)", one))
 one2 = [max(v, key=lambda t: t.get("rvol") or 0) for v in by.values()]
 out.append(line("① 같은 시간엔 1개만 (거래량 센 것)", one2))
-# ② 비트 1시간 흐름
-out.append(line("② 비트 1시간봉이 평균선 아래면 쉬기", [t for t in T if t.get("btcH1Up") is not False]))
-out.append(line("② 비트 1시간 평균선 -0.5% 아래면 쉬기", [t for t in T if t.get("btcH1Gap") is None or t["btcH1Gap"] >= -0.5]))
-out.append(line("② 비트 일봉도 평균선 아래면 쉬기", [t for t in T if t.get("btcDUp") is not False]))
-out.append(line("①+② (1개만 · 비트 1시간 아래면 쉬기)", [t for t in one if t.get("btcH1Up") is not False]))
+# ② 비트 1시간 흐름 — 단타 결과에 비트 정보가 비어 있어서 직접 계산 (비트 1시간봉 · 20봉·50봉 평균선 · 24시간 등락)
+import daytrade as dt  # noqa: E402
+from bisect import bisect_right  # noqa: E402
+bc = dt.fetch("KRW-BTC", 60, days * 24 + 200)
+bt_ = [x["t"][:16] for x in bc]
+cl_ = [x["c"] for x in bc]
+def ema(xs, n):
+    k, e, o = 2 / (n + 1), None, []
+    for x in xs:
+        e = x if e is None else e + k * (x - e)
+        o.append(e)
+    return o
+e20, e50 = ema(cl_, 20), ema(cl_, 50)
+def bstate(t):
+    i = bisect_right(bt_, str(t.get("signalTime") or t["entryTime"])[:16]) - 1
+    if i < 50:
+        return None
+    return dict(g20=(cl_[i] / e20[i] - 1) * 100, up=e20[i] > e50[i], c24=(cl_[i] / cl_[i - 24] - 1) * 100)
+for t in T:
+    t["_b"] = bstate(t)
+ok = lambda t, f: t["_b"] is None or f(t["_b"])
+out.append(line("② 비트 1시간 20봉선 아래면 쉬기", [t for t in T if ok(t, lambda s: s["g20"] >= 0)]))
+out.append(line("② 비트 1시간 20봉선 -1% 아래면 쉬기", [t for t in T if ok(t, lambda s: s["g20"] >= -1)]))
+out.append(line("② 비트 1시간 20<50 (하락 흐름)이면 쉬기", [t for t in T if ok(t, lambda s: s["up"])]))
+out.append(line("② 비트 24시간 -2% 아래면 쉬기", [t for t in T if ok(t, lambda s: s["c24"] >= -2)]))
+
+
 # ③ 최근 3개월 진 단타의 공통점
 cut = max(t["entryTime"] for t in T)[:7]
 from datetime import datetime, timedelta
