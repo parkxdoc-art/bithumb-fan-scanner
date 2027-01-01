@@ -173,8 +173,8 @@ ORDER[:] = ["스윙", "단타", "추세선", "급등주"] + list(EX)
 
 
 def one(title, use, cash0, amt=None, cap=None):
-    amt = dict(A2, **{k: 100000 for k in EX}, **(amt or {}))
-    cap = dict(CAP5, **{k: 5 for k in EX}, **(cap or {}))
+    amt = {**A2, **{k: 100000 for k in EX}, **(amt or {})}
+    cap = {**CAP5, **{k: 5 for k in EX}, **(cap or {})}
     taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use, order=ORDER)
     h1 = sum(w for t, k, w, _ in taken if t[:7] < "2026-07")
     neg = sum(1 for v in mon.values() if sum(v.values()) < 0)
