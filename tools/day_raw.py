@@ -131,7 +131,7 @@ for m in mine:
         if cs[i].get("gap") or not c[i] or not lo[i]:
             continue
         v24 = pv[i + 1] - pv[i - 23]
-        if v24 < 1e9:
+        if v24 < 1e8:
             continue
         e = o[i + 1]; res = 0
         for q in range(i + 1, i + 1 + HZ):
@@ -145,7 +145,7 @@ for m in mine:
         rg = h[i] - lo[i] or 1e-12
         va20 = (vs[i] - vs[i - 20]) / 20 or 1e-12
         f = dict(
-            t=cs[i]["t"][:13], res=res, r4=round(r4 * 100, 2),
+            t=cs[i]["t"][:13], res=res, val=round(v24 / 1e8, 1), r4=round(r4 * 100, 2),
             r1=round((c[i] / c[i - 1] - 1) * 100, 2), r4b=round((c[i] / c[i - 4] - 1) * 100, 2), r12=round((c[i] / c[i - 12] - 1) * 100, 2),
             r24=round((c[i] / c[i - 24] - 1) * 100, 2), r72=round((c[i] / c[i - 72] - 1) * 100, 2),
             body=round((c[i] - o[i]) / o[i] * 100, 2), up=round((h[i] - max(o[i], c[i])) / rg * 100), dnw=round((min(o[i], c[i]) - lo[i]) / rg * 100),
@@ -159,7 +159,7 @@ for m in mine:
             b1=round((bc[kb] / bc[kb - 1] - 1) * 100, 2) if kb and kb > 24 else None,
             b24=round((bc[kb] / bc[kb - 24] - 1) * 100, 2) if kb and kb > 24 else None,
             bg=round((bc[kb] / be20[kb] - 1) * 100, 2) if kb and kb > 24 else None)
-        if random.random() < 0.06:
+        if random.random() < 0.04:
             ROWS.append(f)
 import base64, zlib
 K = list(ROWS[0]) if ROWS else []
