@@ -160,7 +160,7 @@ def main():
         start = datetime.fromisoformat(os.environ.get("REAL_START") or "2026-12-21").replace(tzinfo=real.KST)
     except Exception:
         start = datetime(2026, 12, 21, tzinfo=real.KST)
-    base = float(os.environ.get("REAL_BASE") or 610000)
+    base = float(os.environ.get("REAL_BASE") or 1000000)
     work = tempfile.mkdtemp(prefix="live-")
     try:
         prev = load_prev(pw, work)
