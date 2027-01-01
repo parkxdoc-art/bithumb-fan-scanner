@@ -97,6 +97,16 @@ btc = load1h("KRW-BTC")
 bix = {x["t"][:13]: k for k, x in enumerate(btc)}
 bc = [x["c"] for x in btc]; be20 = ema(bc, 20)
 ROWS = []
+EDG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'day_edges.json')))
+AGG = {}
+
+
+def addc(key, res):
+    a = AGG.setdefault(key, [0, 0, 0])
+    a[0] += 1
+    a[1] += res == 1
+    a[2] += res == -1
+
 import random
 random.seed(PART)
 for m in mine:
@@ -159,11 +169,31 @@ for m in mine:
             b1=round((bc[kb] / bc[kb - 1] - 1) * 100, 2) if kb and kb > 24 else None,
             b24=round((bc[kb] / bc[kb - 24] - 1) * 100, 2) if kb and kb > 24 else None,
             bg=round((bc[kb] / be20[kb] - 1) * 100, 2) if kb and kb > 24 else None)
-        if random.random() < 0.04:
-            ROWS.append(f)
+        era = "앞" if f["t"] < "2023" else "뒤"
+        for k, ed in EDG.items():
+            x = f.get(k)
+            if x is None:
+                continue
+            addc(f"{k}|{bisect_right(ed, x)}|{era}", res)
+        for k in ("hr", "wd", "g"):
+            addc(f"{k}|{f[k]}|{era}", res)
+        addc(f"전체||{era}", res)
+        A = f["rg24"] >= 8
+        T = 0.15 <= f["d80"] < 4.5 and 0 <= f["d20"] < 3.3 and 50 <= f["rsi"] < 65 and f["r4b"] < 3
+        D = f["d80"] < -5.9
+        night = 2 <= f["hr"] <= 6
+        vb = "1~10억" if f["val"] < 10 else "10~100억" if f["val"] < 100 else "100억↑"
+        C = {"건강한 상승 + 활발": T and A, "건강한 상승 + 활발 + 새벽 2~6시": T and A and night, "크게 빠진 뒤": D,
+             "조용한 코인": f["rg24"] < 3.8, "어중간한 눌림": -3.35 <= f["d80"] < -1.85, "추격": f["r4b"] >= 3 or f["d20"] >= 3.3,
+             "건강한 상승": T, "크게 빠진 뒤 + 새벽 2~6시": D and night}
+        for cn, ok in C.items():
+            if ok:
+                addc(f"칸|{cn}|{era}", res)
+                addc(f"칸|{cn} · {vb}|{era}", res)
+        addc(f"돈|{vb}|{era}", res)
 import base64, zlib
 K = list(ROWS[0]) if ROWS else []
-_z = base64.b64encode(zlib.compress(json.dumps(dict(k=K, r=[[x[k] for k in K] for x in ROWS])).encode(), 9)).decode()
+_z = base64.b64encode(zlib.compress(json.dumps(AGG, ensure_ascii=False).encode(), 9)).decode()
 for _i in range(0, len(_z), 30000):
     print(f"Z8 {PART} {_i // 30000} {_z[_i:_i + 30000]}")
-print("===== 결과 =====\n조각", PART, "표본", len(ROWS), flush=True)
+print("===== 결과 =====\n조각", PART, "전체 시점", sum(v[0] for k, v in AGG.items() if k.startswith("전체")), flush=True)
