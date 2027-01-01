@@ -87,6 +87,21 @@ def commands(st, msgs):
 
 def handle(st, txt):
     t = txt.replace("/", " ").strip()
+    if t in ("재개", "자동매매 재개"):       # 1/1 안전장치 풀기 — 그 뒤 손익·연속 손해는 지금부터 다시 셈
+        h = st.pop("halt", None)
+        if not h:
+            return "🤖 자동매매는 멈춰 있지 않아요 (지금도 사고 있어요)"
+        st["haltBase"] = dict(after=h.get("last", ""), total=h.get("total", 0), at=time.strftime("%Y-%m-%d %H:%M"))
+        return f"▶️ <b>자동매매 다시 시작</b>\n멈췄던 이유: {h.get('why')}\n이제부터 연속 손해·손익은 지금 기준으로 다시 세요"
+    if t in ("멈춤", "자동매매 멈춤"):
+        if st.get("halt"):
+            return "🛑 이미 멈춰 있어요. 다시 하려면 <code>재개</code>"
+        st["halt"] = dict(at=time.strftime("%Y-%m-%d %H:%M"), why="엉아가 직접 멈춤", last=(st.get("haltBase") or {}).get("after", ""),
+                          total=(st.get("haltBase") or {}).get("total", 0))
+        return "🛑 <b>자동매매 새 매수 멈춤</b> (들고 있는 건 그대로 관리) · 다시 하려면 <code>재개</code>"
+    if t in ("상태", "자동매매 상태"):
+        h = st.get("halt")
+        return f"🛑 멈춤 중 · 이유: {h.get('why')} ({h.get('at')}) · 다시 하려면 <code>재개</code>" if h else "▶️ 자동매매 사는 중이에요"
     if re.fullmatch(r"(목록|관리목록|내코인)", t):
         mine = st.get("mine", [])
         return ("🛡️ <b>내 코인 지키미 · 관리 중</b>\n" + "\n".join(_line(m) for m in mine)) if mine else \

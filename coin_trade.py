@@ -224,6 +224,8 @@ def cancel_rebuys(st, msgs, why):
 def on_signal(st, r, buy, now, msgs, big=False, pp=None):
     """급등주 알림을 보낼 때: 자리가 있으면 지정가 매수 (연습이면 주문했을 거라고만)
     12/25: pp['re'] = ♻️ 손절 뒤 재매수 (빗썸 · 봇이 실제로 손절한 코인만 · 그 코인을 지금 안 들고 있을 때만)"""
+    if st.get("halt"):            # 1/1 안전장치 작동 중 → 새로 안 삼 (들고 있는 건 그대로 관리)
+        return
     a = st.setdefault("auto", [])
     aid = f"{r['market']}|{r['time']}" + ("|re" if pp and pp.get("re") else "")
     if any(x["id"] == aid for x in a):

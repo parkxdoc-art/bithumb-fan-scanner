@@ -55,6 +55,8 @@ NAMES = dict(auto="급등주 자동매매", tlauto="추세선 자동매매", day
 
 def on_signal(st, r, now, msgs):
     """📈 스윙 신호 → 진입가 이하 지정가 매수 (오늘·내일까지)"""
+    if st.get("halt"):            # 1/1 안전장치 작동 중 → 새로 안 삼 (들고 있는 건 그대로 관리)
+        return
     if not ON:
         return
     m, name = r["market"], r.get("name") or r["market"]

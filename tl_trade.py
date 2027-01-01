@@ -38,6 +38,8 @@ def active(st):
 
 def on_entry(st, m, name, ref, now, msgs, tj):
     """📐 진입 신호 → 자리가 있으면 바로 지정가(지금가 +0.5%) 매수"""
+    if st.get("halt"):            # 1/1 안전장치 작동 중 → 새로 안 삼 (들고 있는 건 그대로 관리)
+        return
     if not ON:
         return
     a = st.setdefault("tlauto", [])

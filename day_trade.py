@@ -47,6 +47,8 @@ def _busy(st, m):
 
 def on_entry(st, r, lim, stop, tgt, now, msgs):
     """✅ 단타 매수 자리 → 진입가 이하 지정가 매수"""
+    if st.get("halt"):            # 1/1 안전장치 작동 중 → 새로 안 삼 (들고 있는 건 그대로 관리)
+        return
     if not ON:
         return
     m, name = r["market"], r.get("name") or r["market"]

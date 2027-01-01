@@ -134,6 +134,9 @@ def restore(st):
             st["dayauto"] = dla
         if "swauto" in bk:                   # 12/28 스윙 실전 목록도 (익절 주문이 없으니 그대로)
             st["swauto"] = bk.get("swauto", [])
+        for k in ("halt", "haltBase"):        # 1/1 안전장치 상태도 (멈춘 게 풀려 버리지 않게)
+            if bk.get(k):
+                st[k] = bk[k]
             if bk.get("swrec"):
                 st["swrec"] = bk["swrec"]
         if "mine" in bk:                     # 12/26 내 코인 지키미 목록도 (목표가 주문이 이미 끝났거나 취소됐으면 뺌)

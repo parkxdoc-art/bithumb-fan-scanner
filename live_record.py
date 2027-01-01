@@ -126,6 +126,37 @@ def was_touched(o):
     return bool(lows) and min(lows) <= lim
 
 
+HALT_STREAK = 7          # 1/1 엉아: 연속 7번 이상 손해면
+HALT_LOSS = 100000       #          또는 (시작부터 · 재개했으면 재개 때부터) 손익 -10만 원이면 → 새로 사는 것만 멈춤
+
+
+def safety(data, now):
+    """실전 안전장치: 새 매수만 멈추고(들고 있는 건 손절·익절 그대로 관리) 텔레그램으로 알림 · '재개'라고 보내면 다시 시작"""
+    st = json.load(open(STATE))
+    if st.get("halt"):
+        return
+    hb = st.get("haltBase") or {}
+    after = hb.get("after", "")
+    closed = [c for c in data.get("closed", []) if (c.get("day", "") + " " + c.get("sellAt", "")[-5:]) > after]
+    streak = 0
+    for c in closed:                       # 최근 것부터
+        if c.get("pnl", 0) > 0:
+            break
+        streak += 1
+    total = data.get("realized", 0) + data.get("unrealized", 0)
+    loss = total - float(hb.get("total", 0))
+    why = f"연속 {streak}번 손해" if streak >= HALT_STREAK else f"손익 {loss / 1e4:+.1f}만 원" if loss <= -HALT_LOSS else None
+    if not why:
+        return
+    last = (closed[0].get("day", "") + " " + closed[0].get("sellAt", "")[-5:]) if closed else after
+    st["halt"] = dict(at=f"{now:%Y-%m-%d %H:%M}", why=why, last=last, total=total)
+    json.dump(st, open(STATE, "w"), ensure_ascii=False)
+    tg(f"🛑 <b>[빗썸] 자동매매 안전장치 작동</b>\n\n이유: <b>{why}</b>\n(기준: 연속 {HALT_STREAK}번 손해 또는 -{HALT_LOSS // 10000}만 원)\n\n"
+       f"• <b>새로 사는 건 멈췄어요</b> (스윙·급등주·단타·추세선 전부)\n• 지금 들고 있는 건 손절·익절 그대로 관리해요\n\n"
+       f"문제를 찾고 고친 뒤 이 채팅에 <code>재개</code>라고 보내면 다시 사기 시작해요")
+    print("안전장치 작동:", why)
+
+
 def bot_fp():
     """자동매매 상태(살 주문·들고 있는 것)가 바뀌었는지 보는 지문 — 숫자는 안 남김"""
     try:
@@ -194,9 +225,13 @@ def main():
                and real._f(a.get("balance")) + real._f(a.get("locked")) > 0}
         data = real.build(accts, list(orders.values()), real._prices(mk), start, base, now)
         data["fetchedAt"] = datetime.fromtimestamp(fetched, real.KST).strftime("%Y-%m-%d %H:%M")
+        try:
+            safety(data, now)
+        except Exception as e:
+            print("안전장치 확인 건너뜀", type(e).__name__)
         try:   # 12/22: 자동매매 목록 백업 (기록 캐시가 없어지거나 예전 것이 불러와질 때 alerts.py가 되살림)
             _s = json.load(open(STATE))
-            bot = dict(savedAt=_s.get("savedAt", ""), auto=_s.get("auto", []), seenBuy=_s.get("seenBuy", []), tlauto=_s.get("tlauto", []), dayauto=_s.get("dayauto", []), swauto=_s.get("swauto", []), swrec=_s.get("swrec", []), mine=_s.get("mine", []))
+            bot = dict(savedAt=_s.get("savedAt", ""), auto=_s.get("auto", []), seenBuy=_s.get("seenBuy", []), tlauto=_s.get("tlauto", []), dayauto=_s.get("dayauto", []), swauto=_s.get("swauto", []), swrec=_s.get("swrec", []), mine=_s.get("mine", []), halt=_s.get("halt"), haltBase=_s.get("haltBase"))
         except Exception:
             bot = prev.get("bot")
         rec = dict(ver=VER, touch=touch, orders=orders, accts=accts, fetchedTs=fetched, fp=fp or prev.get("fp", ""), data=data, bot=bot)
