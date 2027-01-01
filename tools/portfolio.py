@@ -30,7 +30,7 @@ r = run("pumpbt", {})
 S["급등주"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], frac=x.get("amount", r["params"]["invest"]) / r["params"]["invest"]) for x in r["trades"]]
 print("급등주", len(S["급등주"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
 r = run("bt", {})
-S["단타"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
+S["단타"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], rsi=x.get("rsi"), fb=x.get("fanBreaks") or 0, bg=x.get("btcH1Gap") or 0) for x in r["trades"]]
 print("단타", len(S["단타"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
 r = run("swingbt", {"days": DAYS, "only": "최종 승률형"})
 S["스윙"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
@@ -182,9 +182,27 @@ def one(title, use, cash0, amt=None, cap=None):
                + " · ".join(f"{k} {by[k][0]}번 {by[k][2] / 1e4:+.1f}만(돈없음{skip[k]['cash']})" for k in use))
 
 
+# 1/1 엉아: 단타 파기 — 3년 분석에서 찾은 거르기 · 파는 법 바꾸기
+B1 = {k: list(S[k]) for k in S}
+DV = {"RSI 58↑": lambda x: (x["rsi"] or 0) >= 58, "빗각 깬 횟수 4 미만": lambda x: x["fb"] < 4,
+      "RSI 58↑ + 빗각 4 미만": lambda x: (x["rsi"] or 0) >= 58 and x["fb"] < 4, "비트 강도 1.2↑ + 빗각 4 미만": lambda x: x["bg"] >= 1.2 and x["fb"] < 4}
+DX = {}
+for nm, body in [("본전 지키기 +0.5R", {"beAt": 0.5}), ("본전 지키기 +0.75R", {"beAt": 0.75}), ("목표 1.2R", {"rr": 1.2}), ("반 익절 · 나머지 3R", {"partPct": 50})]:
+    try:
+        rr_ = run("bt", body)
+        DX[nm] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in rr_["trades"]]
+        print(nm, len(DX[nm]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
+    except Exception as e:
+        print(nm, "실패", e, flush=True)
 for c0 in (1000000, 600000):
+    for k in B1:
+        S[k] = list(B1[k])
     one("⭐ 지금", NEW, c0)
-    for k in EX:
-        one("+ " + k, NEW + [k], c0)
-        one("+ " + k + " (한 번 5만)", NEW + [k], c0, amt={k: 50000})
+    for nm, f in DV.items():
+        S["단타"] = [x for x in B1["단타"] if f(x)]
+        one(nm + f" (단타 {len(S['단타'])}번)", NEW, c0)
+    for nm, L in DX.items():
+        S["단타"] = L
+        one(nm + f" (단타 {len(L)}번)", NEW, c0)
+    S["단타"] = list(B1["단타"])
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
