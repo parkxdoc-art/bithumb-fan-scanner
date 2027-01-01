@@ -237,5 +237,8 @@ for m in mine:
                         add("S2 건강한 상승", m, cs[i + 1]["t"], cs[j]["t"], g, cl[i] / max(hi[i - 719:i + 1]))
                         busy2 = j
 os.makedirs("bt_out", exist_ok=True)
-json.dump(dict(part=PART, tr=TR, days=DAYS), open(f"bt_out/strat8_{PART}.json", "w"), ensure_ascii=False)
+import base64, zlib
+_z = base64.b64encode(zlib.compress(json.dumps(dict(part=PART, tr=TR, days=DAYS), ensure_ascii=False).encode(), 9)).decode()
+for _i in range(0, len(_z), 30000):
+    print(f"Z8 {PART} {_i // 30000} {_z[_i:_i + 30000]}")
 print("===== 결과 =====\n조각", PART, "코인", len(mine), "후보", len(TR), flush=True)
