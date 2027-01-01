@@ -8,4 +8,6 @@ src = open(spec.origin).read().split("COST = 0.0009")[0]
 g = {"__file__": spec.origin}
 exec(compile(src, spec.origin, "exec"), g)
 D = g["daily"]("KRW-BTC")
-print("BTCD " + json.dumps({str(x["d"]): x["c"] for x in D}))
+print("BTCN", len(D), flush=True)
+for i in range(0, len(D), 200):
+    print("BTCD " + json.dumps({str(x["d"]): x["c"] for x in D[i:i + 200]}), flush=True)
