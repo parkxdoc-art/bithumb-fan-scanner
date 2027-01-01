@@ -93,7 +93,8 @@ if PH == 1:
     print("SHAPE1 " + json.dumps(dict(part=PART, ev=ev, nday=nday, nup=nup)))
     print("===== 결과 =====\n조각", PART, "급등 시작", len(ev), "전체 날", nday)
 else:
-    cent, mu, sg, rad = b["cent"], b["mu"], b["sd"], b.get("rad", [])
+    cf = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "shape_cent.json")))   # 1단계에서 묶은 중심값
+    cent, mu, sg, rad = cf["cent"], cf["mu"], cf["sd"], cf["rad"]
     K = len(cent)
     st = {}   # (k, era) -> [n, up2, up50, dn20, sumret14, sum_maxret]
     base = {}
