@@ -212,7 +212,7 @@ def guard(st, msgs, price_fn=None):
         if it.get("closing"):
             why = "다시 시도"
         try:
-            done, q, info = ct.close_pos(it, p, line) if ct.LIVE else (True, it.get("qty"), "")
+            done, q, info = ct.close_pos(it, p, line, why) if ct.LIVE else (True, it.get("qty"), "")
         except Exception as ex:
             done, q, info = False, 0, str(ex)[:120]
         if done:

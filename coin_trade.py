@@ -424,7 +424,7 @@ def run(st, now, pres, msgs, quick=False):
                 info = ""
                 if LIVE:                                                  # 그 밖의 정리: 익절 주문 취소 → 봇 수량만 시장가 매도 → 팔렸는지 확인
                     try:
-                        done, q, info = close_pos(it, u.get("last"))
+                        done, q, info = close_pos(it, u.get("last"), why=s)
                     except Exception as ex:
                         done, q, info = False, 0, str(ex)[:120]
                     if not done:
@@ -461,7 +461,7 @@ def _prices(markets):
         return out
 
 
-def close_pos(it, price=None, line=None):
+def close_pos(it, price=None, line=None, why=""):
     """12/22 손절 안전장치: 남은 익절 주문 취소 → 묶였던 코인이 풀릴 때까지 기다림 → 봇 수량만 시장가 매도 → 실제로 팔렸는지 확인.
     돌려줌: (끝났는지, 이번에 판 수량, 설명). 끝나지 않았으면 다음 확인 때 다시 시도."""
     _b2_settle(it, None, stop_rest=True)        # 12/31 🐻 나머지 반 매수 주문 취소 (사진 만큼은 같이 팜)
@@ -511,7 +511,7 @@ def close_pos(it, price=None, line=None):
             return True, 0.0, "거래소에 남은 코인이 없어서 (직접 정리하신 걸로 보고) 끝냈어요"
         return False, 0.0, f"팔 수 있는 잔고가 없어요 (거래소 잔고 {_num(bal)}개)"
     try:
-        tag = _cidtag(it, price, line)
+        tag = _cidtag(it, price, line) + _why_code(why)
         o = order(it["market"], "ask", "market", volume=q, cid=f"cut-{int(time.time())}{tag}")
     except RuntimeError as e:
         # 12/22: 시장가가 거절되면(자는 새벽에도) 사람 없이 바로 '지금가 -3%' → '-10%' 지정가로 (낮게 걸면 그 자리에서 사는 호가에 팔림)
@@ -536,6 +536,15 @@ def close_pos(it, price=None, line=None):
     if left * px >= 5000:
         return False, ex, f"{_num(ex)}개만 팔리고 {_num(left)}개 남음"
     return True, ex, f"{_num(ex)}개 매도 완료"
+
+
+def _why_code(why):
+    """1/1: 왜 팔았는지를 주문 이름 끝에 한 글자로 (대시보드가 '손절'만 찍던 것 고침)"""
+    w = str(why or "")
+    for k, code in (("지키기", "k"), ("비트", "b"), ("힘없", "w"), ("본전", "e"), ("손절", "s"), ("일 지나", "t"), ("시간", "t"), ("지표", "f")):
+        if k in w:
+            return f"-R{code}"
+    return "-Rx" if w else ""
 
 
 def _cidtag(it, price, line):
@@ -816,7 +825,7 @@ def guard(st, msgs, price_fn=None):
         if it.get("closing"):
             why = "다시 시도"
         try:
-            done, q, info = close_pos(it, p, line) if LIVE else (True, it.get("qty"), "")
+            done, q, info = close_pos(it, p, line, why) if LIVE else (True, it.get("qty"), "")
         except Exception as ex:
             done, q, info = False, 0, str(ex)[:120]
         if done and LIVE and info.startswith("익절 주문이 이미 취소"):

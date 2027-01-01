@@ -31,7 +31,7 @@ FILE = "live.json"
 ITER = 200000
 ALPHA = "abcdefghijkmnpqrstuvwxyz23456789"      # 헷갈리는 l·o·0·1 뺀 32글자
 REFETCH = 20 * 3600
-VER = "1230b"   # 바꾸면 다음 기록 때 계좌·주문을 새로 읽음
+VER = "0101a"   # 바꾸면 다음 기록 때 계좌·주문을 새로 읽음
 STATE = "alerts_state.json"
 ORDERS_QS = "states[]=wait&states[]=done&states[]=cancel&limit=100&order_by=desc"
 
@@ -130,7 +130,9 @@ def bot_fp():
     """자동매매 상태(살 주문·들고 있는 것)가 바뀌었는지 보는 지문 — 숫자는 안 남김"""
     try:
         st = json.load(open(STATE))
-        a = [(x.get("id"), x.get("state"), x.get("qty"), len(x.get("tps") or [])) for x in st.get("auto", [])]
+        # 1/1: 급등주(auto)만 보던 걸 단타·추세선·스윙·지키미까지 — 이게 없어서 단타 매매가 최대 20시간 늦게 잡혔음
+        a = [(k, x.get("id"), x.get("state"), x.get("qty"), len(x.get("tps") or []))
+             for k in ("auto", "dayauto", "tlauto", "swauto", "mine") for x in st.get(k, []) if isinstance(x, dict)]
         return hashlib.sha256(json.dumps(a, sort_keys=True).encode()).hexdigest()[:16]
     except Exception:
         return ""

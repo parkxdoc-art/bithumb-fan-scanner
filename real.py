@@ -99,16 +99,23 @@ def _kind(cid):
 def _lp(cid):
     """주문 이름 끝의 -L(팔기로 한 선)·-P(그때 가격) 만분율 읽기"""
     import re
-    m = re.search(r"-L(\d+)-P(\d+)$", str(cid or ""))
+    m = re.search(r"-L(\d+)-P(\d+)", str(cid or ""))
     return (int(m.group(1)) / 10000, int(m.group(2)) / 10000) if m else (None, None)
 
 
-def _how(o):
+WHY = dict(s="손절", k="지키기", b="비트 정리", w="힘없어 정리", e="본전 정리", t="시간 정리", f="지표 전 정리", x="정리")
+
+
+def _how(o, pnl=None):
     cid = str(o.get("client_order_id") or "")
     if cid.startswith(("tp", "tltp", "daytp")):
         return "익절"
     if cid.startswith("cut"):
-        return "손절"
+        import re
+        m = re.search(r"-R([a-z])$", cid)
+        if m:
+            return WHY.get(m.group(1), "정리")
+        return "손절" if pnl is not None and pnl < 0 and "-L" not in cid else "정리"    # 예전 주문은 이유 기록이 없음
     if cid.startswith("lock-"):
         return "지키기"
     return "정리"
@@ -173,7 +180,7 @@ def build(accts, orders, prices, start, base, now):
                                pct=round(pnl / (avg * sq) * 100, 2) if avg * sq else 0,
                                buyAt=f"{p['since']:%m/%d %H:%M}" if p.get("since") else "",
                                sellAt=f"{t:%m/%d %H:%M}" if t else "", day=f"{t:%Y-%m-%d}" if t else "",
-                               how=_how(o), kind=p.get("kind", "기타"), bt=bt,
+                               how=_how(o, pnl), kind=p.get("kind", "기타"), bt=bt,
                                lag=round(lag, 2) if lag is not None else None,
                                slip=round(slip, 2) if slip is not None else None))
             p["qty"] -= sq
