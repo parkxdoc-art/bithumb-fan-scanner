@@ -162,40 +162,31 @@ out = ["[빗썸] 실제 통장 그대로 4개 합친 백테스트 (1년 · 승�
 CAP5 = dict(CAP, 추세선=5)
 NEW = ["스윙", "급등주", "단타", "추세선"]
 A2 = dict(AMT, 스윙=200000, 추세선=50000)
-# 12/31 엉아 2: 효율 좋은 급등주·단타 신호 늘리기 — 상위 100개 · 단타 주말 · 단타 24시간 (통장 전체 60만 · 1년)
-cv = lambda r: [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"],
-                     frac=x.get("amount", r["params"].get("invest", 1)) / r["params"].get("invest", 1) if "invest" in r["params"] else 1) for x in r["trades"]]
-ALT = {}
-for nm, kind, body in [("단타 상위100", "bt", {"topN": 100}), ("단타 주말도", "bt", {"weekendOff": False}),
-                       ("단타 0~24시", "bt", {"hourFrom": 0, "hourTo": 24}), ("단타 상위100+주말", "bt", {"topN": 100, "weekendOff": False}),
-                       ("급등 상위100", "pumpbt", {"topN": 100})]:
-    try:
-        ALT[nm] = cv(run(kind, body))
-        print(nm, len(ALT[nm]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
-    except Exception as e:
-        print(nm, "실패", e, flush=True)
-B0 = {k: list(S[k]) for k in S}
+# 1/1 엉아: 새 전략 3개(패닉 반등 · 알트 약세 반등 · 박스 돌파)를 지금 봇이랑 같은 통장에 (1년 · 100만 · 60만)
+import json as _js
+EX = _js.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "extra8.json")))
+start = min(x["a"] for x in S["급등주"])
+for k, v in EX.items():
+    S[k] = sorted([x for x in v if x["a"] >= start], key=lambda x: (x["a"], -x.get("sc", 0)))
+    print(k, len(S[k]), flush=True)
+ORDER[:] = ["스윙", "단타", "추세선", "급등주"] + list(EX)
 
-def one(title, swaps):
-    for k in S:
-        S[k] = list(B0[k])
-    for k, nm in swaps:
-        S[k] = ALT[nm]
-    taken, skip, mon, by, cum, dd = sim(600000, A2, CAP5, NEW, order=NEW)
+
+def one(title, use, cash0, amt=None, cap=None):
+    amt = dict(A2, **{k: 100000 for k in EX}, **(amt or {}))
+    cap = dict(CAP5, **{k: 5 for k in EX}, **(cap or {}))
+    taken, skip, mon, by, cum, dd = sim(cash0, amt, cap, use, order=ORDER)
     h1 = sum(w for t, k, w, _ in taken if t[:7] < "2026-07")
-    h2 = cum - h1
-    c100 = sim(1000000, A2, CAP5, NEW, order=NEW)[4]
-    raw = {k: (len(S[k]), sum(1 for x in S[k] if x["pct"] > 0), sum(x["pct"] for x in S[k])) for k in ("단타", "급등주")}
-    out.append(f"ROW|{title}|{cum / 1e4:+.1f}|{dd / 1e4:.1f}|{h1 / 1e4:+.1f}|{h2 / 1e4:+.1f}|{len(taken)}|{sum(skip[k]['cash'] for k in NEW)}|{c100 / 1e4:+.1f}|"
-               f"단타 {raw['단타'][0]}번 {raw['단타'][1] / max(raw['단타'][0], 1) * 100:.0f}% 합 {raw['단타'][2]:+.0f}%p · 급등 {raw['급등주'][0]}번 {raw['급등주'][1] / max(raw['급등주'][0], 1) * 100:.0f}% 합 {raw['급등주'][2]:+.0f}%p|"
-               f"통장에서 단타 {by['단타'][0]}번 {by['단타'][2] / 1e4:+.1f}만 · 급등 {by['급등주'][0]}번 {by['급등주'][2] / 1e4:+.1f}만")
+    neg = sum(1 for v in mon.values() if sum(v.values()) < 0)
+    out.append(f"ROW|{cash0 // 10000}만|{title}|{cum / 1e4:+.1f}|{dd / 1e4:.1f}|{h1 / 1e4:+.1f}|{(cum - h1) / 1e4:+.1f}|{len(taken)}|{neg}/{len(mon)}|"
+               + " · ".join(f"{k} {by[k][0]}번 {by[k][2] / 1e4:+.1f}만(돈없음{skip[k]['cash']})" for k in use))
 
-one("⭐ 지금", [])
-for nm in ALT:
-    one(nm, [("단타" if nm.startswith("단타") else "급등주", nm)])
-if "급등 상위100" in ALT:
-    for nm in [n for n in ALT if n.startswith("단타")]:
-        one(f"급등 상위100 + {nm}", [("급등주", "급등 상위100"), ("단타", nm)])
-for k in S:
-    S[k] = list(B0[k])
+
+for c0 in (1000000, 600000):
+    one("⭐ 지금", NEW, c0)
+    for k in EX:
+        one("+ " + k, NEW + [k], c0)
+    one("+ 패닉 + 알트", NEW + ["패닉 반등", "알트 약세 반등"], c0)
+    one("+ 3개 다", NEW + list(EX), c0)
+    one("+ 3개 다 (새 전략 한 번 5만)", NEW + list(EX), c0, amt={k: 50000 for k in EX})
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
