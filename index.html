@@ -700,7 +700,7 @@ function renderPumpScan(res){
   const card = r => `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><span>${bName(r.name, r.symbol)} <span class="note">${esc(r.symbol)}</span></span><span class="pill ${r.core ? "p-상승" : ""}">${r.core ? "핵심 조합" : ""} ${r.score}/5</span></div>
     <p class="note" style="margin:6px 0">${r.hits.map(h => "✅ " + esc(h)).join("<br>")}</p>
     ${r.warn.length ? `<p class="note dn" style="margin:6px 0">${r.warn.map(w => "⚠️ " + esc(w)).join("<br>")}</p>` : ""}
-    <div class="note">거래대금 ${f1(r.volRatio)}배 · RSI ${f1(r.rsi, 0)} · 정배열 ${f1(r.trend)}% · 24h ${pct(r.chg24, 1)} · 7일 ${pct(r.chg7d, 1)} · 현재가 ${num(r.close)}</div></div>`;
+    <div class="note">거래대금 ${f1(r.volRatio)}배 · RSI ${f1(r.rsi, 0)} · 정배열 ${f1(r.trend)}% · 24h ${pct(r.chg24, 1)} · 7일 ${pct(r.chg7d, 1)} · 현재가 ${num(r.close)}</div>${r.hi24 != null && r.hi24 >= 10 ? `<div class="note" style="color:${r.fromHi24 <= -20 ? "#d93025" : "inherit"}">📈 24시간 안 최고 <b>${pct(r.hi24, 0)}</b> (${num(r.hi24px)}원까지) · 지금은 고점 대비 <b>${pct(r.fromHi24, 0)}</b></div>` : ""}</div>`;
   const vol2 = r => (r.volRatio || 0) >= 2;
   const maxShow = res.params.maxShow || 5;
   const all = res.rows || [];

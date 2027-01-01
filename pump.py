@@ -422,7 +422,11 @@ def live(body=None, progress=lambda d, t, m: None):
                     score=len(hits), core=core, hits=hits, warn=warn,
                     volRatio=f["24h거래대금/7일평균"], rsi=f["RSI"], trend=f["EMA20-50거리%"],
                     chg24=f["24h등락%"], chg7d=f["7일등락%"], dGap=f["일봉EMA20거리%"],
-                    toHigh20=f["20봉고점거리%"], bbw=f.get("볼린저폭%"), value24h=val.get(m, 0))
+                    toHigh20=f["20봉고점거리%"], bbw=f.get("볼린저폭%"), value24h=val.get(m, 0),
+                    # 1/1 엉아: 24시간 안에 최고 얼마까지 올랐었나 (24시간 전 가격 대비) · 지금은 그 고점 대비 몇 %
+                    hi24=(max(x["h"] for x in cs[i - 23:i + 1]) / cl[i - 24] - 1) * 100 if i >= 24 else None,
+                    hi24px=max(x["h"] for x in cs[i - 23:i + 1]),
+                    fromHi24=(cl[i] / max(x["h"] for x in cs[i - 23:i + 1]) - 1) * 100)
 
     rows, done, fail, short = [], 0, [], 0
     with ThreadPoolExecutor(max_workers=3) as ex:
