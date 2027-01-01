@@ -249,7 +249,7 @@ def blacklist(n, days):
 
 
 def case(title, alt=None, extra=None, amt=None):
-    for k in S:
+    for k in B1:
         S[k] = list(B1[k])
     if alt:
         S.update(alt)
@@ -267,7 +267,7 @@ for nm, days_, keys in [("일·월 안 사기 (급등·단타)", {6, 0}, ("급�
                         ("일요일만 안 사기 (4개)", {6}, W4), ("월요일만 안 사기 (4개)", {0}, W4), ("금요일만 사기 (급등·단타)", {0, 1, 2, 3, 5, 6}, ("급등주", "단타"))]:
     alt = {k: [x for x in B1[k] if _wd(x) not in days_] for k in keys}
     CASES.append((nm, alt, None, sum(len(B1[k]) - len(alt[k]) for k in keys)))
-for tp, sl, mx in [(0.05, 0.03, 24), (0.10, 0.05, 48), (0.03, 0.03, 24)]:
+for tp, sl, mx in []:   # 1/1: 손절 뒤 다시 사기는 36번 모두 합쳐 -27~-45%p → 버림
     ex_ = reentry(B1["급등주"] + B1["단타"], tp, sl, mx)
     CASES.append((f"손절 뒤 다시 사기 +{tp * 100:.0f}/-{sl * 100:.0f} {mx}시간 (급등·단타)", None, ex_, len(ex_)))
     print("다시 사기", tp, sl, len(ex_), f"{sum(x['pct'] for x in ex_):+.0f}%p", flush=True)
