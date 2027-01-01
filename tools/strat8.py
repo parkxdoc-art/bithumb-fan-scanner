@@ -236,5 +236,6 @@ for m in mine:
                             g = cl[i + 48] / e - 1
                         add("S2 건강한 상승", m, cs[i + 1]["t"], cs[j]["t"], g, cl[i] / max(hi[i - 719:i + 1]))
                         busy2 = j
-print("STRATJSON " + json.dumps(dict(part=PART, tr=TR, days=DAYS), ensure_ascii=False))
-print("===== 결과 =====\n조각", PART, "후보", len(TR))
+os.makedirs("bt_out", exist_ok=True)
+json.dump(dict(part=PART, tr=TR, days=DAYS), open(f"bt_out/strat8_{PART}.json", "w"), ensure_ascii=False)
+print("===== 결과 =====\n조각", PART, "코인", len(mine), "후보", len(TR), flush=True)
