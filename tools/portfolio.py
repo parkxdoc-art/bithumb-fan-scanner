@@ -182,11 +182,123 @@ def one(title, use, cash0, amt=None, cap=None):
                + " · ".join(f"{k} {by[k][0]}번 {by[k][2] / 1e4:+.1f}만(돈없음{skip[k]['cash']})" for k in use))
 
 
+# ── 1/1 엉아 9번: 무너지는 패턴(헤드앤숄더 목선 이탈 · 쌍봉 이탈 · 하락 삼각형 이탈 · 박스 아래 이탈)이 나오면 다음 날 09시에 팔기 / 5일 안에 나왔으면 안 사기 ──
+from datetime import datetime as _dtm, timedelta as _td
+_PD = {}
+
+
+def bear(m):
+    """코인 일봉(09시 시작) · 날짜별 무너지는 패턴 · 1시간봉(산 값 찾기)"""
+    if m in _PD:
+        return _PD[m]
+    try:
+        cs = dt.fetch(m, 60, 24 * 560)
+    except Exception:
+        _PD[m] = None
+        return None
+    H1 = {x["t"][:13]: x for x in cs}
+    D, cur = [], None
+    for r in cs:
+        d = (r["ts"] - _td(hours=9)).date()
+        if cur is None or cur["d"] != d:
+            if cur:
+                D.append(cur)
+            cur = dict(d=d, o=r["o"], h=r["h"], l=r["l"], c=r["c"])
+        else:
+            cur["h"] = max(cur["h"], r["h"]); cur["l"] = min(cur["l"], r["l"]); cur["c"] = r["c"]
+    if cur:
+        D.append(cur)
+    D = D[:-1]
+    n, K = len(D), 3
+    h = [x["h"] for x in D]; lo = [x["l"] for x in D]; c = [x["c"] for x in D]
+    ph = [j for j in range(K, n - K) if h[j] == max(h[j - K:j + K + 1])]
+    pl = [j for j in range(K, n - K) if lo[j] == min(lo[j - K:j + K + 1])]
+    B = {}
+    for t in range(61, n):
+        Hh = [j for j in ph if t - 120 <= j <= t - K]
+        Ll = [j for j in pl if t - 120 <= j <= t - K]
+        why = None
+        if len(Hh) >= 3:
+            a, b_, d_ = Hh[-3], Hh[-2], Hh[-1]
+            if h[b_] > h[a] and h[b_] > h[d_] and abs(h[a] - h[d_]) / h[b_] < 0.10 and t - d_ <= 20:
+                l1 = [j for j in Ll if a < j < b_]; l2 = [j for j in Ll if b_ < j < d_]
+                if l1 and l2 and c[t] < min(lo[l1[-1]], lo[l2[-1]]) <= c[t - 1]:
+                    why = "헤드앤숄더"
+        if not why and len(Hh) >= 2:
+            b_, d_ = Hh[-2], Hh[-1]
+            if abs(h[b_] - h[d_]) / h[d_] < 0.04 and d_ - b_ >= 8 and t - d_ <= 20:
+                mids = [j for j in Ll if b_ < j < d_]
+                if mids:
+                    ml = min(lo[j] for j in mids)
+                    if c[t] < ml <= c[t - 1] and h[d_] / ml > 1.08:
+                        why = "쌍봉"
+        if not why and len(Hh) >= 2 and len(Ll) >= 2 and t - Hh[-1] <= 15:
+            h1, h2 = h[Hh[-2]], h[Hh[-1]]; l1, l2 = lo[Ll[-2]], lo[Ll[-1]]
+            if abs(l1 - l2) / l2 < 0.02 and h2 < h1 * 0.98 and c[t] < min(l1, l2) <= c[t - 1]:
+                why = "하락 삼각형"
+        if not why:
+            for bl in (20, 40, 60):
+                bh, bb = max(h[t - bl:t]), min(lo[t - bl:t])
+                if bh / bb <= 1.25 and c[t] < bb <= c[t - 1]:
+                    why = "박스 이탈"
+                    break
+        if why and t + 1 < n:
+            B[D[t]["d"]] = (why, D[t + 1]["o"], D[t + 1]["d"])
+    _PD[m] = (B, H1)
+    return _PD[m]
+
+
+def pat_fix(trades, sell=True, skip=True, gap=5):
+    out, ns, nk, why = [], 0, 0, Counter()
+    for x in trades:
+        r = bear(x["m"])
+        if not r:
+            out.append(x)
+            continue
+        B, H1 = r
+        ta_ = _dtm.fromisoformat(x["a"][:19]); tb = _dtm.fromisoformat(x["b"][:19])
+        d0 = (ta_ - _td(hours=9)).date(); d1 = (tb - _td(hours=9)).date()
+        if skip and any((d0 - _td(days=k)) in B for k in range(1, gap + 1)):
+            nk += 1
+            continue
+        y = x
+        if sell:
+            bar = H1.get(x["a"][:13])
+            if bar:
+                e = bar["o"]
+                for k in range(0, (d1 - d0).days):
+                    dd = d0 + _td(days=k)
+                    if dd in B:
+                        w, px, nd = B[dd]
+                        sb = f"{nd}T09:00:00"
+                        if sb < x["b"]:
+                            y = dict(x, b=sb, pct=px / e * 100 - 100.25, frac=x.get("frac", 1))
+                            ns += 1
+                            why[w] += 1
+                        break
+        out.append(y)
+    return out, ns, nk, why
+
+
+B1 = {k: list(S[k]) for k in S}
+RES = {}
+for nm, keys, sell, skip in [("팔기만 (스윙·추세선)", ("스윙", "추세선"), True, False), ("안 사기만 (스윙·추세선)", ("스윙", "추세선"), False, True),
+                             ("팔기+안 사기 (스윙·추세선)", ("스윙", "추세선"), True, True), ("팔기+안 사기 (4개 전부)", ("스윙", "추세선", "단타", "급등주"), True, True),
+                             ("안 사기만 (4개 전부)", ("스윙", "추세선", "단타", "급등주"), False, True)]:
+    alt, info = {}, []
+    for k in keys:
+        alt[k], ns, nk, why = pat_fix(B1[k], sell, skip)
+        info.append(f"{k} 일찍 판 것 {ns}번 {dict(why)} · 안 산 것 {nk}번")
+    RES[nm] = (alt, " / ".join(info))
+    print(nm, RES[nm][1], flush=True)
 for c0 in (1000000, 600000):
+    for k in S:
+        S[k] = list(B1[k])
     one("⭐ 지금", NEW, c0)
-    for k in EX:
-        one("+ " + k, NEW + [k], c0)
-    one("+ 패닉 + 알트", NEW + ["패닉 반등", "알트 약세 반등"], c0)
-    one("+ 3개 다", NEW + list(EX), c0)
-    one("+ 3개 다 (새 전략 한 번 5만)", NEW + list(EX), c0, amt={k: 50000 for k in EX})
+    for nm, (alt, info) in RES.items():
+        for k in S:
+            S[k] = list(B1[k])
+        S.update(alt)
+        one(nm, NEW, c0)
+        out.append("INFO|" + nm + "|" + info)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
