@@ -113,9 +113,21 @@ def _how(o, pnl=None):
     if cid.startswith("cut"):
         import re
         m = re.search(r"-R([a-z])$", cid)
-        if m:
+        if m and m.group(1) != "x":
             return WHY.get(m.group(1), "정리")
-        return "손절" if pnl is not None and pnl < 0 and "-L" not in cid else "정리"    # 예전 주문은 이유 기록이 없음
+        # 1/1: 이유 글자가 없으면 '팔기로 한 선'(L)과 그때 가격(P)으로 짐작 — 산 값 대비 만분율
+        L, P = _lp(cid)
+        if L:
+            if abs(L - P) < 0.0002:
+                return "조건 정리 (시간·비트·힘없음)"
+            if L < 0.998:
+                return f"손절 (선 {(L - 1) * 100:+.1f}%)"
+            if L <= 1.002:
+                return "본전 정리"
+            return f"지키기 (선 {(L - 1) * 100:+.1f}%)"
+        if pnl is not None:
+            return "손절" if pnl < 0 else "수익 정리"    # 12/30 전 주문은 이유 기록이 없음
+        return "정리"
     if cid.startswith("lock-"):
         return "지키기"
     return "정리"
