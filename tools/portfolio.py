@@ -99,6 +99,7 @@ ORDER = ["스윙", "단타", "추세선", "급등주"]
 
 
 SWAP = None
+MISS = []
 SW = dict(n=0, gave=0.0)
 _PX = {}
 
@@ -171,6 +172,8 @@ def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
                     SW["gave"] += ya * yx.get("frac", 1) * (yx["pct"] - now_pct) / 100   # 원래대로 뒀으면 더 벌었을 돈(+) / 덜 잃었을 돈(-)
             if cash < a_:
                 skip[k]["cash"] += 1
+                if k == "스윙":
+                    MISS.append((x["m"], x["a"][:10], round(x["pct"], 2), round(a_ * x["pct"] / 100)))
                 continue
             cash -= a_
             inv += a_
@@ -258,12 +261,11 @@ RULES = {"손실 중인 것 먼저": lambda c, t: sorted(c, key=lambda z: price_
          "단타 먼저 (손실 중인 것부터)": lambda c, t: sorted(c, key=lambda z: (z[1][0] != "단타", price_pct(z[1][1], t) or 0)),
          "제일 오래 들고 있던 것 먼저": lambda c, t: sorted(c, key=lambda z: z[1][1]["a"])}
 for c0 in (1000000, 600000):
-    SWAP = None
-    one("⭐ 지금 (바꿔 타기 없음)", NEW, c0)
-    for nm, fn in RULES.items():
+    for nm, fn in (("바꿔 타기 없음", None), ("바꿔 타기 있음", RULES["단타 먼저 (손실 중인 것부터)"])):
         SWAP = fn
-        SW.update(n=0, gave=0.0)
-        one("스윙 오면 바꿔 타기: " + nm, NEW, c0)
-        out.append(f"INFO|{c0 // 10000}만|{nm}|판 횟수 {SW['n']}번 · 판 것들을 원래대로 뒀으면 {SW['gave'] / 1e4:+.1f}만 더 (마이너스면 판 게 이득)")
+        MISS.clear()
+        one(nm, NEW, c0)
+        out.append(f"MISS|{c0 // 10000}만|{nm}|" + " / ".join(f"{m[4:]} {d} {p:+.2f}% ({w / 1e4:+.1f}만)" for m, d, p, w in MISS)
+                   + f"|합 {sum(w for *_, w in MISS) / 1e4:+.1f}만")
     SWAP = None
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
