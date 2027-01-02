@@ -205,7 +205,7 @@ def one(title, use, cash0, amt=None, cap=None):
 
 # 1/2 엉아 2: 추세선 · 급등주 금액 나누기 / 안 사기 (8년 분석에서 찾은 것)
 B1 = {k: list(S[k]) for k in S}
-FT = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "str8_feat.json")))
+FT = _js.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "str8_feat.json")))
 
 
 def ft(kind, x):
