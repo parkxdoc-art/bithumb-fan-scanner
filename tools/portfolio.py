@@ -4,6 +4,24 @@ import os
 import sys
 import time
 from collections import Counter
+_DED = {"chg24h": [1.2594, 2.3755, 3.4458, 5.2811], "bbWidth": [2.9763, 4.0805, 5.4456, 7.4189], "emaGap": [0.2288, 0.4242, 0.6311, 0.9888],
+        "breadth": [64.0351, 74.359, 83.5443, 91.8033], "coinDGap": [-2.6605, 0.802, 3.3166, 5.9298]}   # 1/2: 8년 단타 앞 4년(2019~22)으로 정한 칸
+
+
+def _dsc(x):
+    """1/2 엉아: 단타 힘 점수 0~20 (24시간 상승 · 밴드 폭 · 1시간선 위 · 시장 폭 · 일봉 20선 위는 낮을수록)"""
+    from bisect import bisect_right as _br
+    s = 0
+    for k, ed in _DED.items():
+        v = x.get(k)
+        if v is None:
+            s += 2
+            continue
+        b = _br(ed, v)
+        s += (4 - b) if k == "coinDGap" else b
+    return s
+
+
 from itertools import combinations
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -78,24 +96,6 @@ print("추세선", len(S["추세선"]), f"{(time.time() - t0) / 60:.0f}분", flu
 
 
 ORDER = ["스윙", "단타", "추세선", "급등주"]
-
-
-_DED = {"chg24h": [1.2594, 2.3755, 3.4458, 5.2811], "bbWidth": [2.9763, 4.0805, 5.4456, 7.4189], "emaGap": [0.2288, 0.4242, 0.6311, 0.9888],
-        "breadth": [64.0351, 74.359, 83.5443, 91.8033], "coinDGap": [-2.6605, 0.802, 3.3166, 5.9298]}   # 1/2: 8년 단타 앞 4년(2019~22)으로 정한 칸
-
-
-def _dsc(x):
-    """1/2 엉아: 단타 힘 점수 0~20 (24시간 상승 · 밴드 폭 · 1시간선 위 · 시장 폭 · 일봉 20선 위는 낮을수록)"""
-    from bisect import bisect_right as _br
-    s = 0
-    for k, ed in _DED.items():
-        v = x.get(k)
-        if v is None:
-            s += 2
-            continue
-        b = _br(ed, v)
-        s += (4 - b) if k == "coinDGap" else b
-    return s
 
 
 def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
