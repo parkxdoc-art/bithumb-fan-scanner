@@ -203,17 +203,45 @@ def one(title, use, cash0, amt=None, cap=None):
                + " · ".join(f"{k} {by[k][0]}번 {by[k][2] / 1e4:+.1f}만(돈없음{skip[k]['cash']})" for k in use))
 
 
-# 1/2 엉아: 단타 힘 점수로 금액 나누기 (약함 0~6 · 중간 7~11 · 강함 12~)
+# 1/2 엉아 2: 추세선 · 급등주 금액 나누기 / 안 사기 (8년 분석에서 찾은 것)
 B1 = {k: list(S[k]) for k in S}
-_lv = lambda x: 0 if x["sc"] < 7 else 1 if x["sc"] < 12 else 2
-print("단타 단계", Counter(_lv(x) for x in B1["단타"]), "기본 한 번", A2.get("단타"), flush=True)
-DV = {"약함 안 사기 · 나머지 1.2배": (0, 1.2, 1.2), "약 0.6 · 중 1 · 강 1.4배": (0.6, 1, 1.4), "약 0.4 · 중 1 · 강 1.6배": (0.4, 1, 1.6), "약함 안 사기 (금액 그대로)": (0, 1, 1)}
+FT = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "str8_feat.json")))
+
+
+def ft(kind, x):
+    return FT.get(f"{kind}|{x['m']}|{x['a'][:13]}") or {}
+
+
+for k in ("추세선", "급등주"):
+    print(k, "지표 맞춘 것", sum(1 for x in B1[k] if ft(k, x)), "/", len(B1[k]), flush=True)
+TLV = {"A' 거래대금 1.75배↑ 1.4배 · 1.2배↓ 0.6배": lambda f: 1.4 if (f.get("val24x7") or 0) >= 1.75 else 0.6 if (f.get("val24x7") or 0) < 1.2 else 1,
+       "A+B 거래대금 1.4배 · 일봉 50선 +7%↑ 안 삼": lambda f: 0 if (f.get("dd50") or 0) >= 7.14 else 1.4 if (f.get("val24x7") or 0) >= 1.75 else 1}
+PV = {"C 직전 1시간 거래량 2.3배↑ 안 삼": lambda f: 0 if (f.get("vol1h") or 0) >= 2.29 else 1,
+      "D' 비트 1시간 강하면 1.4배 · 약하면 0.6배": lambda f: 1.4 if (f.get("bg1h") if f.get("bg1h") is not None else -9) >= 0.49 else 0.6 if (f.get("bg1h") if f.get("bg1h") is not None else -9) < -0.13 else 1,
+      "C+D 안 삼 + 비트 강하면 1.4배": lambda f: 0 if (f.get("vol1h") or 0) >= 2.29 else 1.4 if (f.get("bg1h") if f.get("bg1h") is not None else -9) > 0 else 1}
+
+
+def wrap(kind, fn):
+    return [dict(x, am=fn(ft(kind, x))) for x in B1[kind]]
+
+
 for c0 in (1000000, 600000):
     for k in B1:
         S[k] = list(B1[k])
     one("⭐ 지금", NEW, c0)
-    for nm, mm in DV.items():
-        S["단타"] = [dict(x, am=mm[_lv(x)]) for x in B1["단타"]]
-        one(nm, NEW, c0)
-    S["단타"] = list(B1["단타"])
+    for nm, fn in TLV.items():
+        for k in B1:
+            S[k] = list(B1[k])
+        S["추세선"] = wrap("추세선", fn)
+        one("추세선 " + nm, NEW, c0)
+    for nm, fn in PV.items():
+        for k in B1:
+            S[k] = list(B1[k])
+        S["급등주"] = wrap("급등주", fn)
+        one("급등주 " + nm, NEW, c0)
+    for k in B1:
+        S[k] = list(B1[k])
+    S["추세선"] = wrap("추세선", TLV["A+B 거래대금 1.4배 · 일봉 50선 +7%↑ 안 삼"])
+    S["급등주"] = wrap("급등주", PV["C+D 안 삼 + 비트 강하면 1.4배"])
+    one("둘 다 (추세선 A+B · 급등주 C+D)", NEW, c0)
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
