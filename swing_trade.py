@@ -25,6 +25,8 @@ HOLD_D = 20
 BE = 8.0          # +8% 넘으면 본절
 TRAIL = 15.0      # 최고가 -15%
 ON = not ct.UP and os.environ.get("BITHUMB_SWING_LIVE", "1") != "0"
+SWAP = os.environ.get("BITHUMB_SWING_SWAP", "1") != "0"   # 1/2 엉아: 스윙 왔는데 원화 모자라면 봇이 산 단타·추세선·급등주를 팔고 스윙 사기
+#   (100만 통장 1년 시험 +52.5만 → +58.5만 · 60만 +44.0 → +46.4 · 최대 손실 그대로) · 엉아가 가진 코인은 봇 목록에 없어서 절대 안 건드림
 TAG = "🤖📈 빗썸 스윙 자동" + ("" if ct.LIVE else "(연습)")
 KEY = "swauto"
 
@@ -90,6 +92,8 @@ def on_signal(st, r, now, msgs):
                 msgs.append(f"{TAG} · {name}\n⏭️ 엉아가 이미 가진 코인이라 안 사요 (봇 것과 섞이지 않게)")
                 return
             k = float((acc.get("KRW") or {}).get("balance") or 0)
+            if k < px * vol * 1.001 and SWAP:
+                k = _free_cash(st, px * vol * 1.002 - k, name, msgs) or k
             if k < px * vol * 1.001:
                 msgs.append(f"{TAG} · {name}\n⚠️ 원화가 모자라서 못 샀어요 (필요 {ct._w(px * vol)}원 · 있음 {ct._w(k)}원) — 오류 아님, 돈이 다 쓰인 상태")
                 return
@@ -103,6 +107,55 @@ def on_signal(st, r, now, msgs):
     msgs.append(f"{TAG} · {name}\n🛒 스윙 매수 주문 {ct._num(vol)}개 × {ct._num(it['limit'])}원 이하 (약 {ct._w(it['limit'] * vol)}원 · {until:%m/%d %H시}까지)\n"
                 f"· 사지면 손절 {ct._num(stop)}원 · +{BE:g}% 넘으면 본절 · 최고가 -{TRAIL:g}% 또는 {HOLD_D}일째 정리 (익절가 없음 · 1분마다 확인)"
                 + ("" if ct.LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
+
+
+def _free_cash(st, need, sw_name, msgs):
+    """1/2 엉아: 스윙 살 돈이 모자랄 때 — 봇이 들고 있는(다 사진) 단타 → 추세선 → 급등주를 손실 큰 것부터 시장가로 팔아 원화 만들기.
+    봇 목록(dayauto · tlauto · auto)에 있는 것만 팔아서 엉아 코인은 안 건드림. 돌려줌: 판 뒤 원화 잔고 (못 만들면 None)"""
+    import day_trade as dtr
+    import tl_trade as tlr
+    box = [("dayauto", "단타", dtr), ("tlauto", "추세선", tlr), ("auto", "급등주", None)]
+    cands = []
+    for key, nm, mod in box:
+        for it in st.get(key, []):
+            if it.get("state") == "hold" and not it.get("closing") and it.get("entry") and it.get("qty"):
+                cands.append((key, nm, mod, it))
+    if not cands:
+        return None
+    try:
+        px = ct._prices(sorted({c[3]["market"] for c in cands}))
+    except Exception as e:
+        msgs.append(f"{TAG} · {sw_name}\n⚠️ 바꿔 타기용 시세를 못 받아서 안 팔았어요: {str(e)[:60]}")
+        return None
+    order = {"단타": 0, "추세선": 1, "급등주": 2}
+    cands.sort(key=lambda c: (order[c[1]], (px.get(c[3]["market"]) or 0) / float(c[3]["entry"])))
+    got = 0.0
+    for key, nm, mod, it in cands:
+        if got >= need:
+            break
+        p = px.get(it["market"])
+        if not p:
+            continue
+        try:
+            done, q, info = ct.close_pos(it, p, p * 2, "스윙 바꿔 타기")
+        except Exception as ex:
+            done, q, info = False, 0, str(ex)[:100]
+        if not done:
+            msgs.append(f"{TAG} · {sw_name}\n⚠️ 바꿔 타기로 {nm} {it['name']} 팔기 실패 — 그대로 둬요: {info}")
+            continue
+        pct = (p / float(it["entry"]) - 1) * 100
+        st[key] = [x for x in st.get(key, []) if x is not it]
+        if mod is not None:
+            mod._done(st, it, pct)
+        got += p * float(it["qty"])
+        msgs.append(f"{TAG} · {sw_name}\n🔄 스윙 사려고 {nm} {it['name']} 정리 · 지금 {ct._num(p)}원 = 산 값 대비 {pct:+.2f}% ({info})")
+    if got <= 0:
+        return None
+    time.sleep(2)
+    try:
+        return float((ct.accounts().get("KRW") or {}).get("balance") or 0)
+    except Exception:
+        return None
 
 
 def run(st, now, msgs):

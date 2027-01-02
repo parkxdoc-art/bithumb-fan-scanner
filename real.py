@@ -103,7 +103,7 @@ def _lp(cid):
     return (int(m.group(1)) / 10000, int(m.group(2)) / 10000) if m else (None, None)
 
 
-WHY = dict(s="손절", k="지키기", b="비트 정리", w="힘없어 정리", e="본전 정리", t="시간 정리", f="지표 전 정리", x="정리")
+WHY = dict(s="손절", k="지키기", b="비트 정리", w="힘없어 정리", e="본전 정리", t="시간 정리", f="지표 전 정리", v="스윙으로 바꿔 타기", x="정리")
 
 
 def _how(o, pnl=None):

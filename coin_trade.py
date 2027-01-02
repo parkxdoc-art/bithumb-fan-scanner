@@ -543,7 +543,7 @@ def close_pos(it, price=None, line=None, why=""):
 def _why_code(why):
     """1/1: 왜 팔았는지를 주문 이름 끝에 한 글자로 (대시보드가 '손절'만 찍던 것 고침)"""
     w = str(why or "")
-    for k, code in (("지키기", "k"), ("비트", "b"), ("힘없", "w"), ("본전", "e"), ("손절", "s"), ("일 지나", "t"), ("시간", "t"), ("지표", "f")):
+    for k, code in (("바꿔 타기", "v"), ("지키기", "k"), ("비트", "b"), ("힘없", "w"), ("본전", "e"), ("손절", "s"), ("일 지나", "t"), ("시간", "t"), ("지표", "f")):
         if k in w:
             return f"-R{code}"
     return "-Rx" if w else ""
