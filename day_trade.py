@@ -17,6 +17,29 @@ from datetime import datetime, timedelta
 import coin_trade as ct
 
 AMT = float(os.environ.get("BITHUMB_DAY_AMOUNT") or 100000)
+# 1/2 엉아: 단타 힘 점수로 금액 나누기 — 약함(0~6점) 0.6배 · 중간(7~11) 1배 · 강함(12~) 1.4배
+#   8년 백테스트 앞 4년(2019~22)으로 칸을 정하고 뒤 4년에서 확인 · 100만 통장 1년 시험 +54.6만 → +57.1만
+SIZE = (0.6, 1.0, 1.4)
+_DED = {"chg24h": [1.2594, 2.3755, 3.4458, 5.2811], "bbWidth": [2.9763, 4.0805, 5.4456, 7.4189], "emaGap": [0.2288, 0.4242, 0.6311, 0.9888],
+        "breadth": [64.0351, 74.359, 83.5443, 91.8033], "coinDGap": [-2.6605, 0.802, 3.3166, 5.9298]}
+_PN = {"chg24h": "24시간 상승", "bbWidth": "밴드 폭", "emaGap": "1시간 힘", "breadth": "시장 폭", "coinDGap": "일봉 안 뜨거움"}
+
+
+def power(r):
+    """힘 점수 0~20 (칸마다 0~4점 · 값이 없으면 2점) → (점수, 단계 0/1/2, 설명)"""
+    from bisect import bisect_right
+    pw = r.get("power") or {}
+    s, miss = 0, []
+    for k, ed in _DED.items():
+        v = pw.get(k)
+        if v is None:
+            s += 2
+            miss.append(_PN[k])
+            continue
+        b = bisect_right(ed, v)
+        s += (4 - b) if k == "coinDGap" else b
+    lv = 0 if s < 7 else 1 if s < 12 else 2
+    return s, lv, miss
 MAXN = int(os.environ.get("BITHUMB_DAY_MAX") or 99)       # 따로 개수 제한 없음 (원화가 있는 만큼)
 HOLD_H = 16
 BUY_H = 3
@@ -64,9 +87,11 @@ def on_entry(st, r, lim, stop, tgt, now, msgs):
         msgs.append(f"{TAG} · {name}\n⏭️ {dict(auto='급등주 자동매매', tlauto='추세선 자동매매', dayauto='단타 자동매매', swauto='스윙 자동매매', mine='지키미')[b]}가 같은 코인을 관리 중이라 안 사요")
         return
     px = ct.down(lim)
-    vol = math.floor(AMT / px * 1e8) / 1e8
+    sc, lv, miss = power(r)
+    amt = max(6000, AMT * SIZE[lv])
+    vol = math.floor(amt / px * 1e8) / 1e8
     it = dict(id=aid, market=m, name=name, limit=px, vol=vol, amt=round(px * vol), placed=f"{now:%Y-%m-%d %H:%M}", state="buy",
-              stopPx=float(stop), tgtPx=float(tgt))
+              stopPx=float(stop), tgtPx=float(tgt), power=sc, powerLv=lv)
     if ct.LIVE:
         try:
             acc = ct.accounts()
@@ -87,7 +112,9 @@ def on_entry(st, r, lim, stop, tgt, now, msgs):
             return
     a.append(it)
     msgs.append(f"{TAG} · {name}\n🛒 단타 매수 주문 {ct._num(vol)}개 × {ct._num(it['limit'])}원 이하 (약 {ct._w(it['limit'] * vol)}원 · 지정가 {BUY_H}시간)\n"
-                f"· 사지면 익절 {ct._num(tgt)}원 지정가 · 손절 {ct._num(stop)}원 · {HOLD_H}시간 지나면 정리 (1분마다 확인)"
+                f"· 사지면 익절 {ct._num(tgt)}원 지정가 · 손절 {ct._num(stop)}원 · {HOLD_H}시간 지나면 정리 (1분마다 확인)\n"
+                f"· 힘 점수 {sc}/20 → {('약함', '중간', '강함')[lv]} · 금액 {SIZE[lv]:g}배"
+                + (f" (값 없어 보통으로 친 것: {', '.join(miss)})" if miss else "")
                 + ("" if ct.LIVE else "\n(연습이라 실제 주문은 안 했어요)"))
 
 

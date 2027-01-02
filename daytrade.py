@@ -1083,7 +1083,24 @@ def scan(body=None, progress=lambda d, t, m: None):
         stop = entry * (1 - p["momoStop"] / 100) if momo else (stop_price(cs, si, ind["atr"], p, entry) if at else None)
         risk = entry - stop if stop is not None else None
         ok = risk is not None and risk > 0
-        return dict(market=m, symbol=m[4:], name=names.get(m, m), status=sig[si] if hit else None,
+        # 1/2 엉아: 단타 힘 점수용 (백테스트 context/extra와 같은 정의 · 신호봉 기준)
+        pw = {}
+        if hit and si >= 24:
+            cl_ = [x["c"] for x in cs]
+            pw["chg24h"] = (cl_[si] - cl_[si - 24]) / cl_[si - 24] * 100 if cl_[si - 24] else None
+            w_ = cl_[max(0, si - 19):si + 1]
+            if len(w_) == 20:
+                mu_ = sum(w_) / 20
+                pw["bbWidth"] = 4 * (sum((x - mu_) ** 2 for x in w_) / 20) ** 0.5 / mu_ * 100
+            pw["emaGap"] = (ind["ef"][si] - ind["es"][si]) / ind["es"][si] * 100 if ind["es"][si] else None
+            try:
+                cd_ = coin_d or htf_lookup(fetch_days(m, 60), timedelta(days=1))
+                v_ = cd_(cs[si]["ts"] + timedelta(minutes=p["tf"]))
+                pw["coinDGap"] = v_[1] if v_ else None
+            except Exception:
+                pw["coinDGap"] = None
+        flags_ = {cs[k]["t"]: cs[k]["c"] > ind["es"][k] for k in range(max(0, last - 8), last + 1) if ind["es"][k]}
+        return dict(market=m, symbol=m[4:], name=names.get(m, m), status=sig[si] if hit else None, power=pw, _flags=flags_,
                     signalTime=cs[si]["t"] if hit else None, time=cs[last]["t"], close=c,
                     vwap=vw, vwapDist=(c - vw) / vw * 100 if vw else None,
                     rvol=(cs[last]["v"] / ind["va"][last]) if ind["va"][last] else None,
@@ -1106,6 +1123,15 @@ def scan(body=None, progress=lambda d, t, m: None):
             except Exception:
                 errors += 1
             progress(done, len(pool), "코인 검사 중")
+    up_, tot_ = {}, {}                          # 1/2: 시장 폭 = 그 시각 1시간 EMA20 위에 있는 코인 비율
+    for r in rows:
+        for k, v in (r.pop("_flags", None) or {}).items():
+            tot_[k] = tot_.get(k, 0) + 1
+            up_[k] = up_.get(k, 0) + (1 if v else 0)
+    for r in rows:
+        k = r.get("signalTime")
+        if k and r.get("power") is not None:
+            r["power"]["breadth"] = up_[k] / tot_[k] * 100 if tot_.get(k, 0) >= 10 else None
     order = {"돌파": 0, "빗각눌림": 1, "VWAP지지": 2}
     rows.sort(key=lambda r: (order.get(r["status"], 9), -(r["value24h"] or 0)))
     btcd = btc_d(datetime.now(scanner.KST).replace(tzinfo=None)) if btc_d else None
