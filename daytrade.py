@@ -44,6 +44,7 @@ DEFAULTS = dict(
     maxBars=16,       # 최대 보유 봉 수 (16 = 4시간)
     minStopPct=0.5,   # 손절폭이 이보다 좁으면(%) 신호 무시: 수수료·슬리피지에 먹히는 매매 제외
     invest=500000,    # 매매 한 번에 넣는 금액(원)
+    powerSize=0,      # 1/2: 1이면 힘 점수로 금액 나누기 (약 0.6 · 중 1 · 강 1.4배 · 실전 day_trade.power와 같은 계산)
     investBig=500000,   # 좋은 차트일 때 넣는 금액(원). 180일: 100만으로 올리면 낙폭 12만 → 25만 원, 수익 거의 같아서 50만 유지
     fibLook=0,        # 피보나치 눌림: 최근 몇 봉 안의 상승 파동으로 계산 (0이면 끔)
     fibMin=0.382,     # 고점에서 이 비율 이상 되돌린 자리부터
@@ -975,6 +976,12 @@ def backtest(body=None, progress=lambda d, t, m: None):
     for t in trades:
         k = t["signalTime"]
         t["breadth"] = up[k] / tot[k] * 100 if tot.get(k, 0) >= 10 else None
+    if p.get("powerSize"):
+        import day_trade as _dtr
+        for t in trades:
+            sc_, lv_, _ = _dtr.power(dict(power=t))
+            t["power"], t["powerLv"] = sc_, lv_
+            resize(t, t.get("amount", p["invest"]) * _dtr.SIZE[lv_], p)
     hour_tab = time_tables(var["분석용: 시간·요일·비트강도 제한 없음"], btc1h, p, tf) \
         if "분석용: 시간·요일·비트강도 제한 없음" in var else ([], [])
     raw = list(trades)
