@@ -5,7 +5,7 @@ import app  # noqa: E402
 _b = json.loads(os.environ.get("BT_BODY") or "{}")
 t0 = time.time()
 fn, mk, _ = app.KINDS["bt"]
-r = fn(mk(dict(days=int(_b.get("days", 1095)))), progress=lambda d, t, mm: None)
+r = fn(mk(dict(days=int(_b.get("days", 1095)), **{k: v for k, v in _b.items() if k != "days"})), progress=lambda d, t, mm: None)
 T = []
 for x in r["trades"]:
     T.append({k: (round(v, 4) if isinstance(v, float) else v) for k, v in x.items() if isinstance(v, (int, float, str, bool)) or v is None})
