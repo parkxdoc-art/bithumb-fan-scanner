@@ -30,7 +30,7 @@ r = run("pumpbt", {})
 S["급등주"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], frac=x.get("amount", r["params"]["invest"]) / r["params"]["invest"]) for x in r["trades"]]
 print("급등주", len(S["급등주"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
 r = run("bt", {})
-S["단타"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], rsi=x.get("rsi"), fb=x.get("fanBreaks") or 0, bg=x.get("btcH1Gap") or 0) for x in r["trades"]]
+S["단타"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"], rsi=x.get("rsi"), fb=x.get("fanBreaks") or 0, bg=x.get("btcH1Gap") or 0, sc=_dsc(x)) for x in r["trades"]]
 print("단타", len(S["단타"]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
 r = run("swingbt", {"days": DAYS, "only": "최종 승률형"})
 S["스윙"] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in r["trades"]]
@@ -80,6 +80,24 @@ print("추세선", len(S["추세선"]), f"{(time.time() - t0) / 60:.0f}분", flu
 ORDER = ["스윙", "단타", "추세선", "급등주"]
 
 
+_DED = {"chg24h": [1.2594, 2.3755, 3.4458, 5.2811], "bbWidth": [2.9763, 4.0805, 5.4456, 7.4189], "emaGap": [0.2288, 0.4242, 0.6311, 0.9888],
+        "breadth": [64.0351, 74.359, 83.5443, 91.8033], "coinDGap": [-2.6605, 0.802, 3.3166, 5.9298]}   # 1/2: 8년 단타 앞 4년(2019~22)으로 정한 칸
+
+
+def _dsc(x):
+    """1/2 엉아: 단타 힘 점수 0~20 (24시간 상승 · 밴드 폭 · 1시간선 위 · 시장 폭 · 일봉 20선 위는 낮을수록)"""
+    from bisect import bisect_right as _br
+    s = 0
+    for k, ed in _DED.items():
+        v = x.get(k)
+        if v is None:
+            s += 2
+            continue
+        b = _br(ed, v)
+        s += (4 - b) if k == "coinDGap" else b
+    return s
+
+
 def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
     order = order or ORDER
     ev = []
@@ -104,6 +122,9 @@ def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
             a_ = (cash + inv) * amt[k] / cash0 if comp else amt[k]
             if mult:
                 a_ *= mult(x)
+            a_ *= x.get("am", 1)
+            if a_ <= 0:
+                continue
             if cash < a_:
                 skip[k]["cash"] += 1
                 continue
@@ -182,27 +203,17 @@ def one(title, use, cash0, amt=None, cap=None):
                + " · ".join(f"{k} {by[k][0]}번 {by[k][2] / 1e4:+.1f}만(돈없음{skip[k]['cash']})" for k in use))
 
 
-# 1/1 엉아: 단타 파기 — 3년 분석에서 찾은 거르기 · 파는 법 바꾸기
+# 1/2 엉아: 단타 힘 점수로 금액 나누기 (약함 0~6 · 중간 7~11 · 강함 12~)
 B1 = {k: list(S[k]) for k in S}
-DV = {"RSI 58↑": lambda x: (x["rsi"] or 0) >= 58, "빗각 깬 횟수 4 미만": lambda x: x["fb"] < 4,
-      "RSI 58↑ + 빗각 4 미만": lambda x: (x["rsi"] or 0) >= 58 and x["fb"] < 4, "비트 강도 1.2↑ + 빗각 4 미만": lambda x: x["bg"] >= 1.2 and x["fb"] < 4}
-DX = {}
-for nm, body in [("본전 지키기 +0.5R", {"beAt": 0.5}), ("본전 지키기 +0.75R", {"beAt": 0.75}), ("목표 1.2R", {"rr": 1.2}), ("반 익절 · 나머지 3R", {"partPct": 50})]:
-    try:
-        rr_ = run("bt", body)
-        DX[nm] = [dict(m=x["market"], a=iso(x["entryTime"]), b=iso(x["exitTime"]), pct=x["pct"]) for x in rr_["trades"]]
-        print(nm, len(DX[nm]), f"{(time.time() - t0) / 60:.0f}분", flush=True)
-    except Exception as e:
-        print(nm, "실패", e, flush=True)
+_lv = lambda x: 0 if x["sc"] < 7 else 1 if x["sc"] < 12 else 2
+print("단타 단계", Counter(_lv(x) for x in B1["단타"]), "기본 한 번", A2.get("단타"), flush=True)
+DV = {"약함 안 사기 · 나머지 1.2배": (0, 1.2, 1.2), "약 0.6 · 중 1 · 강 1.4배": (0.6, 1, 1.4), "약 0.4 · 중 1 · 강 1.6배": (0.4, 1, 1.6), "약함 안 사기 (금액 그대로)": (0, 1, 1)}
 for c0 in (1000000, 600000):
     for k in B1:
         S[k] = list(B1[k])
     one("⭐ 지금", NEW, c0)
-    for nm, f in DV.items():
-        S["단타"] = [x for x in B1["단타"] if f(x)]
-        one(nm + f" (단타 {len(S['단타'])}번)", NEW, c0)
-    for nm, L in DX.items():
-        S["단타"] = L
-        one(nm + f" (단타 {len(L)}번)", NEW, c0)
+    for nm, mm in DV.items():
+        S["단타"] = [dict(x, am=mm[_lv(x)]) for x in B1["단타"]]
+        one(nm, NEW, c0)
     S["단타"] = list(B1["단타"])
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
