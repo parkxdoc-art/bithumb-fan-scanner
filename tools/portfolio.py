@@ -98,6 +98,26 @@ print("추세선", len(S["추세선"]), f"{(time.time() - t0) / 60:.0f}분", flu
 ORDER = ["스윙", "단타", "추세선", "급등주"]
 
 
+SWAP = None
+SW = dict(n=0, gave=0.0)
+_PX = {}
+
+
+def price_pct(x, t):
+    """들고 있는 매매 x를 시각 t(그 시각 1시간봉 시가)에 팔면 몇 % (수수료 0.25% 빼고)"""
+    m = x["m"]
+    if m not in _PX:
+        try:
+            cs = dt.fetch(m, 60, 24 * 420)
+            _PX[m] = {c["t"][:13]: c for c in cs}
+        except Exception:
+            _PX[m] = {}
+    a = _PX[m].get(x["a"][:13]); b = _PX[m].get(t[:13])
+    if not a or not b or not a["o"]:
+        return None
+    return b["o"] / a["o"] * 100 - 100.25
+
+
 def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
     order = order or ORDER
     ev = []
@@ -107,6 +127,7 @@ def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
             ev.append((x["b"], 0 if x["b"] > x["a"] else 2, order.index(k), k, x))   # 같은 봉에서 사고 판 건 산 다음에 팔기
     ev.sort(key=lambda e: (e[0], e[1], e[2]))
     cash, held, open_n, live = cash0, {}, {k: 0 for k in ORDER}, set()
+    pos = {}
     inv, size = 0.0, {}          # 들고 있는 것 산 금액 합 · 매매별 금액 (복리: 통장 전체 × 처음 비율)
     taken, skip, mon, by = [], {k: dict(cash=0, slot=0, coin=0) for k in ORDER}, {}, {k: [0, 0, 0.0] for k in ORDER}
     for t, kind, _, k, x in ev:
@@ -125,6 +146,29 @@ def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
             a_ *= x.get("am", 1)
             if a_ <= 0:
                 continue
+            if cash < a_ and SWAP and k == "스윙":
+                cands = [(yid, info) for yid, info in pos.items() if info[0] != "스윙"]
+                for yid, (yk, yx, ya) in SWAP(cands, t):
+                    if cash >= a_:
+                        break
+                    now_pct = price_pct(yx, t)
+                    if now_pct is None:
+                        continue
+                    live.discard(yid)
+                    pos.pop(yid, None)
+                    inv -= ya
+                    won = ya * yx.get("frac", 1) * now_pct / 100
+                    cash += ya + won
+                    held.pop(yx["m"], None)
+                    open_n[yk] -= 1
+                    size.pop(yid, None)
+                    taken.append((t, yk, won, now_pct))
+                    mon.setdefault(t[:7], {kk: 0.0 for kk in ORDER})[yk] += won
+                    by[yk][0] += 1
+                    by[yk][1] += now_pct > 0
+                    by[yk][2] += won
+                    SW["n"] += 1
+                    SW["gave"] += ya * yx.get("frac", 1) * (yx["pct"] - now_pct) / 100   # 원래대로 뒀으면 더 벌었을 돈(+) / 덜 잃었을 돈(-)
             if cash < a_:
                 skip[k]["cash"] += 1
                 continue
@@ -134,10 +178,12 @@ def sim(cash0, amt, cap, use, comp=False, order=None, mult=None):
             held[x["m"]] = id(x)
             open_n[k] += 1
             live.add(id(x))
+            pos[id(x)] = (k, x, a_)
         else:
             if id(x) not in live:
                 continue
             live.discard(id(x))
+            pos.pop(id(x), None)
             a_ = size.pop(id(x))
             inv -= a_
             won = a_ * x.get("frac", 1) * x["pct"] / 100     # 반씩: 나머지 반이 안 사졌으면 맡겨 둔 돈의 반만 굴러감
@@ -203,18 +249,21 @@ def one(title, use, cash0, amt=None, cap=None):
                + " · ".join(f"{k} {by[k][0]}번 {by[k][2] / 1e4:+.1f}만(돈없음{skip[k]['cash']})" for k in use))
 
 
-# 1/2 엉아 3: 추세선 빼고 그 돈을 다른 쪽에 (단타는 실전처럼 힘 점수 0.6 · 1 · 1.4배)
+# 1/2 엉아 4: 스윙 신호인데 돈이 없으면 → 다른 걸 그 시각 가격에 팔고 스윙 사기
 B1 = {k: list(S[k]) for k in S}
 _lv = lambda x: 0 if x["sc"] < 7 else 1 if x["sc"] < 12 else 2
 S["단타"] = [dict(x, am=(0.6, 1.0, 1.4)[_lv(x)]) for x in B1["단타"]]
-NOTL = [k for k in NEW if k != "추세선"]
+RULES = {"손실 중인 것 먼저": lambda c, t: sorted(c, key=lambda z: price_pct(z[1][1], t) if price_pct(z[1][1], t) is not None else 0),
+         "수익 중인 것 먼저": lambda c, t: sorted(c, key=lambda z: -(price_pct(z[1][1], t) or 0)),
+         "단타 먼저 (손실 중인 것부터)": lambda c, t: sorted(c, key=lambda z: (z[1][0] != "단타", price_pct(z[1][1], t) or 0)),
+         "제일 오래 들고 있던 것 먼저": lambda c, t: sorted(c, key=lambda z: z[1][1]["a"])}
 for c0 in (1000000, 600000):
-    one("⭐ 지금 (추세선 포함)", NEW, c0)
-    one("추세선 빼기만", NOTL, c0)
-    one("추세선 빼고 스윙 한 번 25만", NOTL, c0, amt={"스윙": 250000})
-    one("추세선 빼고 스윙 한 번 30만", NOTL, c0, amt={"스윙": 300000})
-    one("추세선 빼고 급등주 동시 3개", NOTL, c0, cap={"급등주": 3})
-    one("추세선 빼고 급등주 한 번 20만", NOTL, c0, amt={"급등주": 200000})
-    one("추세선 빼고 단타 기본 12만", NOTL, c0, amt={"단타": 120000})
-    one("추세선 빼고 스윙 25만 + 급등주 3개", NOTL, c0, amt={"스윙": 250000}, cap={"급등주": 3})
+    SWAP = None
+    one("⭐ 지금 (바꿔 타기 없음)", NEW, c0)
+    for nm, fn in RULES.items():
+        SWAP = fn
+        SW.update(n=0, gave=0.0)
+        one("스윙 오면 바꿔 타기: " + nm, NEW, c0)
+        out.append(f"INFO|{c0 // 10000}만|{nm}|판 횟수 {SW['n']}번 · 판 것들을 원래대로 뒀으면 {SW['gave'] / 1e4:+.1f}만 더 (마이너스면 판 게 이득)")
+    SWAP = None
 print("===== 결과 =====\n" + "\n".join(out) + f"\n({(time.time() - t0) / 60:.0f}분)")
